@@ -3,6 +3,12 @@ extends RefCounted
 
 
 func tests(t, m, p) -> void:
+	# glass shards hitting something sound only 80% of the time (the window crash itself always does)
+	var k0: int = Sfx.tinkles
+	for i in 2000:
+		Sfx.play("tinkle", 0.001)
+	var share := (Sfx.tinkles - k0) / 2000.0
+	t.check("shard_sound_80pct", share > 0.75 and share < 0.85, "%.3f" % share)
 	var a = Sfx.ambience
 	t.check("amb_exists", a != null)
 	if a == null:
