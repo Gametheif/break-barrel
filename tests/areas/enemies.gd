@@ -146,17 +146,22 @@ func tests(t, m, p) -> void:
 	t._clear(m)
 	await t.frames(2)
 
-	# --- panic: an outlaw you see within 5 m runs screaming, arms flailing, to cover ~10 m away
+	# --- panic: an outlaw you see within 5 m runs screaming, arms flailing, to cover ~10 m away.
+	# On the classic map, north of the start (z 65-80) is open street; a wall 9 m behind the outlaw is
+	# cover it can reach (round the wall's end), so the run has somewhere to go whatever else is near.
 	Cowboy.PANIC_CHANCE = 1.0
-	p.reset(Vector3(11.5, 0, 66.5))
-	_wall(Vector3(11.5, 1.1, 53.5), Vector3(2.4, 2.2, 0.4))
+	p.reset(Vector3(11.5, 0, 60.0))
+	p.yaw = PI
+	p.rotation.y = PI
+	_wall(Vector3(12.0, 1.1, 72.5), Vector3(2.0, 2.2, 0.4))
 	await t.frames(2)
-	var f: Cowboy = m.spawn_cowboy("gunslinger", Vector3(11.5, 0, 62.5), 1, false)
+	var start := Vector3(11.5, 0, 63.5)
+	var f: Cowboy = m.spawn_cowboy("gunslinger", start, 1, false)
 	f.cd = 99.0
 	var panicked := false
 	var flailed := false
 	var far := 0.0
-	for i in 420:
+	for i in 600:
 		await t.frames(1)
 		f.cd = 99.0
 		panicked = panicked or f.panic
@@ -164,9 +169,10 @@ func tests(t, m, p) -> void:
 		far = maxf(far, f.global_position.distance_to(p.global_position))
 		if panicked and not f.panic:
 			break
-	var ran := f.global_position.distance_to(Vector3(11.5, 0, 62.5))
+	var ran := f.global_position.distance_to(start)
 	t.check("panic_runs_to_cover", panicked and flailed and ran > 7.0 and far > 9.0 and not f.panic and f._hidden(f.global_position),
-		"panicked=%s flailed=%s ran=%.1f m far=%.1f m over=%s hidden=%s" % [panicked, flailed, ran, far, not f.panic, f._hidden(f.global_position)])
+		"panicked=%s flailed=%s ran=%.1f m far=%.1f m over=%s hidden=%s pos=%s cover=%s flee_to=%s retries=%d" % [panicked, flailed, ran, far, not f.panic,
+		f._hidden(f.global_position), f.global_position, f.cover, f.flee_to, f.flee_tries])
 	Cowboy.PANIC_CHANCE = 0.1
 	t._clear(m)
 	_unwall()

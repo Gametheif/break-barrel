@@ -1040,6 +1040,21 @@ func start_panic() -> void:
 	crouch_want = 0.0
 	wail_t = 0.0
 	flail_t = 0.0
+	flee_tries = 0
+	_flee_target()
+	act = null
+	goal = ""
+
+
+var flee_tries := 0
+var flee_chk := Vector3.ZERO      # where it was at the last progress check
+var flee_chk_t := 0.0
+
+
+## Where to run: cover about 10 m away on the far side from you, or failing that 10 m straight away
+## (short of any wall).
+func _flee_target() -> void:
+	_release()
 	var away := global_position - G.player.global_position
 	away.y = 0.0
 	away = away.normalized() if away.length() > 0.01 else global_basis.z
@@ -1048,14 +1063,14 @@ func start_panic() -> void:
 		_claim(c)
 		flee_to = c.pos
 		flee_via = c.via
-	else:   # no cover that way: just run 10 m (or to the wall)
+	else:
 		var from := global_position + Vector3.UP * 0.5
 		var h := G.ray(from, from + away * 10.0, WALLS)
 		flee_to = (h.position - away * 0.6) if h else from + away * 10.0
 		flee_to.y = global_position.y
 		flee_via = flee_to
-	act = null
-	goal = ""
+	flee_chk = global_position
+	flee_chk_t = 0.0
 
 
 func _flee(delta: float) -> Vector3:
@@ -1069,18 +1084,32 @@ func _flee(delta: float) -> Vector3:
 			flee_via = flee_to
 		var d := (flee_via if _flat(flee_via - flee_to) > 0.1 else flee_to) - global_position
 		d.y = 0.0
-		if d.length() > 0.4 and act_t < 7.0:
-			return d.normalized()
+		# stuck (something in the way the rays missed)? look again from here, twice at most
+		flee_chk_t += delta
+		if flee_chk_t > 0.6:
+			var moved := _flat(global_position - flee_chk)
+			flee_chk = global_position
+			flee_chk_t = 0.0
+			if moved < 0.5 and d.length() > 0.4:
+				if not cover.is_empty():
+					_mark_bad(cover.pos)
+				flee_tries += 1
+				if flee_tries <= 2:
+					_flee_target()
+					return Vector3.ZERO
+				d = Vector3.ZERO   # give up and cower where it is
+		if d.length() > 0.25 and act_t < 7.0:
+			return d.normalized() * minf(1.0, d.length() * 2.0 + 0.2)   # slows on the last steps, stops on the spot
 		phase = 1
 		act_t = 0.0
 		at_cover = not cover.is_empty()
 		cover_t = 0.0
-	crouch_want = 1.0   # cower
+	crouch_want = 1.0   # cower, still (no steering: pressing on the wall would make it hop)
 	if act_t > 2.5:
 		panic = false
 		crouch_want = 1.0 if cover.get("low", false) else 0.0
 		_done()
-	return _toward(flee_to)
+	return Vector3.ZERO
 
 
 # ---------------------------------------------------------------- cover
@@ -1114,8 +1143,15 @@ func _find_cover(mode: int) -> Dictionary:
 	var best_s := INF
 	var a0 := randf() * TAU
 	var n := 12
-	for ring in 3:
-		var r := lerpf(r0, r1, (ring + 0.5) / 3.0)
+	var rings := 3
+	var back := me - pp   # fleeing: only spots behind it as seen from you
+	back.y = 0.0
+	back = back.normalized() if back.length() > 0.01 else global_basis.z
+	if mode == 2:   # rare, and it has to work: look harder
+		n = 18
+		rings = 4
+	for ring in rings:
+		var r := lerpf(r0, r1, (ring + 0.5) / float(rings))
 		for i in n:
 			var a := a0 + TAU * (i + 0.5 * ring) / n
 			var q := center_ + Vector3(cos(a), 0, sin(a)) * r
@@ -1142,7 +1178,10 @@ func _find_cover(mode: int) -> Dictionary:
 						continue
 					sc += absf(dp - want) * 0.5
 				2:
-					if dp < cur_d + 3.0 or travel < 7.0 or travel > 14.0:   # away from you, about 10 m off
+					# away from you (within 60 deg of straight back), about 10 m off
+					var bn := node - pp
+					bn.y = 0.0
+					if dp < cur_d + 3.0 or travel < 7.0 or travel > 14.0 or bn.normalized().dot(back) < 0.5:
 						continue
 					sc = absf(travel - 10.0)
 			for c in others:
@@ -1155,6 +1194,8 @@ func _find_cover(mode: int) -> Dictionary:
 			if via == Vector3.INF:
 				continue
 			if via != node:   # the way round costs a little extra
+				if mode == 2 and _flat(via - pp) < cur_d:
+					continue   # never runs towards you to get round it
 				sc += (_flat(via - me) + _flat(node - via) - travel) * 0.3
 				if sc >= best_s:
 					continue
@@ -1162,7 +1203,9 @@ func _find_cover(mode: int) -> Dictionary:
 			if gr.is_empty() or absf(gr.position.y - me.y) > 0.35:
 				continue
 			node.y = gr.position.y
-			if not _hidden(node):
+			# hidden on the spot and a little to either side: it never stops exactly on it
+			var slack := Vector3(-dir.z, 0, dir.x) * 0.35
+			if not (_hidden(node) and _hidden(node + slack) and _hidden(node - slack)):
 				continue
 			var low := G.ray(eye, node + Vector3.UP * 1.55 * s, WALLS).is_empty()
 			var peek := node if low else _peek(node, dir, eye)
@@ -1180,17 +1223,31 @@ func _find_cover(mode: int) -> Dictionary:
 ## How to walk there with no navmesh: straight (returns the spot itself), or round the end of the
 ## cover through one waypoint beside it (returns the waypoint); Vector3.INF if neither is clear.
 func _route(me: Vector3, node: Vector3, dir: Vector3) -> Vector3:
-	var knee := Vector3.UP * 0.5
-	if G.ray(me + knee, node + knee, WALLS).is_empty():
+	if _walkable(me, node):
 		return node
 	var perp := Vector3(-dir.z, 0, dir.x)
 	for w in [1.6, 2.6, 3.6]:
 		for sd: Vector3 in [perp, -perp]:
 			var v: Vector3 = node + sd * w
 			v.y = me.y
-			if G.ray(me + knee, v + knee, WALLS).is_empty() and G.ray(v + knee, node + knee, WALLS).is_empty():
+			if _walkable(me, v) and _walkable(v, node):
 				return v
 	return Vector3.INF
+
+
+## Is a straight walk from a to b clear for its body? Three knee-high rays: the middle and both sides of
+## the capsule (a single thin ray slips past corners the body would catch on).
+func _walkable(a: Vector3, b: Vector3) -> bool:
+	var knee := Vector3.UP * 0.5
+	var d := b - a
+	d.y = 0.0
+	if d.length() < 0.01:
+		return true
+	var side := Vector3(-d.z, 0, d.x).normalized() * 0.28 * s
+	for o: Vector3 in [Vector3.ZERO, side, -side]:
+		if not G.ray(a + knee + o, b + knee + o, WALLS).is_empty():
+			return false
+	return true
 
 
 ## A free spot beside corner cover (its own flank side first) from which it can see you.
