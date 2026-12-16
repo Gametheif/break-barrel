@@ -39,7 +39,7 @@ const MIXES := {
 	"won": {"rumble": 0.6, "whoosh": 0.5, "air": 0.4, "sand": 0.5, "cicadas": 1.0, "chorus": 1.0, "lp": 20000.0, "wind": 0.7},
 }
 const XFADE := 2.5      # seconds for a crossfade between versions (time constant)
-const VOLUME := 0.8     # overall level (the user found 1.0 a little loud)
+const VOLUME := 0.5     # overall level (-6 dB; the user found 1.0, then 0.8, too loud)
 
 static var stop := false   # quitting: the render threads give up
 
