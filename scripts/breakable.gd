@@ -12,6 +12,7 @@ var cell := Vector2i.ZERO
 var hp := 40.0
 var shake := 0.0
 var mi: MeshInstance3D
+var base_yaw := 0.0
 
 
 func setup(kind_: String, cell_: Vector2i, y: int) -> void:
@@ -37,7 +38,9 @@ func setup(kind_: String, cell_: Vector2i, y: int) -> void:
 	if kind == "crate":
 		hp = 40.0
 		mi.mesh = crate_meshes.pick_random()
-		mi.rotation.y = randf_range(-0.06, 0.06)
+		# turned a little, at least 1.5 degrees, so its sides are never in a plane with a neighbour's
+		mi.rotation.y = randf_range(0.026, 0.06) * (1.0 if randf() < 0.5 else -1.0)
+		base_yaw = mi.rotation.y
 		bs.size = Vector3.ONE
 		position = Vector3(cell.x + 0.5, y + 0.5, cell.y + 0.5)
 	else:
@@ -61,7 +64,9 @@ func take(dmg: float) -> void:
 		G.level.broken(self)
 
 
+## A hit makes it wobble: a small turn, not a slide (sliding sideways put a barricade's planks in the
+## same plane as its neighbour's, and the overlap flickered).
 func _process(delta: float) -> void:
 	if shake > 0.0:
 		shake -= delta
-		mi.position = Vector3(randf_range(-0.03, 0.03), 0, randf_range(-0.03, 0.03)) if shake > 0.0 else Vector3.ZERO
+		mi.rotation.y = base_yaw + (randf_range(-0.035, 0.035) if shake > 0.0 else 0.0)

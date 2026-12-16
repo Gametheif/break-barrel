@@ -77,6 +77,10 @@ Everything is created in code; `main.tscn` is just a Node3D with `scripts/main.g
   splits touching buildings into rectangles; only town walls stay solid) and every window has
   real `Glass` panes (solid ones get theirs in `Houses.solid_panes`, made last); furniture in a house with
   stairs never cuts the way from the door to the stairs' foot (`Houses.way_to_stairs`).
+- Culling (`world_chunks.gd`, `ChunkBoxes`): the level mesh is cut into 8 m tiles (cull margin 10% of a tile), so
+  only tiles in view are drawn; rock, buildings, house walls and roofs add `OccluderInstance3D`s
+  (`Level.occluder()`) and occlusion culling is on (`--no-occlusion` turns it off to compare).
+  The world area shots print `RENDER view: objects draws tris` for each picture.
 
 ## Working in parallel (several agents)
 The project is a git repo (`main` branch). Several agents can work at once, each in its **own git worktree

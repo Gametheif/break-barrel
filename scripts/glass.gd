@@ -45,6 +45,9 @@ func setup(sz: Vector2) -> void:
 	# every building's windows are glass now (hundreds of panes): far off, a pane is a pixel or two
 	# over the dark window behind it, so skip drawing it
 	whole.visibility_range_end = 55.0
+	# clear glass casts no shadow worth drawing: without this, every pane in the sun's shadow range was
+	# drawn again into the shadow map each frame
+	whole.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(whole)
 	whole_cs = CollisionShape3D.new()
 	var bs := BoxShape3D.new()

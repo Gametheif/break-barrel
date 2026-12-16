@@ -327,7 +327,7 @@ static func _exterior(lv: Level, bx: Boxes, glow: Boxes, b: Dictionary, lk: Arra
 			if hollow:
 				if openings.has(_k(c, s)):
 					kind = openings[_k(c, s)]
-				elif _k(c, s) == forced or (not nowin.has(_k(c, s)) and rng.randf() < (0.35 if _corner(b.rect, c, s) else 0.6)):
+				elif _k(c, s) == forced or (not nowin.has(_k(c, s)) and rng.randf() < (0.245 if _corner(b.rect, c, s) else 0.42)):   # (30% fewer than before)
 					kind = "win"
 					openings[_k(c, s)] = "win"
 			else:
@@ -336,7 +336,7 @@ static func _exterior(lv: Level, bx: Boxes, glow: Boxes, b: Dictionary, lk: Arra
 					kind = "win"
 				elif r < 0.1 and out_open and lv.ch(c.x, c.y) != "R":
 					kind = "door"
-				elif r < 0.62:
+				elif r < 0.464:   # windows on 36% of the walls (30% fewer than before)
 					kind = "win"
 			if kind != "door":
 				_fb(bx, f, 0, 0.14 + ex / 2.0, 0.02, 1.0, 0.28 + ex, 0.04, Boxes.dark(col, 0.72), Boxes.PLANKS if wood else 0)
@@ -550,6 +550,7 @@ static func _hollow(lv: Level, bx: Boxes, glow: Boxes, b: Dictionary, lk: Array,
 		bx.add(ctr, Vector3(rc.size.x, 0.15, rc.size.y), Color(0.42, 0.29, 0.18), Boxes.PLANKS)
 		bx.add(ctr + Vector3(0, 0.105, 0), Vector3(rc.size.x, 0.06, rc.size.y), Level.ROOF, Boxes.SHINGLES)
 		_col_box(lv, ctr, Vector3(rc.size.x, 0.15, rc.size.y))
+		lv.occluder(ctr, Vector3(rc.size.x, 0.15, rc.size.y))
 	for k in range(1, int(W)):   # ceiling beams
 		if hole.size.x > 0 and float(k) + x0 > hole.position.x and float(k) + x0 < hole.end.x:
 			continue
@@ -564,6 +565,9 @@ static func _hollow(lv: Level, bx: Boxes, glow: Boxes, b: Dictionary, lk: Array,
 	light.light_color = Color(1.0, 0.7, 0.42)
 	light.light_energy = 1.1
 	light.omni_range = maxf(W, D) * 0.9 + 1.0
+	light.distance_fade_enabled = true   # far off, a lamp's light is not worth drawing (its glow still shows)
+	light.distance_fade_begin = 40.0
+	light.distance_fade_length = 8.0
 	light.position = lamp + Vector3.DOWN * 0.2
 	lv.add_child(light)
 	_furnish(lv, bx, glow, b, rng, openings, hole)
@@ -593,6 +597,8 @@ static func _wall(lv: Level, bx: Boxes, a: Vector3, t: Vector3, length: float, o
 		var ctr: Vector3 = a + t * ((p[0] + p[1]) / 2.0) + Vector3.UP * ((p[2] + p[3]) / 2.0)
 		var size := Vector3(absf(t.x) * su + absf(t.z) * WALL, sy, absf(t.z) * su + absf(t.x) * WALL)
 		bx.add(ctr, size, col, m)
+		if p[2] == 0.0 and p[3] == WALL_H and su > 0.3:   # a whole wall piece hides what is behind it
+			lv.occluder(ctr, size)
 		_col_box(lv, ctr, size)
 
 

@@ -30,6 +30,14 @@ func shots(t, m, p, path: String) -> void:
 	for f in [0.55, 0.85]:   # at eye height on the path, looking north up the canyon
 		var z: float = lv.mh * f
 		views.append(["world_ground%d" % roundi(f * 100), Vector3(lv.path_x(z), 1.7, z), Vector3(0.08, 0, 0)])
+	# the first crate stack and the first barricade, close and a few metres off
+	for kind in ["crate", "fence"]:
+		for b in lv.get_children():
+			if b is Breakable and (b as Breakable).kind == kind and b.position.y < 1.0:
+				var bp: Vector3 = b.global_position + Vector3.UP * 0.6
+				views.append(["world_%s_near" % kind, bp + Vector3(1.1, 0.5, 1.6), Vector3(-0.3, atan2(1.1, 1.6), 0)])
+				views.append(["world_%s_far" % kind, bp + Vector3(3.5, 1.0, 6.0), Vector3(-0.17, atan2(3.5, 6.0), 0)])
+				break
 	# the smallest enterable house: from outside at its door, and from inside looking out of it
 	var small: Dictionary = {}
 	for h: Dictionary in lv.houses:
@@ -56,6 +64,11 @@ func shots(t, m, p, path: String) -> void:
 		cam.global_position = v[1]
 		cam.rotation = v[2]
 		await t._snap(path, v[0], func(): cam.make_current(), 6)
+		# what that frame cost: objects and draw calls after culling, triangles
+		print("  RENDER %s: objects=%d draws=%d tris=%d" % [v[0],
+			RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_OBJECTS_IN_FRAME),
+			RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_DRAW_CALLS_IN_FRAME),
+			RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_PRIMITIVES_IN_FRAME)])
 	cam.queue_free()
 	p.cam.make_current()
 
