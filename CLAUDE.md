@@ -53,6 +53,10 @@ Everything is created in code; `main.tscn` is just a Node3D with `scripts/main.g
   pushes shells in (ammo counts up per trip), snap shut, hammers cocked. Per-gun state: `ch` (0 empty,
   1 loaded, 2 fired), `cock`, `plan`, `rtot`. Tests: `break_reload`, `partial_reload_faster`; shots-only
   takes `reload<gun>_open/_load` pictures (`Player.hold_reload` freezes a reload).
+- `mod_menu.gd` (`ModMenu`, ui area): F1 menu that pauses the game: god mode (`ModMenu.god`, checked in
+  `Player.hurt`), flying (`ModMenu.fly`, in `Player._physics_process`: no gravity, Space up, Ctrl/C down) and
+  Regenerate map (`ModMenu.next_seed` read by `main._pick_seed`, then straight into play). Toggles are static, so
+  they survive the reload. Tests: `tests/areas/ui.gd`.
 - `ragdoll.gd` + `rag_part.gd`: rigid-body ragdolls. `barrel.gd`, `breakable.gd` (crates/barricades).
 - `projectile.gd` (Cinder Burst), `shockwave.gd`, `dust.gd` (MultiMesh dust), `fx.gd` (particles/tracers).
 - `fire.gd` (`Fire`): lamp oil wet patches + fuel in 0.5 m cells, spreading fire, burn damage.
@@ -97,7 +101,7 @@ opens the game for the user. Two or three agents at a time is the sensible ceili
 | world | `level.gd`, `level_gen.gd`, `houses.gd`, `glass.gd`, `barrel.gd`, `breakable.gd`, `jug.gd`, `tumbleweed.gd`, `shaders/world.gdshader`, `tests/gentest.gd` |
 | effects | `fx.gd`, `liquid.gd`, `fire.gd`, `dust.gd` |
 | audio | `sfx.gd` (voices and recipes) |
-| ui | `hud.gd`, `main.gd` |
+| ui | `hud.gd`, `main.gd`, `mod_menu.gd` |
 | new files | a new script is owned by whoever creates it (name it after the area or the feature) |
 
 **Shared files** (`g.gd`, `boxes.gd`, `project.godot`, `main.tscn`, `tests/autotest.gd`, `tests/run.ps1`,

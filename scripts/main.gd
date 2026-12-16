@@ -54,6 +54,10 @@ func _ready() -> void:
 	G.hud = Hud.new()
 	add_child(G.hud)
 	G.hud.show_overlay("BREAK BARREL", "Outlaws hold the canyon road to the town's last water tower. Fight your way north through five sections.%s" % ("" if G.level.map_seed == 0 else "\n\nCanyon #%d" % G.level.map_seed), "CLICK TO DRAW")
+	add_child(ModMenu.new())   # F1
+	if ModMenu.autostart:   # "Regenerate map" from the mod menu: straight into the new canyon
+		ModMenu.autostart = false
+		start_game.call_deferred()
 	if "--autotest" in OS.get_cmdline_user_args():
 		add_child(load("res://tests/autotest.gd").new())
 
@@ -101,6 +105,10 @@ func _environment() -> void:
 ## --seed=N plays canyon N (0 = the hand-made classic map). The smoke test uses the classic map
 ## unless a seed is given. Otherwise every run (and every "ride again") is a new canyon.
 func _pick_seed() -> int:
+	if ModMenu.next_seed != 0:   # chosen by the mod menu's "Regenerate map"
+		var s := ModMenu.next_seed
+		ModMenu.next_seed = 0
+		return s
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--seed="):
 			return a.substr(7).to_int()

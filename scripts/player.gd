@@ -164,6 +164,14 @@ func _physics_process(delta: float) -> void:
 	var wish := b.x * ix - b.z * iz
 	wish.y = 0.0
 	var sprint := Input.is_physical_key_pressed(KEY_SHIFT)
+	if ModMenu.fly:   # flying (F1 mod menu): no gravity, move where you look, Space up, Ctrl down
+		var cbas := cam.global_transform.basis
+		var fdir := -cbas.z * iz + cbas.x * ix + Vector3.UP * (_k(KEY_SPACE) - _k(KEY_CTRL) - _k(KEY_C))
+		var fspeed := SPEED * 2.2 * (2.0 if sprint else 1.0)
+		var want := fdir.normalized() * fspeed if fdir.length() > 0.01 else Vector3.ZERO
+		velocity = velocity.lerp(want, minf(1.0, delta * 8.0))
+		move_and_slide()
+		return
 	if wish.length() > 0.01:
 		wish = wish.normalized() * SPEED * (1.6 if sprint else 1.0)
 	var acc := minf(1.0, delta * (12.0 if is_on_floor() else 2.5))
@@ -485,7 +493,7 @@ func kick() -> void:
 
 
 func hurt(amount: float, _from: Vector3) -> void:
-	if G.state != "play" or amount <= 0.0:
+	if G.state != "play" or amount <= 0.0 or ModMenu.god:   # god mode (F1 mod menu): nothing hurts
 		return
 	hp -= amount
 	G.hud.hurt_a = 1.0
