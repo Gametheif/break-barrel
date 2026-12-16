@@ -76,7 +76,7 @@ static func plan(lv: Level) -> Array:
 				for c in piece:
 					plo = Vector2i(mini(plo.x, c.x), mini(plo.y, c.y))
 					phi = Vector2i(maxi(phi.x, c.x), maxi(phi.y, c.y))
-				comps.append({"cells": piece, "rect": Rect2i(plo, phi - plo + Vector2i.ONE), "is_rect": true, "reach": reach, "rng_seed": rng.randi()})
+				comps.append({"cells": piece, "rect": Rect2i(plo, phi - plo + Vector2i.ONE), "is_rect": true, "reach": reach, "rng_seed": rng.randi(), "gate": gate_rows.has(plo.y)})
 	# enterable: every house at least 2x2 with a door cell that opens onto ground you can walk to
 	# (town walls and buildings shut in on all sides stay solid)
 	var ok := []
@@ -145,6 +145,23 @@ static func _split(cells: Array[Vector2i], gate_rows: Dictionary) -> Array:
 				left.erase(c)
 		out.append(piece)
 	return out
+
+
+## A town wall: a town wall row (procedural maps), or a building one cell thick that reaches the canyon side
+## at an end (the classic map's walls). Walls stay solid, with no windows or doors; every other building
+## that can't be entered is taken off the map (Level._drop_unenterable).
+static func is_wall(lv: Level, b: Dictionary) -> bool:
+	if b.get("gate", false):
+		return true
+	var r: Rect2i = b.rect
+	if mini(r.size.x, r.size.y) != 1:
+		return false
+	var a := r.position - (Vector2i(1, 0) if r.size.x >= r.size.y else Vector2i(0, 1))
+	var z := r.end - Vector2i.ONE + (Vector2i(1, 0) if r.size.x >= r.size.y else Vector2i(0, 1))
+	for e: Vector2i in [a, z]:
+		if lv.is_border(e.x, e.y) or lv.is_rock(e.x, e.y):
+			return true
+	return false
 
 
 static func _shuffle(a: Array, rng: RandomNumberGenerator) -> void:
@@ -315,7 +332,6 @@ static func _exterior(lv: Level, bx: Boxes, glow: Boxes, b: Dictionary, lk: Arra
 			if _is_bld(lv, nb) or lv.is_rock(nb.x, nb.y):
 				continue   # against another building or the canyon rock: nothing to see
 			var f := _face(c, s)
-			var out_open: bool = b.reach.has(nb) and lv.ch(nb.x, nb.y) in LevelGen.WALK
 			# trim: cornice under the roof edge, plinth at the foot
 			var ex := 0.0 if absf((f.n as Vector3).z) > 0.5 else 0.015
 			_fb(bx, f, 0, 2.86 + ex, 0.05, 1.0, 0.12, 0.1, trim, Boxes.PLANKS)
@@ -330,14 +346,7 @@ static func _exterior(lv: Level, bx: Boxes, glow: Boxes, b: Dictionary, lk: Arra
 				elif _k(c, s) == forced or (not nowin.has(_k(c, s)) and rng.randf() < (0.245 if _corner(b.rect, c, s) else 0.42)):   # (30% fewer than before)
 					kind = "win"
 					openings[_k(c, s)] = "win"
-			else:
-				var r := rng.randf()
-				if _k(c, s) == forced:
-					kind = "win"
-				elif r < 0.1 and out_open and lv.ch(c.x, c.y) != "R":
-					kind = "door"
-				elif r < 0.464:   # windows on 36% of the walls (30% fewer than before)
-					kind = "win"
+			# (not hollow: a town wall, no windows or doors; other solid buildings are no longer on the map)
 			if kind != "door":
 				_fb(bx, f, 0, 0.14 + ex / 2.0, 0.02, 1.0, 0.28 + ex, 0.04, Boxes.dark(col, 0.72), Boxes.PLANKS if wood else 0)
 			# an opening in a hollow house's corner cell is moved off the corner (fo: the moved face)
@@ -345,17 +354,6 @@ static func _exterior(lv: Level, bx: Boxes, glow: Boxes, b: Dictionary, lk: Arra
 			var fo := _sface(c, s, sh)
 			if kind == "win":
 				_window_frame(bx, fo, trim, hollow, 0.86 if sh == 0.0 else 0.7, 0.82 if sh == 0.0 else 0.74)
-				if not hollow:
-					# a solid building: the dark (or lamp-lit) room behind, glazing bars, and real panes of
-					# glass in front that shatter like the enterable houses' ones
-					var lit := rng.randf() < 0.45
-					_fb(glow if lit else bx, f, 0, 1.35, 0.008, 0.66, 0.84, 0.02, Boxes.jit(LIT, 0.1) if lit else GLASS_DARK)
-					_fb(bx, f, 0, 1.35, 0.025, 0.6, 0.03, 0.025, trim)
-					_fb(bx, f, 0, 1.35, 0.03, 0.03, 0.78, 0.035, trim)
-					var ey := 0.0 if absf((f.n as Vector3).z) > 0.5 else 0.012
-					for pu in [-0.1625, 0.1625]:
-						for py in [1.1475, 1.5525]:
-							solid_panes.append(Transform3D(Basis(f.t, Vector3.UP, f.n), f.c + f.n * 0.03 + (f.t as Vector3) * pu + Vector3.UP * (py + ey)))
 				if rng.randf() < 0.35 and sh == 0.0:
 					for u in [-0.42, 0.42]:
 						_fb(bx, f, u, 1.35 + ex, 0.035, 0.14, 0.86, 0.03, Boxes.jit(shutter_c, 0.06), Boxes.PLANKS)

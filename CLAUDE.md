@@ -78,8 +78,10 @@ Everything is created in code; `main.tscn` is just a Node3D with `scripts/main.g
 - Canyon shape (`level_gen.gd`): the map is 36 wide and `^` cells are canyon rock (`Level.is_rock()`, 6 m
   collision, terraced columns + turned boulders drawn only near open ground). The walls wander with the path per
   section (`SHAPE`), the plaza bulges, side pockets and rock outcrops vary it. Every house is enterable (`Houses.plan`
-  splits touching buildings into rectangles; only town walls stay solid) and every window has
-  real `Glass` panes (solid ones get theirs in `Houses.solid_panes`, made last); furniture in a house with
+  splits touching buildings into rectangles). A building that can't be entered (1 cell wide, or no door onto
+  ground you can reach) is taken off the map at build time (`Level._drop_unenterable`; a rooftop `R` on it
+  becomes a ground `r`); only town walls (`Houses.is_wall`) stay solid, with no windows. Every window has
+  real `Glass` panes; furniture in a house with
   stairs never cuts the way from the door to the stairs' foot (`Houses.way_to_stairs`).
 - Culling (`world_chunks.gd`, `ChunkBoxes`): the level mesh is cut into 8 m tiles (cull margin 10% of a tile), so
   only tiles in view are drawn; rock, buildings, house walls and roofs add `OccluderInstance3D`s

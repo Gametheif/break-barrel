@@ -9,6 +9,7 @@ func tests(t, m, p) -> void:
 	_glass_everywhere(t)
 	_furniture_clear(t)
 	_all_enterable(t)
+	_no_solid_buildings(t)
 	# (the same check as the autotest's no_zfighting, here so repeated area runs catch rare random clashes)
 	var zf: Array = t.zfight(G.level.boxes, Rect2(0, 0, G.level.mw, G.level.mh))
 	t.check("world_no_zfighting", zf[0] == 0, "faces=%d" % zf[0])
@@ -130,44 +131,25 @@ func _way_logic(t) -> void:
 ## Every building with a window on the open has real glass in it: each building (connected wall
 ## cells) has Glass panes inside its outline.
 func _glass_everywhere(t) -> void:
+	# every house (all buildings but the town walls, which have no windows) has real glass
 	var lv: Level = G.level
 	var panes: Array = t.get_tree().get_nodes_in_group("glass")
-	var seen := {}
 	var total := 0
 	var bare := []
-	for j in lv.mh:
-		for i in lv.mw:
-			var c0 := Vector2i(i, j)
-			if seen.has(c0) or lv.is_rock(i, j) or not (lv.ch(i, j) in ["#", "R"]):
-				continue
-			var rect := Rect2i(c0, Vector2i.ONE)
-			var q: Array[Vector2i] = [c0]
-			seen[c0] = true
-			var faces := 0
-			while not q.is_empty():
-				var c: Vector2i = q.pop_back()
-				rect = rect.expand(c).expand(c + Vector2i.ONE)
-				for d: Vector2i in Houses.DIRS:
-					var n := c + d
-					if lv.ch(n.x, n.y) in ["#", "R"] and not lv.is_rock(n.x, n.y):
-						if not seen.has(n):
-							seen[n] = true
-							q.append(n)
-					elif not lv.is_rock(n.x, n.y):
-						faces += 1
-			if faces == 0:
-				continue
-			total += 1
-			var area := Rect2(rect.position, rect.size).grow(0.1)
-			var has := false
-			for g: Node3D in panes:
-				if area.has_point(Vector2(g.global_position.x, g.global_position.z)):
-					has = true
-					break
-			if not has:
-				bare.append(rect)
+	for b: Dictionary in lv.buildings:
+		if Houses.is_wall(lv, b):
+			continue
+		total += 1
+		var area := Rect2(b.rect.position, b.rect.size).grow(0.1)
+		var has := false
+		for g: Node3D in panes:
+			if area.has_point(Vector2(g.global_position.x, g.global_position.z)):
+				has = true
+				break
+		if not has:
+			bare.append(b.rect)
 	t.check("world_glass_every_building", total > 5 and bare.is_empty() and panes.size() > total * 4,
-		"buildings=%d panes=%d without glass=%s" % [total, panes.size(), bare])
+		"houses=%d panes=%d without glass=%s" % [total, panes.size(), bare])
 
 
 ## Every house is enterable: the only solid buildings left are town walls (1 cell thick) and ones
@@ -231,3 +213,39 @@ func _explosion_glass_quieter(t, m) -> void:
 	var all_broke := panes.all(func(gl: Glass) -> bool: return gl.broken)
 	t.check("world_explosion_glass_quieter", ok and all_broke, "panes broken=%d first volumes=%s all_broke=%s" % [got.size(), got.slice(0, 6), all_broke])
 	await t.frames(2)
+
+## Every building is enterable or a town wall (the rest are taken off the map), on the classic map and on
+## 40 canyons; the map with them taken off still passes the generator's route check.
+func _no_solid_buildings(t) -> void:
+	var bad := []
+	var removed := 0
+	var keep_sections: Array = Level.SECTIONS
+	for sd in range(0, 41):
+		var lv := Level.new()
+		lv.map_seed = sd
+		if sd == 0:
+			lv.rows = Level.CLASSIC
+			Level.SECTIONS = Level.CLASSIC_SECTIONS.duplicate(true)
+		else:
+			var gen := LevelGen.generate(sd)
+			lv.rows = gen.rows
+			lv.spine = gen.spine
+			Level.SECTIONS = gen.sections
+		lv.mh = lv.rows.size()
+		lv.mw = String(lv.rows[0]).length()
+		var before: Array = lv.rows.duplicate()
+		lv._drop_unenterable()
+		for j in lv.mh:
+			for i in lv.mw:
+				if String(before[j])[i] != String(lv.rows[j])[i]:
+					removed += 1
+		for b: Dictionary in Houses.plan(lv):
+			if not b.get("hollow", false) and not Houses.is_wall(lv, b):
+				bad.append("seed %d %s" % [sd, b.rect])
+		if sd > 0:
+			var err := LevelGen.validate(lv.rows)
+			if err != "":
+				bad.append("seed %d route: %s" % [sd, err])
+		lv.free()
+	Level.SECTIONS = keep_sections
+	t.check("world_every_building_enterable", bad.is_empty(), "cells taken off=%d bad=%s" % [removed, bad.slice(0, 5)])

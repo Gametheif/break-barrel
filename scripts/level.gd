@@ -179,6 +179,23 @@ func broken(b: Breakable) -> void:
 	b.queue_free()
 
 
+## Every building can be entered: one that can't (too narrow, or no door onto ground you can walk to) is
+## taken off the map; a rooftop rifleman on it stands on the ground there instead. Town walls stay
+## (Houses.is_wall). Only removes obstacles, so the generator's route guarantees still hold.
+func _drop_unenterable() -> void:
+	var comps := Houses.plan(self)
+	var out := rows.duplicate()
+	for b: Dictionary in comps:
+		if b.get("hollow", false) or Houses.is_wall(self, b):
+			continue
+		for c: Vector2i in b.cells:
+			var s := String(out[c.y])
+			out[c.y] = s.substr(0, c.x) + ("r" if s[c.x] == "R" else ".") + s.substr(c.x + 1)
+	rows = out
+	hollow.clear()
+	houses.clear()
+
+
 func build() -> void:
 	if map_seed == 0:
 		rows = CLASSIC
@@ -190,6 +207,7 @@ func build() -> void:
 		spine = gen.spine
 	mh = rows.size()
 	mw = String(rows[0]).length()
+	_drop_unenterable()
 	body = StaticBody3D.new()
 	body.collision_layer = G.L_WORLD
 	body.collision_mask = 0
