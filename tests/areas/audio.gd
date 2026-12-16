@@ -9,6 +9,22 @@ func tests(t, m, p) -> void:
 		Sfx.play("tinkle", 0.001)
 	var share := (Sfx.tinkles - k0) / 2000.0
 	t.check("shard_sound_80pct", share > 0.75 and share < 0.85, "%.3f" % share)
+	# the waterfall: a seamless 6-12 s loop, ready at startup, cheap to make
+	var wf: AudioStreamWAV = Sfx.streams.get("waterfall")
+	var t1 := Time.get_ticks_usec()
+	Sfx.waterfall()
+	var ms := (Time.get_ticks_usec() - t1) / 1000.0
+	var wok := wf != null
+	var winfo := ""
+	if wok:
+		var wl := wf.data.size() / 2
+		var wh := _rms(wf, 0, 3000)
+		var wt := _rms(wf, wl - 3000, wl)
+		var wa := _rms(wf, 0, wl, 7)
+		winfo = "%.1f s, head %d tail %d all %d, %.0f ms" % [wf.get_length(), wh, wt, wa, ms]
+		wok = wf.loop_mode == AudioStreamWAV.LOOP_FORWARD and wf.loop_end == wl and wf.get_length() >= 6.0 \
+			and wf.get_length() <= 12.0 and wa > 2000.0 and absf(wh - wt) < 0.25 * wa and ms < 1500.0
+	t.check("waterfall_loop", wok, winfo)
 	var a = Sfx.ambience
 	t.check("amb_exists", a != null)
 	if a == null:
@@ -74,6 +90,7 @@ func tests(t, m, p) -> void:
 	for arg in OS.get_cmdline_user_args():   # --amb-preview=DIR: write WAVs to listen to
 		if arg.begins_with("--amb-preview="):
 			a.preview(arg.substr(14))
+			(Sfx.streams["waterfall"] as AudioStreamWAV).save_to_wav(arg.substr(14) + "/waterfall_loop.wav")
 			a.restart()
 
 

@@ -101,6 +101,7 @@ func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	for name in RECIPES:
 		streams[name] = _render(RECIPES[name])
+	streams["waterfall"] = waterfall()   # (~0.2 s; ready before the level is built)
 	voice_task = WorkerThreadPool.add_task(_render_voices)
 	for i in 24:
 		var p := AudioStreamPlayer.new()
@@ -437,3 +438,74 @@ func _biquad(type: String, f0: float, q: float) -> Array:
 		b = [(1.0 + c) / 2.0, -(1.0 + c), (1.0 + c) / 2.0]
 	var a0 := 1.0 + a
 	return [b[0] / a0, b[1] / a0, b[2] / a0, -2.0 * c / a0, (1.0 - a) / a0]
+
+
+## A waterfall: water dropping a few metres onto rock into a small pool, as a seamless 9 s loop
+## (Sfx.streams["waterfall"], played positionally at each waterfall). Only noise, shaped like the real
+## thing: a deep thudding roar where the water hits (brown noise), the churning body of the pool
+## (mid band with fast turbulent wobble), and spray hissing in fine bursts of droplets. Cheap one-pole
+## filters so it renders in a fraction of a second at startup; the tail is cross-faded into the head.
+static func waterfall(secs := 9.0, seed_ := 0) -> AudioStreamWAV:
+	var r := RandomNumberGenerator.new()
+	if seed_ != 0:
+		r.seed = seed_
+	else:
+		r.randomize()
+	var len := int(secs * RATE)
+	var xf := int(0.75 * RATE)
+	var total := len + xf
+	var buf := PackedFloat32Array()
+	buf.resize(total)
+	var k_roar := 1.0 - exp(-TAU * 420.0 / RATE)
+	var k_lo := 1.0 - exp(-TAU * 550.0 / RATE)
+	var k_hi := 1.0 - exp(-TAU * 1900.0 / RATE)
+	var k_sp := 1.0 - exp(-TAU * 3200.0 / RATE)
+	var k_turb := 1.0 - exp(-TAU * 14.0 / RATE)
+	var brown := 0.0
+	var roar := 0.0
+	var roar2 := 0.0
+	var lo := 0.0
+	var hi := 0.0
+	var sp := 0.0
+	var turb := 0.0
+	var turb_to := 0.5
+	var drops := 0.0
+	var surge := [r.randf(), r.randf(), r.randf(), r.randf()]   # a gentle swell, periodic over the loop
+	for i in total:
+		var x := r.randf() * 2.0 - 1.0
+		brown = brown * 0.996 + x * 0.06
+		roar += (brown - roar) * k_roar
+		roar2 += (roar - roar2) * k_roar
+		lo += (x - lo) * k_lo
+		hi += (x - hi) * k_hi
+		sp += (x - sp) * k_sp
+		if i % 300 == 0:
+			turb_to = r.randf()
+		turb += (turb_to - turb) * k_turb
+		drops *= 0.9985
+		if r.randf() < 0.004:
+			drops = maxf(drops, r.randf_range(0.3, 1.0))
+		var u := float(i % len) / len * 4.0
+		var k := int(u) % 4
+		var s := lerpf(surge[k], surge[(k + 1) % 4], 0.5 - 0.5 * cos((u - floorf(u)) * PI))
+		var body := (hi - lo) * (0.65 + 0.35 * turb)
+		var spray := (x - sp) * (0.35 + 0.65 * drops)
+		buf[i] = (roar2 * 5.0 + body * 1.1 + spray * 0.3) * (0.9 + 0.1 * s)
+	for i in xf:
+		var f := float(i) / xf
+		buf[i] = buf[i] * sin(f * PI * 0.5) + buf[len + i] * cos(f * PI * 0.5)
+	var peak := 0.0001
+	for i in len:
+		peak = maxf(peak, absf(buf[i]))
+	var bytes := PackedByteArray()
+	bytes.resize(len * 2)
+	for i in len:
+		bytes.encode_s16(i * 2, int(buf[i] / peak * 0.9 * 32000.0))
+	var w := AudioStreamWAV.new()
+	w.format = AudioStreamWAV.FORMAT_16_BITS
+	w.mix_rate = RATE
+	w.data = bytes
+	w.loop_mode = AudioStreamWAV.LOOP_FORWARD
+	w.loop_begin = 0
+	w.loop_end = len
+	return w
