@@ -1,0 +1,5 @@
+# Godot and these scripts use LF line endings; keep them LF on Windows too
+* text=auto eol=lf
+*.png binary
+*.wav binary
+*.ps1 text eol=crlf

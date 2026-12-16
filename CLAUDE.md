@@ -1,0 +1,150 @@
+# Break Barrel (Godot 4.8)
+
+(Formerly called "High Noon".)
+
+Western first-person shooter, ported from the single-file WebGL version in `../index.html`.
+Godot is installed via winget:
+`%LOCALAPPDATA%\Microsoft\WinGet\Packages\GodotEngine.GodotEngine_Microsoft.Winget.Source_8wekyb3d8bbwe\Godot_v4.8-stable_win64_console.exe`
+(called `GODOT` below). This is Godot 4, never Godot 3 syntax (no `KinematicBody`, `yield`, `export var`).
+
+## Run and check
+Test with the fastest check that covers the change. The user wants debugging and testing fast; only run
+the frame-based autotest (~1 min) or windowed screenshots when the change touches gameplay, physics,
+effects or anything bound to time/fps.
+- `tests/run.ps1 -GodotArgs ... -Timeout 30` runs GODOT with a hard timeout. Use it: a GDScript error
+  makes Godot hang instead of exiting.
+  It also makes every run silent (`--audio-driver Dummy`) and puts the window on the user's second
+  monitor (`--position 2880,544`; Godot's screen numbers are the reverse of Windows', so not `--screen`).
+  The user wants debugging silent and off the main monitor: always go through run.ps1.
+- Compile check (~1 s; the autoloads load every game script): `-- --gentest --seeds=1`. Run it before any
+  slower test, so a typo costs a second, not a hung minute.
+- Generator only (~5 s, no game, no rendering): `-- --gentest [--seeds=300] [--map=file.txt]`
+  (`tests/gentest.gd`; `--map=` checks one saved map and draws where the 2-wide route search reached).
+- Play: open the folder in the Godot editor and press F5, or `GODOT --path .`
+- Smoke test (run after every change, read the output, not just the exit code):
+  `GODOT --headless --path . -- --autotest` → prints `TEST name: PASS/FAIL` and `AUTOTEST DONE <fails>`.
+  Godot can exit 0 after script errors, so also look for `SCRIPT ERROR` / `ERROR` lines.
+- Screenshot: `GODOT --path . -- --autotest --shot=C:/path/shot.png` (needs a window, so no `--headless`).
+  Add `--shots-only` to skip the tests and only take the pictures (~10 s instead of ~1 min).
+  To find an invisible effect, tint it a loud colour (e.g. magenta) for one shots-only run.
+- Levels are procedural: every run is a new canyon (seed shown on the title screen). `-- --seed=N` plays
+  canyon N; `--seed=0` is the hand-made `Level.CLASSIC` map, which the smoke test uses by default.
+  `-- --autotest --seed=N` instead walks canyon N section by section (add `--shot=` for one picture each).
+  The smoke test checks 20 seeds; `--gentest` checks 300.
+- After adding a new `class_name` script, run `GODOT --headless --path . --import` once.
+
+## How it is built
+Everything is created in code; `main.tscn` is just a Node3D with `scripts/main.gd`.
+- `scripts/g.gd` autoload `G`: global state, physics layers, `G.ray()`, `G.explode()`, scene refs.
+- `scripts/sfx.gd` autoload `Sfx`: sounds synthesised from recipes at startup, `Sfx.play(name, vol, gap)`.
+- `scripts/level_gen.gd` (`LevelGen`): makes the map text from a seed. A 3-wide path ("spine") from
+  start to tower is reserved first; side buildings and props never go on it. Then mid-road cover and small
+  buildings are added, each kept only if a 2-cell-wide route (2x2 windows, diagonal steps allowed) still
+  reaches the tower. Outlaws go only on cells reachable on foot; `validate()` checks it all again.
+  Keep that guarantee when changing the generator.
+- `scripts/level.gd`: builds the map text (procedural or `CLASSIC`): sections, building meshes and collision, crate stacks.
+- `scripts/boxes.gd`: builds meshes from box lists `[cx,cy,cz, sx,sy,sz, color, mat, rx,ry,rz]`.
+  Material ids (wood siding, adobe, crate, rock…) are packed into UV.x and drawn by `shaders/world.gdshader`.
+- `scripts/player.gd` movement, guns (data in `guns.gd`), parry, kick. `cowboy.gd` outlaw AI.
+- `break_action.gd` (`BreakAction`): every gun is a break-action shotgun; one BreakAction node per gun is its
+  viewmodel (frame, barrels on the hinge, lever, hammers, extractor, chamber shells, loading hand). Each gun has
+  its own lever type in `Guns.LIST[i].action`. Reload = plan() (only empty chambers, so part-fired guns
+  reload faster) then events() on a timeline: lever, barrels drop, hulls ejected as real RigidBodies, the hand
+  pushes shells in (ammo counts up per trip), snap shut, hammers cocked. Per-gun state: `ch` (0 empty,
+  1 loaded, 2 fired), `cock`, `plan`, `rtot`. Tests: `break_reload`, `partial_reload_faster`; shots-only
+  takes `reload<gun>_open/_load` pictures (`Player.hold_reload` freezes a reload).
+- `ragdoll.gd` + `rag_part.gd`: rigid-body ragdolls. `barrel.gd`, `breakable.gd` (crates/barricades).
+- `projectile.gd` (Cinder Burst), `shockwave.gd`, `dust.gd` (MultiMesh dust), `fx.gd` (particles/tracers).
+- `fire.gd` (`Fire`): lamp oil wet patches + fuel in 0.5 m cells, spreading fire, burn damage.
+  `match.gd` (`Match`): the lit matches. Kindling Coach = gun 5 (`"oil": true`; left barrel oil, right matches).
+  Burning outlaws: `Cowboy.ignite()` (panic, flailing, wail, die when the burn ends).
+- `houses.gd` (`Houses`): real geometry on every building (windows, doors, trim, awnings, false fronts,
+  chimneys); walls use material 11/12 (siding/adobe without the shader's painted doors/windows).
+  `Houses.plan()` picks 3-6 rectangular buildings to be enterable (`Level.hollow`, `Level.houses`): they stay
+  solid to the generator (route guarantees unchanged) but are built as walls with a door gap, glass
+  windows, furniture and a lamp. Up to 2 get stairs (a ramp collision under the steps, `h.ramp`) to a roof
+  hatch, with roof cover and crates (Breakables at y=3).
+- `glass.gd` (`Glass`): a window pane. Shots go through it via `G.shot_ray()` (breaks each pane on the way);
+  it cracks into radial/ring shards: physics `Glass.Shard` bodies, some stay stuck until shot. Explosions
+  blow out nearby panes (`blast`).
+- `liquid.gd` (`Liquid`): blood as a droplet sim (one MultiMesh). Drops fly with drag, merge when they
+  touch, splash, stain, run down walls and gather into pools. `Fx.blood()` sprays into it;
+  `Liquid.stream()` is a pulsing jet. Packed arrays are copied when put in an Array: clear each by name.
+  Limits: 2500 drops in flight, 1000 stains (`Fx.MAX_SPLATS`), 200 pools; the oldest go first.
+
+## Working in parallel (several agents)
+The project is a git repo (`main` branch). Several agents can work at once, each in its **own git worktree
+and branch** (the desktop app gives every new session one; on the CLI `claude --worktree`). One session is
+the **coordinator**: it hands out tasks, merges finished branches into `main`, and is the only one that
+opens the game for the user. Two or three agents at a time is the sensible ceiling.
+
+**Areas.** Every task gets one area; no two running tasks share an area. Only edit your area's files:
+| area | files |
+|---|---|
+| weapons | `player.gd`, `guns.gd`, `break_action.gd`, `projectile.gd`, `shockwave.gd`, `match.gd`, `shaders/shockwave.gdshader` |
+| enemies | `cowboy.gd`, `ragdoll.gd`, `rag_part.gd` |
+| world | `level.gd`, `level_gen.gd`, `houses.gd`, `glass.gd`, `barrel.gd`, `breakable.gd`, `jug.gd`, `tumbleweed.gd`, `shaders/world.gdshader`, `tests/gentest.gd` |
+| effects | `fx.gd`, `liquid.gd`, `fire.gd`, `dust.gd` |
+| audio | `sfx.gd` (voices and recipes) |
+| ui | `hud.gd`, `main.gd` |
+| new files | a new script is owned by whoever creates it (name it after the area or the feature) |
+
+**Shared files** (`g.gd`, `boxes.gd`, `project.godot`, `main.tscn`, `tests/autotest.gd`, `tests/run.ps1`,
+`CLAUDE.md`): avoid them. If a task really needs one, only *add* lines (a new constant, a new function, a new
+sound recipe in `sfx.gd` from another area, a new line here in CLAUDE.md) at the end of the relevant block;
+never change or move existing lines, and say so in your report so the coordinator expects it.
+
+**Interfaces between areas stay as they are**: don't change the signature or meaning of functions other
+areas call (`hit(dmg, dir, pos, force)`, `G.shot_ray`, `G.ray`, `G.explode`, `Fx.*`, `Sfx.play`, `Sfx.voice`,
+`Cowboy.ignite`, `Liquid.spray`, `Fire.sim()`, `Boxes.mesh`, physics layers). Add a new function instead.
+
+**Tests for your area** go in `tests/areas/<area>.gd` (copy `tests/areas/_example.gd`), never in
+`tests/autotest.gd`. Run just yours with `-- --autotest --area=<area>` (add `--shot=...` for its pictures);
+the full autotest runs every area file too. Put screenshots in your own scratchpad, not the repo.
+
+**Agent checklist**
+1. You are in a fresh worktree: `tests/run.ps1` imports the `.godot` cache on its first run (~10 s).
+2. Edit only your area (plus additive lines in shared files, reported).
+3. Before reporting done: compile check, your area tests, then the full autotest (`AUTOTEST DONE 0`, no
+   `SCRIPT ERROR`). Commit to your branch with a clear message. Don't merge into `main` yourself.
+4. Don't open the game for the user, and only stop processes you started (by PID). Never touch another
+   worktree.
+
+**Coordinator checklist (merging)**
+1. Merge one branch at a time into `main` (`git merge --no-ff <branch>`), then run the compile check, the full
+   autotest and `--gentest`; a branch that only passed alone can still break together.
+2. On a conflict or a failure: fix it if it is trivial (two appended lines), otherwise hand it back to that
+   agent with the error.
+3. Agents still working then bring the new `main` into their branch (`git merge main`) before they finish.
+4. Remove finished worktrees (`git worktree remove`, `git worktree prune`).
+
+## Gotchas found the hard way
+- A new particle material draws nothing until Godot has compiled it, so the first use of an effect
+  is invisible. `Fx.prewarm()` (called from main.gd) draws each effect material once at startup;
+  add new effect materials there.
+- In shaders, never `pow(x, 2.0)` when x can be negative (undefined in GLSL): write `x * x`.
+- Never compute a non-linear value (like `length()`) per vertex and pass it as a varying: on a 4-vertex
+  plane it is the same at every corner, so it is constant across the plane. Pass the position, take
+  the length in fragment(). (This hid every shockwave ring for a long time.)
+- Particle `scale_amount_min/max` is ignored here (billboarded CPUParticles3D draw at the mesh's size),
+  so a particle's size must be in its mesh: use `Fx.sized_quad(size)`. Before this was found every
+  puff drew 1 m wide whatever size was asked for.
+- A Decal with `texture_orm` set draws nothing (Godot 4.8, any ORM size): no glossy decals.
+- Godot only draws a limited number of decals + lights at once (`max_clustered_elements`, raised to
+  4096 in project.godot). Past it, stains silently stop showing.
+- `capture_aabb()` on particles is always empty headless; check effects with `--shot=` screenshots.
+- Blood stains are Decals with `cull_mask = 1`; outlaw, ragdoll and gib meshes are on render layer 2 so
+  stains never land on them. Keep new character meshes on layer 2.
+
+- Flicker (z-fighting): two visible box faces that face the same way within a few mm of one plane
+  flicker, whatever the depth buffer (Godot already uses reverse-Z). Never place a detail box flush with
+  another box's face, and never let trims, sills, beams or frames meeting at a corner share a top/bottom
+  face: offset one by >= 1 cm (houses.gd raises x-facing trim/windows ~1.2-1.5 cm). The autotest checks it
+  (`no_zfighting` on the classic map, `procgen_no_zfighting` per seed) and prints the clashing box sizes.
+  Camera near is 0.07 for depth precision; don't lower it.
+
+## Conventions
+- Anything shootable has `hit(dmg, dir, pos, force)`. Groups: `cowboys`, `barrels`, `tumbles`, `ragparts`.
+- Physics layers are constants in `G` (`L_WORLD`, `L_ENEMY`, `L_PROP`, `L_RAG`, ...).
+- Use typed GDScript; avoid `:=` on values from Dictionaries (they are Variants).
+- Colours in box lists are sRGB; the shader converts them.

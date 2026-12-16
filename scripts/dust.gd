@@ -1,0 +1,154 @@
+class_name Dust extends MultiMeshInstance3D
+## Thousands of dust motes lying on the ground (one MultiMesh, simulated on the CPU).
+## Anything can kick them up with push(); shockwaves sweep them outward with shock().
+## Only moving motes are simulated, so resting dust costs almost nothing.
+
+const N := 2600
+const LIFT := 0.55   # scales every upward kick; lower = dust stays closer to the ground
+const GRAV := 10.0
+
+var p := PackedVector3Array()
+var v := PackedVector3Array()
+var sz := PackedFloat32Array()
+var awake := PackedByteArray()
+var shocks := []     # [centre, r0, r1, strength] added this frame
+var cones := []      # [apex, dir, cos half-angle, d0, d1, strength] added this frame
+
+
+func setup() -> void:
+	var lv := G.level
+	multimesh = MultiMesh.new()
+	multimesh.transform_format = MultiMesh.TRANSFORM_3D
+	multimesh.use_colors = true
+	multimesh.instance_count = N
+	var q := QuadMesh.new()
+	q.material = Fx.dust_mat()
+	multimesh.mesh = q
+	multimesh.custom_aabb = AABB(Vector3(-2, -1, -2), Vector3(lv.mw + 4, 12, lv.mh + 4))
+	cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	p.resize(N)
+	v.resize(N)
+	sz.resize(N)
+	awake.resize(N)
+	var i := 0
+	while i < N:
+		var x := randf_range(1.0, lv.mw - 1.0)
+		var z := randf_range(1.0, lv.mh - 1.0)
+		var h := lv.height_at(x, z)
+		if h >= 3.0 or (h > 0.0 and randf() < 0.7):
+			continue
+		p[i] = Vector3(x, h, z)
+		sz[i] = randf_range(0.05, 0.12)
+		var k := randf_range(0.8, 1.1)
+		multimesh.set_instance_color(i, Color(0.95 * k, 0.78 * k, 0.56 * k, randf_range(0.45, 0.85)))
+		_put(i)
+		i += 1
+
+
+func _put(i: int) -> void:
+	multimesh.set_instance_transform(i, Transform3D(Basis.from_scale(Vector3.ONE * sz[i]), p[i] + Vector3(0, sz[i] * 0.35, 0)))
+
+
+func push(c: Vector3, radius: float, strength: float, up: float) -> void:
+	var r2 := radius * radius
+	for i in N:
+		var dx := p[i].x - c.x
+		var dz := p[i].z - c.z
+		var q := dx * dx + dz * dz
+		if q > r2 or absf(p[i].y - c.y) > 1.2:
+			continue
+		var d := sqrt(q) + 0.01
+		var k := 1.0 - d / radius
+		v[i] += Vector3(dx / d * strength * k * randf_range(0.6, 1.2), up * LIFT * k * randf_range(0.5, 1.3), dz / d * strength * k * randf_range(0.6, 1.2))
+		awake[i] = 1
+
+
+func shock(c: Vector3, r0: float, r1: float, k: float) -> void:
+	shocks.append([c, r0, r1, k])
+
+
+## A cone blast front between distances d0 and d1 from apex: dust inside the cone flies outward.
+func cone_shock(apex: Vector3, dir: Vector3, cos_half: float, d0: float, d1: float, k: float) -> void:
+	cones.append([apex, dir, cos_half, d0, d1, k])
+
+
+func _physics_process(dt: float) -> void:
+	var lv := G.level
+	if lv == null:
+		return
+	var wx := cos(G.wind)
+	var wz := sin(G.wind)
+	for n in 4:   # gusts
+		var j := randi() % N
+		v[j] += Vector3(wx * randf_range(0.3, 1.0), randf_range(0.3, 1.0) * LIFT, wz * randf_range(0.3, 1.0))
+		awake[j] = 1
+	for s in shocks:
+		var c: Vector3 = s[0]
+		var r0: float = s[1] - 0.25
+		var r1: float = s[2]
+		var k: float = s[3]
+		for i in N:
+			if absf(p[i].y - c.y) > 1.5:
+				continue
+			var dx := p[i].x - c.x
+			var dz := p[i].z - c.z
+			var d := sqrt(dx * dx + dz * dz) + 0.01
+			if d >= r0 and d < r1:
+				var f := (9.0 * k + 2.0) * randf_range(0.7, 1.3)
+				v[i] += Vector3(dx / d * f, (4.0 * k + 0.8) * LIFT * randf_range(0.4, 1.4), dz / d * f)
+				awake[i] = 1
+	shocks.clear()
+	for s in cones:
+		var a: Vector3 = s[0]
+		var cd: Vector3 = s[1]
+		var ch: float = s[2]
+		var d0: float = s[3] - 0.3
+		var d1: float = s[4]
+		var k: float = s[5]
+		for i in N:
+			var w := p[i] - a
+			var along := w.dot(cd)
+			if along < d0 or along >= d1 or w.length() < 0.01 or w.normalized().dot(cd) < ch:
+				continue
+			var hz := Vector2(w.x, w.z).normalized()
+			var f := (10.0 * k + 3.0) * randf_range(0.7, 1.3)
+			v[i] += Vector3(hz.x * f, (3.5 * k + 0.8) * LIFT * randf_range(0.4, 1.4), hz.y * f)
+			awake[i] = 1
+	cones.clear()
+	var ka := exp(-dt * 1.4)
+	var kg := exp(-dt * 6.0)
+	for i in N:
+		if awake[i] == 0:
+			continue
+		var pi := p[i]
+		var vi := v[i]
+		var g := lv.height_at(pi.x, pi.z)
+		if pi.y > g + 0.001 or vi.y > 0.0:
+			vi.y -= GRAV * dt
+			vi.x *= ka
+			vi.z *= ka
+		else:
+			vi.x *= kg
+			vi.z *= kg
+			if absf(vi.x) + absf(vi.z) < 0.02:
+				v[i] = Vector3.ZERO
+				awake[i] = 0
+				continue
+		var nx := pi.x + vi.x * dt
+		if lv.height_at(nx, pi.z) > pi.y + 0.01:
+			vi.x *= -0.35
+		else:
+			pi.x = nx
+		var nz := pi.z + vi.z * dt
+		if lv.height_at(pi.x, nz) > pi.y + 0.01:
+			vi.z *= -0.35
+		else:
+			pi.z = nz
+		pi.y += vi.y * dt
+		var g2 := lv.height_at(pi.x, pi.z)
+		if pi.y < g2:
+			pi.y = g2
+			vi.y = -vi.y * 0.2 if vi.y < -1.5 else 0.0
+		p[i] = pi
+		v[i] = vi
+		_put(i)

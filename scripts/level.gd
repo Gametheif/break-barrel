@@ -1,0 +1,401 @@
+class_name Level extends Node3D
+## The canyon town, built at runtime from a text map: a new procedural one each run (LevelGen, from
+## `map_seed`), or the hand-made CLASSIC map below when seed is 0 (the smoke tests use that one).
+##   #  building / canyon wall     R  building with a rooftop rifleman
+##   1 2  crate stack (breakable)   F  barricade (breakable, shoot over it)
+##   O  barrel (kick it)            X  explosive red barrel
+##   C  cactus   W  water jug   T  water tower (2x2, the goal)   S  player start
+##   g r b  gunslinger / rifleman / brute (appear when their section triggers)
+## Cell (i, j) covers x in [i, i+1], z in [j, j+1]. North is row 0; the player pushes north.
+
+const CLASSIC := [
+	"########################",
+	"#......................#",
+	"#.........TT...........#",
+	"#....b....TT.....b.....#",
+	"#......................#",
+	"#..##R##.....X...##R##.#",
+	"#..#####.........#####.#",
+	"#......g...2O2...g.....#",
+	"#..O.......222.......X.#",
+	"#....X.............O...#",
+	"#..11...F...W...F...11.#",
+	"#......................#",
+	"#####.....FFFF.....#####",
+	"#.......g..............#",
+	"#..###########......O..#",
+	"#..#####R####....1..X..#",
+	"#..##########.......r..#",
+	"#.....O......g.........#",
+	"#.2.......###########..#",
+	"#.21......####R######..#",
+	"#..X......###########..#",
+	"#....W..b..............#",
+	"#......F.....F.....F...#",
+	"#..########.....g......#",
+	"#..###R####..........O.#",
+	"#..########...11....X..#",
+	"#.........g.........C..#",
+	"#...O.......#####......#",
+	"#.......2...##R##...W..#",
+	"#.X.....2...#####......#",
+	"#......................#",
+	"######.....FFF.....#####",
+	"#......................#",
+	"#..g......r.......g....#",
+	"#.....22.......22......#",
+	"#.....2X.......X2......#",
+	"#..O..................O#",
+	"#.........1WW1.........#",
+	"#.........1111.........#",
+	"#..C...............C...#",
+	"#....11.....b.....11...#",
+	"#....1X...........X1...#",
+	"#.....................O#",
+	"####R###..........###R##",
+	"########...O..O...######",
+	"#####......g.......#####",
+	"#......................#",
+	"#.###R###.....###R####.#",
+	"#.#######..g...#######.#",
+	"#.#######......#######.#",
+	"#.......O...X......O...#",
+	"#..2...........r....2..#",
+	"#..21.....F........12..#",
+	"#.....W.........g......#",
+	"#.######.......#######.#",
+	"#.##R###...X...##R####.#",
+	"#.######.......#######.#",
+	"#......g......O........#",
+	"#...O....FF.FF.....C...#",
+	"#......................#",
+	"#.....11.....g...11....#",
+	"#.....1X.........X1....#",
+	"#.######.......#######.#",
+	"#.#####R.......###R###.#",
+	"#.######.......#######.#",
+	"#......................#",
+	"#..W....F.....F.....W..#",
+	"#####...............####",
+	"#.....C........C.......#",
+	"#..........g...........#",
+	"#...O..........X.......#",
+	"#.......22.............#",
+	"#.......2X......C......#",
+	"#..C..........O........#",
+	"#......g.........g.....#",
+	"#..O......11...........#",
+	"#.....F........F.......#",
+	"#.........W............#",
+	"#..C...........O...C...#",
+	"#......................#",
+	"#..........S...........#",
+	"#.......C.........C....#",
+	"########################",
+]
+## [name, trigger row]: a section starts when the player walks north of its row.
+const CLASSIC_SECTIONS := [["The Outskirts", 79.6], ["Main Street", 67.0], ["The Plaza", 45.5], ["Back Alleys", 31.0], ["Water Tower", 12.5]]
+static var SECTIONS: Array = CLASSIC_SECTIONS.duplicate(true)
+
+const SAND := Color(0.93, 0.74, 0.52)
+const ROCK := Color(0.78, 0.48, 0.34)
+const ROOF := Color(0.45, 0.3, 0.2)
+const CACTUS := Color(0.36, 0.52, 0.27)
+const IRON := Color(0.25, 0.24, 0.24)
+
+var map_seed := 0            # 0 = CLASSIC map
+var rows: Array = []
+var spine := {}         # row -> x of the guaranteed path (procedural maps only)
+var mw := 0
+var mh := 0
+var heights := {}       # Vector2i -> height (buildings, crates, fences); used by dust
+var stacks := {}        # Vector2i -> Array of Breakable, bottom to top
+var floor_cells := []   # Vector2i of open ground
+var spawn := Vector3()
+var markers := []       # {pos, type, sec, roof}
+var body: StaticBody3D
+var hollow := {}        # Vector2i -> true: cells of enterable houses (solid to the generator, built hollow)
+var boxes: Array = []   # every box of the level mesh (Transform3D), for the overlapping-face check
+var houses := []        # the enterable houses (see Houses.plan): rect, door [cell, side], stairs side
+
+
+static func section_of_row(j: float) -> int:
+	for k in range(SECTIONS.size() - 1, -1, -1):
+		if j < SECTIONS[k][1]:
+			return k
+	return 0
+
+
+func ch(i: int, j: int) -> String:
+	if i < 0 or j < 0 or i >= mw or j >= mh:
+		return "#"
+	return String(rows[j])[i]
+
+
+func is_border(i: int, j: int) -> bool:
+	return i == 0 or j == 0 or i == mw - 1 or j == mh - 1
+
+
+func static_h(i: int, j: int) -> float:
+	if is_border(i, j):
+		return 6.0
+	return 3.0 if ch(i, j) in ["#", "R"] else 0.0
+
+
+func height_at(x: float, z: float) -> float:
+	return heights.get(Vector2i(floori(x), floori(z)), 0.0)
+
+
+## Shots, kicks and blasts damage the top crate of a stack (or the barricade) in a cell.
+func hit_cell(cell: Vector2i, dmg: float) -> void:
+	if stacks.has(cell):
+		var st: Array = stacks[cell]
+		st.back().take(dmg)
+
+
+func broken(b: Breakable) -> void:
+	var st: Array = stacks[b.cell]
+	st.erase(b)
+	var on_roof := b.position.y > 2.5   # a crate on a house roof: the cell is still a building
+	if st.is_empty():
+		stacks.erase(b.cell)
+		if not on_roof:
+			heights.erase(b.cell)
+	elif not on_roof:
+		heights[b.cell] = float(st.size())
+	var top := b.global_position + Vector3.UP * (0.0 if b.kind == "crate" else 0.7)
+	Sfx.play("crack")
+	Fx.splinters(top, 12 if b.kind == "crate" else 16, Breakable.CRATE_C if b.kind == "crate" else Breakable.FENCE_C)
+	Fx.burst(top, 6, Color(0.85, 0.7, 0.52, 0.28), 1.5, 1.0, 0.32, {"grow": true, "damp": 1.0, "radius": 0.4})
+	G.dust.push(Vector3(b.global_position.x, 0, b.global_position.z), 1.8, 3.0, 2.0)
+	b.queue_free()
+
+
+func build() -> void:
+	if map_seed == 0:
+		rows = CLASSIC
+		SECTIONS = CLASSIC_SECTIONS.duplicate(true)
+	else:
+		var gen := LevelGen.generate(map_seed)
+		rows = gen.rows
+		SECTIONS = gen.sections
+		spine = gen.spine
+	mh = rows.size()
+	mw = String(rows[0]).length()
+	body = StaticBody3D.new()
+	body.collision_layer = G.L_WORLD
+	body.collision_mask = 0
+	add_child(body)
+	_shape(WorldBoundaryShape3D.new(), Vector3.ZERO)
+	var bx := Boxes.new()
+	bx.keep = true
+	bx.add(Vector3(mw / 2.0, -0.5, mh / 2.0), Vector3(240, 1, 240), SAND, Boxes.SAND)
+	var looks := _building_looks()
+	var comps := Houses.plan(self)
+	for j in mh:
+		for i in mw:
+			var h := static_h(i, j)
+			if h == 0.0:
+				continue
+			heights[Vector2i(i, j)] = h
+			if is_border(i, j):
+				bx.add(Vector3(i + 0.5, h / 2.0, j + 0.5), Vector3(1, h, 1), Boxes.jit(ROCK, 0.03), Boxes.ROCK)
+				var out := Vector3(-1 if i == 0 else (1 if i == mw - 1 else 0), 0, -1 if j == 0 else (1 if j == mh - 1 else 0))
+				# heights on a 5 cm grid plus a per-cell 0-4 cm that always differs between neighbours,
+				# so two pillars side by side never have their tops in one plane
+				var hh := snappedf(randf_range(6.5, 11.0), 0.05) + float((i * 7 + j * 13) % 5) * 0.01
+				bx.add(Vector3(i + 0.5, hh / 2.0, j + 0.5) + out * randf_range(1.12, 1.28), Vector3(randf_range(1.5, 1.7), hh, randf_range(1.5, 1.7)), Boxes.jit(ROCK, 0.06), Boxes.ROCK)
+			elif not hollow.has(Vector2i(i, j)):
+				var lk: Array = looks[Vector2i(i, j)]
+				# (+10: the wall material without the old painted-on doors and windows; Houses adds real ones)
+				bx.add(Vector3(i + 0.5, h / 2.0, j + 0.5), Vector3(1, h, 1), lk[1], lk[0] + 10)
+				bx.add(Vector3(i + 0.5, h + 0.03, j + 0.5), Vector3(1.0, 0.06, 1.0), ROOF, Boxes.SHINGLES)
+	_merge_collision()
+	var glow := Boxes.new()   # lamp-lit windows and lanterns: drawn self-lit
+	glow.keep = true
+	Houses.build(self, bx, glow, looks, comps)
+	var gmi := MeshInstance3D.new()
+	gmi.mesh = glow.commit()
+	gmi.material_override = G.level_mat
+	add_child(gmi)
+	gmi.set_instance_shader_parameter("glow", 1.5)
+	for k in 14:   # distant mesas on the horizon
+		var a := randf() * TAU
+		var r := randf_range(70, 110)
+		var hh := randf_range(8, 22)
+		bx.add(Vector3(mw / 2.0 + cos(a) * r, hh / 2.0, mh / 2.0 + sin(a) * r), Vector3(randf_range(12, 30), hh, randf_range(12, 30)), Boxes.jit(ROCK, 0.08), Boxes.ROCK, Vector3(0, randf() * TAU, 0))
+	var tower_done := false
+	for j in mh:
+		for i in mw:
+			var c := ch(i, j)
+			var cell := Vector2i(i, j)
+			var pos := Vector3(i + 0.5, 0, j + 0.5)
+			if static_h(i, j) == 0.0 and not (c in ["C", "T"]):
+				floor_cells.append(cell)
+			match c:
+				"1", "2":
+					var st := []
+					for y in int(c):
+						var b := Breakable.new()
+						b.setup("crate", cell, y)
+						add_child(b)
+						st.append(b)
+					stacks[cell] = st
+					heights[cell] = float(st.size())
+				"F":
+					var b := Breakable.new()
+					b.setup("fence", cell, 0)
+					add_child(b)
+					stacks[cell] = [b]
+					heights[cell] = 1.4
+				"O", "X":
+					var br := Barrel.new()
+					br.explosive = c == "X"
+					add_child(br)
+					br.global_position = pos + Vector3(0, 0.45, 0)
+				"C":
+					var hgt := _cactus(bx, pos.x, pos.z)
+					var cyl := CylinderShape3D.new()
+					cyl.radius = 0.22
+					cyl.height = hgt
+					_shape(cyl, Vector3(pos.x, hgt / 2.0, pos.z))
+				"T":
+					if not tower_done:
+						tower_done = true
+						_tower(bx, Vector3(i + 1, 0, j + 1))
+				"W":
+					var jug := Jug.new()
+					jug.position = pos + Vector3(0, 0.6, 0)
+					add_child(jug)
+				"S":
+					spawn = pos
+				"g", "r", "b":
+					markers.append({"pos": pos, "type": {"g": "gunslinger", "r": "rifleman", "b": "brute"}[c], "sec": section_of_row(j), "roof": false})
+				"R":
+					markers.append({"pos": pos + Vector3(0, 3, 0), "type": "rifleman", "sec": section_of_row(j), "roof": true})
+	boxes = bx.kept + glow.kept
+	var mi := MeshInstance3D.new()
+	mi.mesh = bx.commit()
+	mi.material_override = G.level_mat
+	add_child(mi)
+
+
+## Where you restart section k after dying: on the path, just south of the wall into it.
+func checkpoint(k: int) -> Vector3:
+	if k == 0:
+		return spawn
+	var row := int(floorf(SECTIONS[k][1])) + 1
+	var x0: int = spine.get(row, 11)
+	for dx in mw:
+		for x in [x0 + dx, x0 - dx]:
+			if x > 0 and x < mw - 1 and ch(x, row) in [".", "W"]:
+				return Vector3(x + 0.5, 0, row + 0.5)
+	return spawn
+
+
+## x of open ground on the path at depth z (for the menu fly-through), stepping around anything
+## standing in the middle of the road.
+func path_x(z: float) -> float:
+	var row := int(z)
+	var x0: int = spine.get(row, 11)
+	for dx in 6:
+		for x in [x0 + dx, x0 - dx]:
+			if x > 0 and x < mw - 1 and ch(x, row) in [".", "W", "S", "g", "r", "b"]:
+				return x + 0.5
+	return x0 + 0.5
+
+
+func random_floor_near(z: float, rows: float) -> Vector3:
+	for tries in 40:
+		var c: Vector2i = floor_cells.pick_random()
+		if absf(c.y - z) < rows and not stacks.has(c):
+			return Vector3(c.x + 0.5, 0, c.y + 0.5)
+	return spawn
+
+
+func _shape(shape: Shape3D, pos: Vector3) -> void:
+	var cs := CollisionShape3D.new()
+	cs.shape = shape
+	cs.position = pos
+	body.add_child(cs)
+
+
+func _solid_h(i: int, j: int) -> float:
+	return 0.0 if hollow.has(Vector2i(i, j)) else static_h(i, j)
+
+
+## One box shape per run of equal-height wall cells in a row (enterable houses build their own walls).
+func _merge_collision() -> void:
+	for j in mh:
+		var i := 0
+		while i < mw:
+			var h := _solid_h(i, j)
+			if h == 0.0:
+				i += 1
+				continue
+			var k := i
+			while k + 1 < mw and _solid_h(k + 1, j) == h:
+				k += 1
+			var bs := BoxShape3D.new()
+			bs.size = Vector3(k - i + 1, h, 1)
+			_shape(bs, Vector3((i + k + 1) / 2.0, h / 2.0, j + 0.5))
+			i = k + 1
+
+
+## Each building (connected wall cells) gets either wood siding or adobe, and one colour.
+func _building_looks() -> Dictionary:
+	var looks := {}
+	for j in mh:
+		for i in mw:
+			var k := Vector2i(i, j)
+			if looks.has(k) or is_border(i, j) or not (ch(i, j) in ["#", "R"]):
+				continue
+			var look := [Boxes.SIDING, Boxes.jit([Color(0.62, 0.42, 0.26), Color(0.55, 0.4, 0.3), Color(0.5, 0.33, 0.22)].pick_random(), 0.05)]
+			if randf() < 0.5:
+				look = [Boxes.ADOBE, Boxes.jit([Color(0.88, 0.68, 0.5), Color(0.85, 0.6, 0.45), Color(0.92, 0.78, 0.6)].pick_random(), 0.04)]
+			looks[k] = look
+			var q := [k]
+			while q.size() > 0:
+				var c: Vector2i = q.pop_back()
+				for d in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
+					var n: Vector2i = c + d
+					if looks.has(n) or is_border(n.x, n.y) or not (ch(n.x, n.y) in ["#", "R"]):
+						continue
+					looks[n] = look
+					q.append(n)
+	return looks
+
+
+func _cactus(bx: Boxes, x: float, z: float) -> float:
+	var hgt := randf_range(2.0, 2.6)
+	var base := Transform3D(Basis(Vector3.UP, randf() * TAU), Vector3(x, 0, z))
+	for e in [[0, hgt / 2, 0, 0.34, hgt, 0.34], [0, hgt + 0.04, 0, 0.24, 0.08, 0.24], [-0.3, 0.95, 0, 0.3, 0.2, 0.2],
+			[-0.42, 1.32, 0, 0.2, 0.62, 0.2], [0.28, 1.3, 0, 0.26, 0.18, 0.18], [0.38, 1.6, 0, 0.18, 0.5, 0.18]]:
+		bx.add_xf(base * Transform3D(Basis.from_scale(Vector3(e[3], e[4], e[5])), Vector3(e[0], e[1], e[2])), CACTUS, Boxes.CACTUS)
+	bx.add_xf(base * Transform3D(Basis.from_scale(Vector3(0.1, 0.07, 0.1)), Vector3(0, hgt + 0.1, 0)), Color(1.0, 0.45, 0.55))
+	return hgt
+
+
+func _tower(bx: Boxes, c: Vector3) -> void:
+	var wood := Color(0.45, 0.3, 0.18)
+	var beam := Color(0.4, 0.26, 0.15)
+	for l in [Vector2(-0.85, -0.85), Vector2(0.85, -0.85), Vector2(-0.85, 0.85), Vector2(0.85, 0.85)]:
+		bx.add(c + Vector3(l.x, 2.1, l.y), Vector3(0.18, 4.2, 0.18), wood, Boxes.PLANKS)
+		var bs := BoxShape3D.new()
+		bs.size = Vector3(0.18, 4.2, 0.18)
+		_shape(bs, c + Vector3(l.x, 2.1, l.y))
+	for y in [1.3, 2.8]:
+		# (the two directions of beams 1.5 cm apart in height: where they cross they must not share faces)
+		bx.add(c + Vector3(0, y, -0.85), Vector3(1.9, 0.1, 0.08), beam, Boxes.PLANKS)
+		bx.add(c + Vector3(0, y, 0.85), Vector3(1.9, 0.1, 0.08), beam, Boxes.PLANKS)
+		bx.add(c + Vector3(-0.85, y + 0.015, 0), Vector3(0.1, 0.1, 1.94), beam, Boxes.PLANKS)
+		bx.add(c + Vector3(0.85, y + 0.015, 0), Vector3(0.1, 0.1, 1.94), beam, Boxes.PLANKS)
+	bx.add(c + Vector3(0, 4.25, 0), Vector3(2.5, 0.12, 2.5), Color(0.42, 0.28, 0.16), Boxes.PLANKS)
+	for r in [0.0, PI / 4]:
+		bx.add(c + Vector3(0, 5.6, 0), Vector3(2.0, 2.6, 2.0), Color(0.6, 0.42, 0.26), Boxes.PLANKS, Vector3(0, r, 0))
+		for y in [4.6, 5.6, 6.6]:
+			bx.add(c + Vector3(0, y, 0), Vector3(2.05, 0.08, 2.05), IRON, Boxes.METAL, Vector3(0, r, 0))
+	for k in 5:
+		bx.add(c + Vector3(0, 7.0 + k * 0.2, 0), Vector3(2.1 - k * 0.45, 0.2, 2.1 - k * 0.45), ROOF, Boxes.SHINGLES, Vector3(0, PI / 8, 0))
+	bx.add(c + Vector3(0.9, 3.6, 0.2), Vector3(0.08, 1.2, 0.08), IRON, Boxes.METAL)
+	bx.add(c + Vector3(0.75, 3.0, 0.2), Vector3(0.35, 0.06, 0.06), IRON, Boxes.METAL)

@@ -1,0 +1,67 @@
+class_name Breakable extends StaticBody3D
+## A crate (one cube of a stack) or a plank barricade. Shots, buckshot, kicks and blasts break it.
+## Damage always goes to the top crate of a stack, through Level.hit_cell().
+
+const CRATE_C := Color(0.74, 0.54, 0.32)
+const FENCE_C := Color(0.58, 0.41, 0.27)
+static var crate_meshes := []
+static var fence_mesh: ArrayMesh
+
+var kind := "crate"
+var cell := Vector2i.ZERO
+var hp := 40.0
+var shake := 0.0
+var mi: MeshInstance3D
+
+
+func setup(kind_: String, cell_: Vector2i, y: int) -> void:
+	kind = kind_
+	cell = cell_
+	if crate_meshes.is_empty():
+		for k in 4:
+			crate_meshes.append(Boxes.mesh([[0, 0, 0, 1, 1, 1, Boxes.jit(CRATE_C, 0.07), Boxes.CRATE]]))
+		var post := Color(0.4, 0.27, 0.16)
+		var brace := Color(0.45, 0.3, 0.17)
+		fence_mesh = Boxes.mesh([
+			[0, 0.2, 0, 1.0, 0.32, 0.5, FENCE_C, Boxes.SIDING], [0, 0.55, 0, 1.0, 0.32, 0.5, Boxes.dark(FENCE_C, 0.92), Boxes.SIDING],
+			[0, 0.9, 0, 1.0, 0.32, 0.5, FENCE_C, Boxes.SIDING], [0, 1.22, 0, 0.98, 0.32, 0.5, Boxes.dark(FENCE_C, 0.88), Boxes.SIDING],
+			[-0.42, 0.75, 0, 0.14, 1.55, 0.56, post, Boxes.PLANKS], [0.42, 0.75, 0, 0.14, 1.55, 0.56, post, Boxes.PLANKS],
+			[0, 0.7, -0.28, 1.15, 0.12, 0.06, brace, 0, 0, 0, 0.9], [0, 0.7, 0.28, 1.15, 0.12, 0.06, brace, 0, 0, 0, -0.9]])
+	collision_layer = G.L_PROP
+	collision_mask = 0
+	mi = MeshInstance3D.new()
+	mi.material_override = G.mat
+	add_child(mi)
+	var cs := CollisionShape3D.new()
+	var bs := BoxShape3D.new()
+	if kind == "crate":
+		hp = 40.0
+		mi.mesh = crate_meshes.pick_random()
+		mi.rotation.y = randf_range(-0.06, 0.06)
+		bs.size = Vector3.ONE
+		position = Vector3(cell.x + 0.5, y + 0.5, cell.y + 0.5)
+	else:
+		hp = 70.0
+		mi.mesh = fence_mesh
+		bs.size = Vector3(1.0, 1.4, 0.5)
+		cs.position.y = 0.7
+		position = Vector3(cell.x + 0.5, 0, cell.y + 0.5)
+	cs.shape = bs
+	add_child(cs)
+
+
+func hit(dmg: float, _dir: Vector3, _pos: Vector3, _force: float) -> void:
+	G.level.hit_cell(cell, dmg)
+
+
+func take(dmg: float) -> void:
+	hp -= dmg
+	shake = 0.15
+	if hp <= 0.0:
+		G.level.broken(self)
+
+
+func _process(delta: float) -> void:
+	if shake > 0.0:
+		shake -= delta
+		mi.position = Vector3(randf_range(-0.03, 0.03), 0, randf_range(-0.03, 0.03)) if shake > 0.0 else Vector3.ZERO

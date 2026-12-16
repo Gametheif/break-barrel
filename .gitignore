@@ -1,0 +1,5 @@
+# Godot 4 cache: rebuilt by an import (tests/run.ps1 does it automatically in a fresh worktree)
+.godot/
+# voice samples rendered for listening, not part of the game
+voice_preview/
+*.tmp
