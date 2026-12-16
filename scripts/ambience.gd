@@ -39,6 +39,7 @@ const MIXES := {
 	"won": {"rumble": 0.6, "whoosh": 0.5, "air": 0.4, "sand": 0.5, "cicadas": 1.0, "chorus": 1.0, "lp": 20000.0, "wind": 0.7},
 }
 const XFADE := 2.5      # seconds for a crossfade between versions (time constant)
+const VOLUME := 0.8     # overall level (the user found 1.0 a little loud)
 
 static var stop := false   # quitting: the render threads give up
 
@@ -232,7 +233,7 @@ func step(dt: float, paused := false) -> void:
 	wind_lpf.cutoff_hz = 380.0 + 3200.0 * pow(g, 1.5)
 	bus_lpf.cutoff_hz = minf(cur_lp, 20000.0)
 	var duck := 0.6 if paused else 1.0
-	AudioServer.set_bus_volume_db(AudioServer.get_bus_index(BUS), linear_to_db(maxf(fade * fade * duck, 0.0001)) - 4.0)
+	AudioServer.set_bus_volume_db(AudioServer.get_bus_index(BUS), linear_to_db(maxf(fade * fade * duck * VOLUME, 0.0001)) - 4.0)
 
 
 ## For listening outside the game: mixes a walk through the versions (menu, play, a fight, play, dead)
