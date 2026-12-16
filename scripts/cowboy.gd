@@ -1,6 +1,16 @@
 class_name Cowboy extends CharacterBody3D
-## Outlaw AI. Keeps its preferred range, strafes, hops over cover, and telegraphs every shot:
-## its gun glints for G.AIM seconds before firing. That glint is the player's parry cue.
+## Outlaw AI, built like F.E.A.R.'s soldiers (Orkin, GDC 2006): sensors fill a working memory (sees you,
+## where you were last seen, being shot at, being aimed at, is my cover still hiding me), the most
+## relevant goal (flee > dodge > kill > search) is handed to a GOAP planner (goap.gd), which picks the
+## cheapest chain of actions: run to cover then pop out (or blind-fire) from it, fight in the open,
+## search your last known spot, dodge, flee. Cover spots are found on the fly: a spot behind a wall or
+## crate that hides it from you, with a corner to lean out of or low enough to stand up and fire over.
+## Each spot is claimed by one outlaw. A squad (outlaws of one section) shares what it sees, and every so
+## often one outlaw advances to closer cover while another lays down suppressing fire: the "flanking"
+## players remember from F.E.A.R. is mostly this cover-to-cover advance. No grenades.
+## Every shot is telegraphed: its gun glints for G.AIM seconds before firing. That glint is the player's
+## parry cue. Up close (under 5 m, in your view) an outlaw has a PANIC_CHANCE to lose its nerve: it runs
+## screaming and flailing to cover about 10 m away, cowers a moment, then fights on.
 
 const TYPES := {
 	"gunslinger": {"s": 1.0, "hp": 35.0, "speed": 2.8, "range": Vector2(5, 11), "cd": Vector2(1.8, 3.2), "dmg": 10.0, "acc": 0.8, "bounty": 50, "gun": "revolver"},
@@ -94,6 +104,48 @@ var flash := 0.0
 var flashing := false
 var blast := 0.0
 var blast_dir := Vector3.ZERO
+# ---- the F.E.A.R.-style brain (goals, a GOAP plan, cover, squad) ----
+static var PANIC_CHANCE := 0.1      # chance an outlaw seen within 5 m panics (tests set it to 0 or 1)
+static var claims := {}            # instance id -> the cover spot it claimed
+static var squad_next := {}        # section -> next squad tick (s)
+static var bark_t := {}            # section -> last squad call-out (s)
+static var search_frame := -1      # cover searches are rays: at most 2 per physics frame in all
+static var search_n := 0
+static var ACTIONS: Array = []
+const WALLS := 1 | 8               # G.L_WORLD | G.L_PROP: what hides an outlaw
+const CROUCH_DROP := 0.6           # how far (x s) the body sinks when crouched
+const GOAL_STATE := {"flee": {"safe": true}, "dodge": {"dodged": true}, "kill": {"enemy_hurt": true}, "search": {"known": true}}
+var cap: CapsuleShape3D
+var col: CollisionShape3D
+var crouch := 0.0                  # 0 standing .. 1 crouched behind low cover
+var crouch_want := 0.0
+var goal := ""
+var plan: Array = []
+var act: Goap.Action               # the action being run (null: plan again)
+var act_t := 0.0
+var phase := 0
+var cover: Dictionary = {}         # {pos, peek (Vector3.INF if none), low}
+var next_cover: Dictionary = {}    # found by the planner's check, taken by goto_cover
+var at_cover := false
+var cover_t := 0.0
+var cover_bad := false
+var bad_spots: Array = []          # [pos, until]: spots that failed (blocked, flanked)
+var known_pos := Vector3.ZERO      # where it thinks you are
+var known_t := -99.0
+var under_fire := 0.0
+var suppress_t := 0.0              # squad order: lay down fire (shoots faster, blind-fires)
+var advance := false               # squad order: move up to closer cover
+var reckless := false              # some outlaws fight in the open rather than hide
+var dodge_cd := 0.0
+var dodge_req := false
+var dodge_dir := Vector3.ZERO
+var panic := false
+var panic_armed := true
+var flee_to := Vector3.ZERO
+var flee_via := Vector3.ZERO      # waypoint round the cover on the way there
+var flail_t := 0.0
+var scream_t := 0.0
+var acc_mul := 1.0
 
 
 func setup(type_: String, sec_: int, roof_: bool) -> void:
@@ -106,19 +158,33 @@ func _ready() -> void:
 	flank = randf_range(0.35, 0.9) * (-1.0 if randf() < 0.5 else 1.0)
 	keep = randf()
 	sep_t = randf() * 0.2
+	reckless = randf() < 0.2
+	dodge_cd = randf_range(1.0, 3.0)
+	known_pos = G.player.global_position   # a section's outlaws come out knowing where you are
+	known_t = _now()
+	if ACTIONS.is_empty():
+		ACTIONS = [
+			Goap.Action.new("goto_cover", {}, {"in_cover": true}, 2.0),
+			Goap.Action.new("attack_cover", {"in_cover": true, "known": true}, {"enemy_hurt": true}, 1.0),
+			Goap.Action.new("blind_fire", {"in_cover": true, "known": true}, {"enemy_hurt": true}, 3.0),
+			Goap.Action.new("attack_open", {"known": true}, {"enemy_hurt": true}, 5.0),
+			Goap.Action.new("search", {}, {"known": true}, 1.0),
+			Goap.Action.new("dodge", {}, {"dodged": true}, 1.0),
+			Goap.Action.new("flee", {}, {"safe": true}, 1.0),
+		]
 	T = TYPES[type]
 	s = T.s
 	hp = T.hp
 	add_to_group("cowboys")
 	collision_layer = G.L_ENEMY
 	collision_mask = G.L_WORLD | G.L_ENEMY | G.L_PROP | G.L_PLAYER
-	var cs := CollisionShape3D.new()
-	var cap := CapsuleShape3D.new()
+	col = CollisionShape3D.new()
+	cap = CapsuleShape3D.new()
 	cap.radius = 0.3 * s
 	cap.height = 1.85 * s
-	cs.shape = cap
-	cs.position.y = 0.925 * s
-	add_child(cs)
+	col.shape = cap
+	col.position.y = 0.925 * s
+	add_child(col)
 	floor_snap_length = 0.2
 	meshes = _variant()
 	vis = Node3D.new()
@@ -234,11 +300,11 @@ func _make_glint() -> Node3D:
 func center() -> Vector3:
 	if rag:
 		return rag.torso.global_position
-	return global_position + Vector3.UP * 1.1 * s
+	return global_position + Vector3.UP * (1.1 - CROUCH_DROP * crouch) * s
 
 
 func is_head(pos: Vector3) -> bool:
-	return rag == null and pos.y - global_position.y > 1.38 * s
+	return rag == null and pos.y - global_position.y > (1.38 - CROUCH_DROP * crouch) * s
 
 
 # ---------------------------------------------------------------- damage
@@ -258,6 +324,10 @@ func hurt(dmg: float, dir: Vector3, knock: float, head := false, at := Vector3.I
 		head_dmg += eff
 	bleed(center() if at == Vector3.INF else at, dir, dmg)
 	hp -= dmg
+	under_fire = 2.5
+	_know(G.player.global_position)
+	if act != null and act.name == "attack_open":
+		act = null   # shot at in the open: think again (cover now looks better)
 	flash = 0.1
 	blast += dmg
 	blast_dir = dir
@@ -302,6 +372,7 @@ func die(imp: Vector3, parried := false) -> void:
 	if burn_t <= 0.0 and burn_anim <= 0.0 and not (all_dmg > 0.0 and head_dmg / all_dmg > 0.4):
 		Sfx.voice("death", _vol() * 0.6, _voice())
 	G.shake(0.1)
+	_release()
 	remove_from_group("cowboys")
 	if rag == null:
 		_make_rag(imp)
@@ -322,6 +393,10 @@ func ignite() -> void:
 	burn_dps = maxf(hp, 1.0) / burn_t
 	burn_anim = 0.0
 	wail_t = 0.0
+	panic = false
+	_release()
+	crouch_want = 0.0
+	act = null
 	Sfx.play("ignite", _vol())
 	flames = _flame_fx(Vector3(0.22, 0.75, 0.14) * s)
 	add_child(flames)
@@ -346,16 +421,7 @@ func _burn(delta: float) -> void:
 	var dmg := minf(burn_dps * delta, maxf(hp, 0.0))
 	hp -= burn_dps * delta
 	all_dmg += dmg
-	wail_t -= delta
-	if wail_t <= 0.0:
-		# a scream or a sobbing moan, then often a ragged gasp for breath before the next
-		var len := Sfx.voice("burn" if randf() < 0.6 else "moan", _vol() * 0.5, _voice())
-		wail_t = maxf(len, 0.8) + randf_range(0.05, 0.35)
-		if len > 0.0 and randf() < 0.5:
-			get_tree().create_timer(len + 0.03).timeout.connect(func() -> void:
-				if is_instance_valid(self) and burn_t > 0.0:
-					Sfx.voice("gasp", _vol() * 0.45, _voice()))
-			wail_t += 0.45
+	_scream(delta)
 	burn_tick -= delta
 	if burn_tick <= 0.0:
 		burn_tick = 0.2
@@ -379,6 +445,19 @@ func _burn(delta: float) -> void:
 					corpse_fx.get_tree().create_timer(1.0, false).timeout.connect(corpse_fx.queue_free))
 		elif corpse_fx:
 			corpse_fx.queue_free()
+
+
+## Burning or panicking: a scream or a sobbing moan, then often a ragged gasp for breath before the next.
+func _scream(delta: float) -> void:
+	wail_t -= delta
+	if wail_t <= 0.0:
+		var len := Sfx.voice("burn" if randf() < 0.6 else "moan", _vol() * 0.5, _voice())
+		wail_t = maxf(len, 0.8) + randf_range(0.05, 0.35)
+		if len > 0.0 and randf() < 0.5:
+			get_tree().create_timer(len + 0.03).timeout.connect(func() -> void:
+				if is_instance_valid(self) and (burn_t > 0.0 or panic):
+					Sfx.voice("gasp", _vol() * 0.45, _voice()))
+			wail_t += 0.45
 
 
 func _flame_fx(box: Vector3) -> CPUParticles3D:
@@ -445,6 +524,8 @@ func _make_rag(imp: Vector3) -> void:
 	collision_layer = 0
 	collision_mask = 0
 	aim_t = 0.0
+	_release()
+	act = null
 
 
 func stand_up(pos: Vector3) -> void:
@@ -457,6 +538,10 @@ func stand_up(pos: Vector3) -> void:
 	velocity = Vector3.ZERO
 	cd = randf_range(0.8, 1.6)
 	arm_a = 0.0
+	crouch = 0.0
+	crouch_want = 0.0
+	_apply_crouch()
+	act = null
 	G.dust.push(global_position, 1.2, 1.5, 1.0)
 
 
@@ -505,6 +590,45 @@ func _separation() -> Vector3:
 	return push * 2.5
 
 
+func _now() -> float:
+	return Time.get_ticks_msec() / 1000.0
+
+
+static func _flat(v: Vector3) -> float:
+	return Vector2(v.x, v.z).length()
+
+
+func _know(pos: Vector3) -> void:
+	known_pos = pos
+	known_t = _now()
+
+
+func _knows() -> bool:
+	return los or _now() - known_t < 6.0
+
+
+## Where in its range it likes to fight; hurt outlaws hang back.
+func _want() -> float:
+	var rng: Vector2 = T.range
+	return lerpf(rng.x + 1.0, rng.y - 1.0, keep) + (4.0 if hp < float(T.hp) * 0.35 else 0.0)
+
+
+func _may_fire() -> bool:
+	return G.state == "play" and is_on_floor() and _aim_slots() > 0
+
+
+func _start_aim() -> void:
+	aim_t = G.AIM
+	pop_t = 0.14
+	Sfx.play("cock", _vol())
+
+
+var run_face := false     # this frame's action runs away (faces where it goes, not you)
+var run_sp := 1.0
+var act_max := 0.0
+var pdist := 99.0
+
+
 func _physics_process(delta: float) -> void:
 	if dead:
 		return
@@ -518,20 +642,21 @@ func _physics_process(delta: float) -> void:
 		return
 	var to := G.player.global_position - global_position
 	var dist := Vector2(to.x, to.z).length() + 0.001
-	yaw = lerp_angle(yaw, atan2(-to.x, -to.z), minf(1.0, delta * 7.0))
-	rotation.y = yaw
+	pdist = dist
 	wander_t -= delta
 	strafe_t -= delta
 	los_t -= delta
 	pop_t -= delta
+	under_fire -= delta
+	suppress_t -= delta
+	dodge_cd -= delta
+	act_t += delta
 	if los_t <= 0.0:
-		los = _has_los()
 		los_t = 0.25
+		_sense(dist)
 	if strafe_t <= 0.0:
 		strafe = -1.0 if randf() < 0.5 else 1.0
 		strafe_t = randf_range(1.0, 2.5)
-	var rng: Vector2 = T.range
-	var move := Vector3.ZERO
 	if aim_t > 0.0:
 		aim_t -= delta
 		if aim_t <= 0.0:
@@ -540,42 +665,45 @@ func _physics_process(delta: float) -> void:
 			var cdr: Vector2 = T.cd
 			cd = randf_range(cdr.x, cdr.y) * maxf(0.6, 1.0 - G.main.section * 0.06)
 	else:
-		cd -= delta
-		if cd <= 0.0 and burn_t <= 0.0 and los and dist < rng.y + 6.0 and is_on_floor() and G.state == "play" and _aim_slots() > 0:
-			aim_t = G.AIM
-			pop_t = 0.14
-			Sfx.play("cock", _vol())
-		if not roof:
-			var u := Vector3(to.x, 0, to.z) / dist
-			var want := lerpf(rng.x + 1.0, rng.y - 1.0, keep)
-			if wander_t > 0.0:
-				move = Vector3(cos(wander_a), 0, sin(wander_a))
-			elif not los or dist > rng.y:
-				# come in on a curve from its own side (straight on once close, so it still gets there)
-				move = u.rotated(Vector3.UP, flank * clampf((dist - want) / 8.0, 0.0, 1.0))
-			elif dist < rng.x:
-				move = -u
-			elif absf(dist - want) > 1.5:
-				move = u * signf(dist - want) * 0.7 + Vector3(-u.z, 0, u.x) * strafe * 0.5
-			else:
-				move = Vector3(-u.z, 0, u.x) * strafe
-			sep_t -= delta
-			if sep_t <= 0.0:
-				sep_t = 0.2
-				sep = _separation()
-			if sep != Vector3.ZERO:
-				move += sep
-				if move.length() > 1.0:
-					move = move.normalized()
-	if burn_t > 0.0:   # panic: run wildly about, turning every so often
+		cd -= delta * (1.6 if suppress_t > 0.0 else 1.0)
+	var move := Vector3.ZERO
+	var face := Vector3(to.x, 0, to.z)
+	var turn := 7.0
+	var sp: float = T.speed
+	if burn_t > 0.0:   # on fire: run wildly about, turning every so often
 		aim_t = 0.0
 		if wander_t <= 0.0:
 			wander_t = randf_range(0.35, 0.8)
 			wander_a = randf() * TAU
 		move = Vector3(cos(wander_a), 0, sin(wander_a))
-		yaw = lerp_angle(yaw, atan2(-move.x, -move.z), minf(1.0, delta * 10.0))
-		rotation.y = yaw
-	var sp: float = 0.0 if aim_t > 0.0 else T.speed * (1.35 if burn_t > 0.0 else 1.0)
+		face = move
+		turn = 10.0
+		sp *= 1.35
+	elif roof:   # rooftop riflemen hold their spot and shoot
+		if aim_t <= 0.0 and cd <= 0.0 and los and dist < (T.range as Vector2).y + 6.0 and _may_fire():
+			_start_aim()
+	else:
+		_squad()
+		_brain()
+		move = _run(delta, to, dist)
+		if run_face and move != Vector3.ZERO:
+			face = move
+			turn = 10.0
+		sp *= run_sp
+		sep_t -= delta
+		if sep_t <= 0.0:
+			sep_t = 0.2
+			sep = _separation()
+		if sep != Vector3.ZERO and not (at_cover and move == Vector3.ZERO):
+			move += sep
+			if move.length() > 1.0:
+				move = move.normalized()
+	yaw = lerp_angle(yaw, atan2(-face.x, -face.z), minf(1.0, delta * turn))
+	rotation.y = yaw
+	crouch = move_toward(crouch, crouch_want, delta * 4.0)
+	_apply_crouch()
+	if aim_t > 0.0:
+		sp = 0.0
 	if is_on_floor():
 		var a := minf(1.0, delta * 8.0)
 		velocity.x = lerpf(velocity.x, move.x * sp, a)
@@ -598,6 +726,8 @@ func _physics_process(delta: float) -> void:
 				wander_a = randf() * TAU
 				jumps = 0
 				strafe = -strafe
+				if act != null and act.name == "goto_cover":   # can't get there: pick another spot
+					cover_bad = true
 	else:
 		block_t = 0.0
 		free_t += delta
@@ -607,15 +737,618 @@ func _physics_process(delta: float) -> void:
 	walk += hs * delta * 3.4
 	if is_on_floor() and hs > 1.0 and randf() < delta * 6.0:
 		Fx.burst(global_position + Vector3.UP * 0.05, 2, Color(0.9, 0.75, 0.55, 0.35), 0.5, 0.6, 0.15, {"grow": true})
-	var aim_pitch := atan2((G.player.global_position.y + 1.3) - (global_position.y + 1.32 * s), dist)
+	var aim_pitch := atan2((G.player.global_position.y + 1.3) - (global_position.y + (1.32 - CROUCH_DROP * crouch) * s), dist)
 	var target := PI / 2 + aim_pitch if aim_t > 0.0 else (0.5 if cd < 0.6 else 0.0)
 	arm_a += (target - arm_a) * minf(1.0, delta * 14.0)
 
 
+## Crouching sinks the body (the legs fold forward) and shortens the collision capsule.
+func _apply_crouch() -> void:
+	vis.position.y = -CROUCH_DROP * crouch * s
+	cap.height = (1.85 - 0.7 * crouch) * s
+	col.position.y = cap.height * 0.5
+
+
+# ---------------------------------------------------------------- sensors
+
+func _sense(dist: float) -> void:
+	los = _has_los()
+	if los:
+		_know(G.player.global_position)
+	var cam: Camera3D = G.player.cam
+	var to_me := center() - cam.global_position
+	var d := to_me.length()
+	var look := (-cam.global_basis.z).dot(to_me / maxf(d, 0.01))
+	# being aimed at: like F.E.A.R.'s soldiers it may dive out of the line of fire
+	if los and aim_t <= 0.0 and not at_cover and not panic and not roof and dodge_cd <= 0.0 and d < 22.0 and look > 0.9975 and is_on_floor():
+		dodge_cd = 0.8
+		if randf() < 0.4:
+			dodge_req = true
+	# seen up close: a chance to lose its nerve, rolled once each time it comes within 5 m
+	if not roof and burn_t <= 0.0 and not panic:
+		if los and dist < 5.0 and look > 0.6:
+			if panic_armed:
+				panic_armed = false
+				if randf() < PANIC_CHANCE:
+					start_panic()
+		elif dist > 7.0:
+			panic_armed = true
+	# is the cover still between us? (you walked round it, or came right up to it)
+	if not cover.is_empty() and not panic and (dist < 3.0 or not _hidden(cover.pos)):
+		cover_bad = true
+
+
 func _has_los() -> bool:
-	var from := global_position + Vector3.UP * 1.5 * s
+	var from := global_position + Vector3.UP * (1.5 - CROUCH_DROP * crouch) * s
 	var to := G.player.global_position + Vector3.UP * Player.EYE
 	return G.ray(from, to, G.L_WORLD).is_empty()
+
+
+## A spot hides an outlaw if both its head (crouched) and its legs are out of your sight.
+func _hidden(p: Vector3) -> bool:
+	var eye := G.player.global_position + Vector3.UP * Player.EYE
+	return not G.ray(eye, p + Vector3.UP * 1.0 * s, WALLS).is_empty() and not G.ray(eye, p + Vector3.UP * 0.45 * s, WALLS).is_empty()
+
+
+# ---------------------------------------------------------------- goals and planning
+
+func _best_goal() -> String:
+	if panic:
+		return "flee"
+	if dodge_req:
+		return "dodge"
+	return "kill" if _knows() else "search"
+
+
+func _brain() -> void:
+	var g := _best_goal()
+	if g == goal and act != null and not cover_bad:
+		return
+	var f := Engine.get_physics_frames()
+	if search_frame != f:
+		search_frame = f
+		search_n = 0
+	if search_n >= 3:   # planning may search for cover (many rays): a few outlaws per frame, the rest next
+		return
+	search_n += 1
+	if cover_bad:
+		cover_bad = false
+		if not cover.is_empty():
+			_mark_bad(cover.pos)
+			_bark("bark_flanked")
+		_release()
+		crouch_want = 0.0
+	if advance and at_cover:   # squad order: leave this cover for one nearer you
+		_release()
+	if g == "search" and goal != "search":
+		_bark("bark_lost")
+	goal = g
+	var st := {"in_cover": at_cover and not cover.is_empty(), "known": _knows()}
+	plan = []
+	for gn in [g, "kill", "search"]:
+		plan = Goap.plan(st, GOAL_STATE[gn], ACTIONS, _valid, _cost)
+		if not plan.is_empty():
+			break
+	_next()
+
+
+func _valid(a: Goap.Action) -> bool:
+	match a.name:
+		"goto_cover":
+			if pdist < 3.5:
+				return false   # too close for cover to help: fight
+			next_cover = _find_cover(1 if advance else 0)
+			if next_cover.is_empty():
+				advance = false
+			return not next_cover.is_empty()
+		"attack_cover":
+			var cv: Dictionary = cover if at_cover and not cover.is_empty() else next_cover   # the cover it is in, or is about to run to
+			return cv.get("peek", Vector3.INF) != Vector3.INF
+		"flee":
+			return panic
+		"dodge":
+			return dodge_req
+		"search":
+			return not _knows()
+	return true
+
+
+func _cost(a: Goap.Action) -> float:
+	match a.name:
+		"attack_cover":
+			return 1.0 + (3.0 if under_fire > 0.0 else 0.0) + (2.5 if suppress_t > 0.0 else 0.0)
+		"blind_fire":
+			return 3.0 - (1.0 if suppress_t > 0.0 else 0.0)
+		"attack_open":
+			return 2.5 if reckless or pdist < (T.range as Vector2).x else 6.0
+	return a.cost
+
+
+func _next() -> void:
+	act = plan.pop_front() if not plan.is_empty() else null
+	act_t = 0.0
+	phase = 0
+	if act != null and act.name in ["attack_open", "search", "dodge"]:
+		_release()
+		crouch_want = 0.0
+
+
+func _done() -> void:
+	_next()
+
+
+func _toward(p: Vector3) -> Vector3:
+	var d := p - global_position
+	d.y = 0.0
+	var l := d.length()
+	return Vector3.ZERO if l < 0.06 else d / l * minf(1.0, l * 3.0)
+
+
+# ---------------------------------------------------------------- actions
+
+func _run(delta: float, to: Vector3, dist: float) -> Vector3:
+	run_face = false
+	run_sp = 1.0
+	if act == null:
+		return Vector3.ZERO
+	var u := Vector3(to.x, 0, to.z) / dist
+	match act.name:
+		"goto_cover":
+			if phase == 0:
+				if next_cover.is_empty():
+					_done()
+					return Vector3.ZERO
+				_claim(next_cover)
+				var via: Vector3 = cover.via
+				act_max = (_flat(via - global_position) + _flat(cover.pos - via)) / float(T.speed) * 1.8 + 1.5
+				phase = 1 if _flat(via - cover.pos) > 0.1 else 2
+			crouch_want = 0.0
+			if phase == 1:   # round the corner first
+				var dv: Vector3 = cover.via - global_position
+				dv.y = 0.0
+				if dv.length() < 0.5:
+					phase = 2
+				else:
+					if act_t > act_max:
+						cover_bad = true
+					return dv.normalized()
+			var d: Vector3 = cover.pos - global_position
+			d.y = 0.0
+			if d.length() < 0.3:
+				at_cover = true
+				cover_t = 0.0
+				advance = false
+				crouch_want = 1.0 if cover.low else 0.0
+				_done()
+				return Vector3.ZERO
+			if act_t > act_max:
+				cover_bad = true
+			return _toward(cover.pos)
+		"attack_cover", "blind_fire":
+			return _fire_from_cover(delta, act.name == "blind_fire", u)
+		"attack_open":
+			if aim_t <= 0.0 and cd <= 0.0 and los and dist < (T.range as Vector2).y + 6.0 and _may_fire():
+				_start_aim()
+				phase = 1
+			if aim_t <= 0.0 and (phase == 1 or act_t > 2.5):
+				_done()
+				return Vector3.ZERO
+			return _open_move(u, dist)
+		"search":   # go and look where it last knew you were
+			run_sp = 0.85
+			var d := known_pos - global_position
+			d.y = 0.0
+			if d.length() < 1.2 or act_t > 8.0:
+				known_pos = G.player.global_position   # it hears you somewhere: try there next
+				_done()
+				return Vector3.ZERO
+			return d.normalized()
+		"dodge":   # a quick sidestep out of your sights
+			if phase == 0:
+				phase = 1
+				dodge_dir = Vector3(-u.z, 0, u.x) * (1.0 if randf() < 0.5 else -1.0)
+				if not G.ray(global_position + Vector3.UP * 0.5, global_position + Vector3.UP * 0.5 + dodge_dir * 2.5, WALLS).is_empty():
+					dodge_dir = -dodge_dir
+			run_sp = 2.6
+			if act_t > 0.4:
+				dodge_req = false
+				dodge_cd = randf_range(3.0, 6.0)
+				_done()
+			return dodge_dir
+		"flee":
+			return _flee(delta)
+	return Vector3.ZERO
+
+
+## The old way of fighting: keep its range, strafe, come at you on a curve from its own side.
+func _open_move(u: Vector3, dist: float) -> Vector3:
+	var rng: Vector2 = T.range
+	var want := _want()
+	if wander_t > 0.0:
+		return Vector3(cos(wander_a), 0, sin(wander_a))
+	if not los or dist > rng.y:
+		var k := known_pos - global_position
+		k.y = 0.0
+		var ku := k.normalized() if k.length() > 0.5 else u
+		return ku.rotated(Vector3.UP, flank * clampf((dist - want) / 8.0, 0.0, 1.0))
+	if dist < rng.x:
+		return -u
+	if absf(dist - want) > 1.5:
+		return u * signf(dist - want) * 0.7 + Vector3(-u.z, 0, u.x) * strafe * 0.5
+	return Vector3(-u.z, 0, u.x) * strafe
+
+
+## In cover: stay hidden (crouched behind low cover) until the gun is ready, then lean out of the corner
+## or stand up over the cover, aim (the glint), fire, and duck back. Blind fire only half leans out:
+## less of it shows, and it hits far less.
+func _fire_from_cover(_delta: float, blind: bool, u: Vector3) -> Vector3:
+	cover_t += _delta
+	var spot: Vector3 = cover.pos
+	var low: bool = cover.low
+	match phase:
+		0:
+			crouch_want = 1.0 if low else 0.0
+			if cd <= 0.0 and _may_fire():
+				phase = 1
+				act_t = 0.0
+			elif act_t > 6.0:
+				_done()   # think again now and then
+			return _toward(spot)
+		1:
+			var peek: Vector3 = cover.peek
+			var tgt := spot
+			if blind:
+				if low:
+					tgt = spot
+				elif peek != Vector3.INF:
+					tgt = spot.lerp(peek, 0.45)
+				else:
+					tgt = spot + Vector3(-u.z, 0, u.x) * 0.35 * (1.0 if flank >= 0.0 else -1.0)
+			elif peek != Vector3.INF:
+				tgt = peek
+			crouch_want = (0.45 if blind else 0.0) if low else 0.0
+			var d := tgt - global_position
+			d.y = 0.0
+			if d.length() < 0.3 and absf(crouch - crouch_want) < 0.1:
+				if blind or _has_los():
+					acc_mul = 0.4 if blind else 1.0
+					_start_aim()
+					phase = 2
+				else:
+					cover_bad = true   # the way out no longer sees you
+				return Vector3.ZERO
+			if act_t > 2.5:
+				cover_bad = true
+			return _toward(tgt)
+		2:
+			if aim_t <= 0.0:
+				phase = 3
+			return Vector3.ZERO
+	crouch_want = 1.0 if low else 0.0
+	if _flat(spot - global_position) < 0.2:
+		_done()
+	return _toward(spot)
+
+
+## Lost its nerve: runs screaming, arms flailing, to cover about 10 m away, cowers there, then fights on.
+func start_panic() -> void:
+	if panic or dead or burn_t > 0.0:
+		return
+	panic = true
+	aim_t = 0.0
+	_release()
+	crouch_want = 0.0
+	wail_t = 0.0
+	flail_t = 0.0
+	flee_tries = 0
+	_flee_target()
+	act = null
+	goal = ""
+
+
+var flee_tries := 0
+var flee_chk := Vector3.ZERO      # where it was at the last progress check
+var flee_chk_t := 0.0
+
+
+## Where to run: cover about 10 m away on the far side from you, or failing that 10 m straight away
+## (short of any wall).
+func _flee_target() -> void:
+	_release()
+	var away := global_position - G.player.global_position
+	away.y = 0.0
+	away = away.normalized() if away.length() > 0.01 else global_basis.z
+	var c := _find_cover(2)
+	if not c.is_empty():
+		_claim(c)
+		flee_to = c.pos
+		flee_via = c.via
+	else:
+		var from := global_position + Vector3.UP * 0.5
+		var h := G.ray(from, from + away * 10.0, WALLS)
+		flee_to = (h.position - away * 0.6) if h else from + away * 10.0
+		flee_to.y = global_position.y
+		flee_via = flee_to
+	flee_chk = global_position
+	flee_chk_t = 0.0
+
+
+func _flee(delta: float) -> Vector3:
+	_scream(delta)
+	if phase == 0:
+		run_face = true
+		run_sp = 1.35
+		var dv := flee_via - global_position
+		dv.y = 0.0
+		if dv.length() < 0.5:
+			flee_via = flee_to
+		var d := (flee_via if _flat(flee_via - flee_to) > 0.1 else flee_to) - global_position
+		d.y = 0.0
+		# stuck (something in the way the rays missed)? look again from here, twice at most
+		flee_chk_t += delta
+		if flee_chk_t > 0.6:
+			var moved := _flat(global_position - flee_chk)
+			flee_chk = global_position
+			flee_chk_t = 0.0
+			if moved < 0.5 and d.length() > 0.4:
+				if not cover.is_empty():
+					_mark_bad(cover.pos)
+				flee_tries += 1
+				if flee_tries <= 2:
+					_flee_target()
+					return Vector3.ZERO
+				d = Vector3.ZERO   # give up and cower where it is
+		if d.length() > 0.25 and act_t < 7.0:
+			return d.normalized() * minf(1.0, d.length() * 2.0 + 0.2)   # slows on the last steps, stops on the spot
+		phase = 1
+		act_t = 0.0
+		at_cover = not cover.is_empty()
+		cover_t = 0.0
+	crouch_want = 1.0   # cower, still (no steering: pressing on the wall would make it hop)
+	if act_t > 2.5:
+		panic = false
+		crouch_want = 1.0 if cover.get("low", false) else 0.0
+		_done()
+	return Vector3.ZERO
+
+
+# ---------------------------------------------------------------- cover
+
+## Looks for a cover spot: walks rings of sample points, and from each one that it can walk to
+## straight, looks towards you for a wall or crate within 2 m; the spot just behind it is cover if it
+## hides a crouched outlaw from your eye. Corner cover needs a free spot beside it to lean out from;
+## low cover lets it stand up to fire. mode 0: fight at its range, 1: advance (nearer you), 2: flee
+## (about 10 m away, further from you).
+func _find_cover(mode: int) -> Dictionary:
+	var pp := G.player.global_position
+	var eye := pp + Vector3.UP * Player.EYE
+	var me := global_position
+	var knee := Vector3.UP * 0.5
+	var cur_d := _flat(me - pp)
+	var want := _want()
+	var center_ := me
+	var r0 := 1.5
+	var r1 := 9.0
+	if mode == 1:
+		var u := pp - me
+		u.y = 0.0
+		center_ = me + u.normalized() * minf(4.0, cur_d * 0.4)
+		r0 = 1.0
+		r1 = 6.0
+	elif mode == 2:
+		r0 = 6.0
+		r1 = 13.0
+	var others: Array = G.cowboys().filter(func(c) -> bool: return c != self)
+	var best := {}
+	var best_s := INF
+	var a0 := randf() * TAU
+	var n := 12
+	var rings := 3
+	var back := me - pp   # fleeing: only spots behind it as seen from you
+	back.y = 0.0
+	back = back.normalized() if back.length() > 0.01 else global_basis.z
+	if mode == 2:   # rare, and it has to work: look harder
+		n = 18
+		rings = 4
+	for ring in rings:
+		var r := lerpf(r0, r1, (ring + 0.5) / float(rings))
+		for i in n:
+			var a := a0 + TAU * (i + 0.5 * ring) / n
+			var q := center_ + Vector3(cos(a), 0, sin(a)) * r
+			q.y = me.y
+			var dir := pp - q
+			dir.y = 0.0
+			var dl := dir.length()
+			if dl < 2.5:
+				continue
+			dir /= dl
+			var h := G.ray(q + knee, q + knee + dir * 2.0, WALLS)
+			if h.is_empty():
+				continue
+			var node: Vector3 = h.position - dir * 0.55
+			node.y = me.y
+			var dp := _flat(node - pp)
+			var travel := _flat(node - me)
+			var sc := travel * 0.3
+			match mode:
+				0:
+					sc += absf(dp - want)
+				1:
+					if dp > cur_d - 1.5 or dp < (T.range as Vector2).x:
+						continue
+					sc += absf(dp - want) * 0.5
+				2:
+					# away from you (within 60 deg of straight back), about 10 m off
+					var bn := node - pp
+					bn.y = 0.0
+					if dp < cur_d + 3.0 or travel < 7.0 or travel > 14.0 or bn.normalized().dot(back) < 0.5:
+						continue
+					sc = absf(travel - 10.0)
+			for c in others:
+				if _flat(c.global_position - node) < 2.2:
+					sc += 5.0
+			if sc >= best_s or _is_bad(node) or _taken(node, 2.0):
+				continue
+			var via := _route(me, node, dir)
+			var direct := via == node
+			if via == Vector3.INF:
+				continue
+			if via != node:   # the way round costs a little extra
+				if mode == 2 and _flat(via - pp) < cur_d:
+					continue   # never runs towards you to get round it
+				sc += (_flat(via - me) + _flat(node - via) - travel) * 0.3
+				if sc >= best_s:
+					continue
+			var gr := G.ray(node + Vector3.UP * 0.6, node + Vector3.DOWN * 1.0, WALLS)
+			if gr.is_empty() or absf(gr.position.y - me.y) > 0.35:
+				continue
+			node.y = gr.position.y
+			# hidden on the spot and a little to either side: it never stops exactly on it
+			var slack := Vector3(-dir.z, 0, dir.x) * 0.35
+			if not (_hidden(node) and _hidden(node + slack) and _hidden(node - slack)):
+				continue
+			var low := G.ray(eye, node + Vector3.UP * 1.55 * s, WALLS).is_empty()
+			var peek := node if low else _peek(node, dir, eye)
+			if peek == Vector3.INF and mode != 2:
+				sc += 4.0
+				if sc >= best_s:
+					continue
+			best_s = sc
+			if direct:
+				via = node
+			best = {"pos": node, "peek": peek, "low": low, "via": via}
+	return best
+
+
+## How to walk there with no navmesh: straight (returns the spot itself), or round the end of the
+## cover through one waypoint beside it (returns the waypoint); Vector3.INF if neither is clear.
+func _route(me: Vector3, node: Vector3, dir: Vector3) -> Vector3:
+	if _walkable(me, node):
+		return node
+	var perp := Vector3(-dir.z, 0, dir.x)
+	for w in [1.6, 2.6, 3.6]:
+		for sd: Vector3 in [perp, -perp]:
+			var v: Vector3 = node + sd * w
+			v.y = me.y
+			if _walkable(me, v) and _walkable(v, node):
+				return v
+	return Vector3.INF
+
+
+## Is a straight walk from a to b clear for its body? Three knee-high rays: the middle and both sides of
+## the capsule (a single thin ray slips past corners the body would catch on).
+func _walkable(a: Vector3, b: Vector3) -> bool:
+	var knee := Vector3.UP * 0.5
+	var d := b - a
+	d.y = 0.0
+	if d.length() < 0.01:
+		return true
+	var side := Vector3(-d.z, 0, d.x).normalized() * 0.28 * s
+	for o: Vector3 in [Vector3.ZERO, side, -side]:
+		if not G.ray(a + knee + o, b + knee + o, WALLS).is_empty():
+			return false
+	return true
+
+
+## A free spot beside corner cover (its own flank side first) from which it can see you.
+func _peek(node: Vector3, dir: Vector3, eye: Vector3) -> Vector3:
+	var perp := Vector3(-dir.z, 0, dir.x) * (1.0 if flank >= 0.0 else -1.0)
+	var knee := Vector3.UP * 0.5
+	for k in [1.0, -1.0]:
+		var sd: Vector3 = perp * k
+		for w in [0.9, 1.3, 1.7]:
+			var p: Vector3 = node + sd * w
+			# it must see you from there and from a little short of there (it never stops exactly on the spot)
+			if G.ray(node + knee, p + knee + sd * 0.3, WALLS).is_empty() and G.ray(eye, p + Vector3.UP * 1.5 * s, WALLS).is_empty() \
+					and G.ray(eye, p - sd * 0.35 + Vector3.UP * 1.5 * s, WALLS).is_empty():
+				return p
+	return Vector3.INF
+
+
+func _claim(c: Dictionary) -> void:
+	cover = c
+	claims[get_instance_id()] = c.pos
+
+
+func _release() -> void:
+	claims.erase(get_instance_id())
+	cover = {}
+	at_cover = false
+
+
+func _taken(p: Vector3, r: float) -> bool:
+	var me := get_instance_id()
+	for id in claims:
+		if id != me and _flat((claims[id] as Vector3) - p) < r:
+			return true
+	return false
+
+
+func _mark_bad(p: Vector3) -> void:
+	bad_spots.append([p, _now() + 6.0])
+
+
+func _is_bad(p: Vector3) -> bool:
+	var t := _now()
+	bad_spots = bad_spots.filter(func(b) -> bool: return float(b[1]) > t)
+	for b in bad_spots:
+		if _flat((b[0] as Vector3) - p) < 1.0:
+			return true
+	return false
+
+
+func _exit_tree() -> void:
+	claims.erase(get_instance_id())
+
+
+# ---------------------------------------------------------------- squad
+
+## Once every half second per section: the squad shares what any of it sees, and if one of them has sat
+## in cover long enough (or is further off than it wants), it is sent forward to closer cover while
+## another lays down suppressing fire to keep your head down.
+func _squad() -> void:
+	var t := _now()
+	if t < float(squad_next.get(sec, 0.0)):
+		return
+	squad_next[sec] = t + 0.5
+	var mates: Array = G.cowboys().filter(func(c) -> bool: return c.sec == sec and c.rag == null and c.burn_t <= 0.0)
+	var seen := mates.any(func(c) -> bool: return c.los)
+	if seen:
+		var fresh := mates.all(func(c) -> bool: return t - float(c.known_t) > 6.0)
+		for c in mates:
+			c._know(G.player.global_position)
+		if fresh:
+			_bark("bark_spotted")
+	if mates.any(func(c) -> bool: return c.advance):
+		return
+	var hid: Array = mates.filter(func(c) -> bool: return c.at_cover and not c.roof and not c.panic and c.cover_t > 2.5)
+	var mover: Cowboy = null
+	var best_v := 2.5
+	for c: Cowboy in hid:
+		var v := _flat(c.global_position - G.player.global_position) - c._want()
+		if c.cover_t > c.keep * 6.0 + 8.0:
+			v += 3.0
+		if v > best_v:
+			best_v = v
+			mover = c
+	if mover == null:
+		return
+	mover.advance = true
+	mover.act = null
+	for c: Cowboy in hid:
+		if c != mover and c.cover.get("peek", Vector3.INF) != Vector3.INF:
+			c.suppress_t = 4.0
+			break
+	mover._bark("bark_advance")
+
+
+## A squad call-out ("flanking!", "where'd he go?"): plays only once the audio area has made that voice.
+func _bark(kind: String) -> void:
+	var t := _now()
+	if t - float(bark_t.get(sec, -9.0)) < 2.5 or not Sfx.VOICE_TAKES.has(kind):
+		return
+	bark_t[sec] = t
+	Sfx.voice(kind, _vol() * 0.6, _voice())
 
 
 func shoot() -> void:
@@ -640,7 +1373,8 @@ func shoot() -> void:
 		G.player.parried(self, mz)
 		return
 	var hspeed := Vector2(G.player.velocity.x, G.player.velocity.z).length()
-	var chance: float = T.acc - dist * 0.012 - (0.2 if hspeed > 3.0 else 0.0) - (0.0 if G.player.is_on_floor() else 0.15)
+	var chance: float = (T.acc - dist * 0.012 - (0.2 if hspeed > 3.0 else 0.0) - (0.0 if G.player.is_on_floor() else 0.15)) * acc_mul
+	acc_mul = 1.0
 	if randf() < chance:
 		_shot_trail(mz, tgt - d * 0.6)
 		G.player.hurt(T.dmg, global_position)
@@ -677,16 +1411,20 @@ func _process(delta: float) -> void:
 			m.set_instance_shader_parameter("tint", Color(1, 1, 1, 0.7) if flashing else Color(0, 0, 0, 0))
 	var hs := minf(1.0, Vector2(velocity.x, velocity.z).length() / 1.5)
 	var sw := sin(walk) * 0.55 * hs
-	leg_l.rotation.x = sw
-	leg_r.rotation.x = -sw
-	if burn_t > 0.0:   # flailing: both arms thrown up and whirling, out of step with each other
-		burn_anim += delta
-		var b := burn_anim
+	var fold := 1.28 * crouch   # crouched: thighs forward, feet still on the ground
+	leg_l.rotation.x = sw * (1.0 - crouch) + fold
+	leg_r.rotation.x = -sw * (1.0 - crouch) + fold * 0.8
+	if burn_t > 0.0 or panic:   # flailing: both arms thrown up and whirling, out of step with each other
+		if burn_t > 0.0:
+			burn_anim += delta
+		flail_t += delta
+		var b := flail_t
 		arm_l.rotation = Vector3(2.2 + sin(b * 17.0) * 1.1, sin(b * 9.0) * 0.5, -0.5 + sin(b * 13.0) * 0.7)
 		arm_r.rotation = Vector3(2.0 + sin(b * 15.0 + 1.7) * 1.2, sin(b * 11.0 + 0.6) * 0.5, 0.5 + sin(b * 12.0 + 2.2) * 0.7)
 		vis.rotation.z = sin(b * 7.0) * 0.12
 		glint.visible = false
 		return
+	vis.rotation.z = 0.0
 	var two: bool = EGUNS[T.gun].two and aim_t > 0.0
 	var aim_k := clampf((arm_a - 0.5) / 1.1, 0.0, 1.0)
 	arm_l.rotation = Vector3(arm_a * 0.92 if two else -sw * 0.7, -0.45 * aim_k if two else 0.0, 0)

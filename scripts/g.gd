@@ -76,9 +76,16 @@ func explode(pos: Vector3) -> void:
 	sw.setup(Vector3(pos.x, gy, pos.z), 6.0, 32.0, true)
 	main.add_child(sw)
 	dust.push(Vector3(pos.x, gy, pos.z), 5.5, 8.0, 4.5)
-	for gl in get_tree().get_nodes_in_group("glass"):   # windows nearby blow out
-		if (gl as Node3D).global_position.distance_to(pos) < 6.0:
-			gl.blast(pos, 2.5)
+	# windows nearby blow out, nearest first: the first pane to break crashes at full volume and each
+	# further one 30% quieter (100, 70, 40, 10 %), the rest break silently
+	var panes := get_tree().get_nodes_in_group("glass").filter(func(gl: Node3D) -> bool: return gl.global_position.distance_to(pos) < 6.0)
+	panes.sort_custom(func(a: Node3D, b: Node3D) -> bool: return a.global_position.distance_to(pos) < b.global_position.distance_to(pos))
+	var breaking := 0
+	for gl in panes:
+		var fresh: bool = not gl.broken
+		gl.blast(pos, 2.5, maxf(0.0, 1.0 - 0.3 * breaking) if fresh else 1.0)
+		if fresh:
+			breaking += 1
 	for c in cowboys():
 		var cc: Vector3 = c.center()
 		var d := cc.distance_to(pos)

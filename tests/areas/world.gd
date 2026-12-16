@@ -28,6 +28,7 @@ func tests(t, m, p) -> void:
 	t.check("world_breakables_no_zfighting", zb[0] == 0 and fences > 0, "faces=%d fences=%d" % [zb[0], fences])
 	for e in zb[1]:
 		print("  ZF ", e)
+	await _explosion_glass_quieter(t, m)
 	await t.frames(1)
 
 
@@ -204,3 +205,29 @@ func _furniture_clear(t) -> void:
 			ok = ok and not fur.has(f)
 		ok = ok and Houses.way_to_stairs(h, fur)
 	t.check("world_furniture_clear_of_stairs", n > 0 and ok, "houses with stairs=%d" % n)
+
+
+## An explosion among six fresh panes: each further pane it breaks crashes 30% quieter
+## (1.0, 0.7, 0.4, 0.1, then silent), nearest first, and every pane still breaks.
+func _explosion_glass_quieter(t, m) -> void:
+	var at := Vector3(11.5, 1.2, 60.0)
+	var panes := []
+	for k in 6:
+		var gl := Glass.new()
+		m.add_child(gl)
+		gl.setup(Vector2(0.3, 0.38))
+		gl.global_position = at + Vector3(0.7 + k * 0.6, 0, 0)
+		panes.append(gl)
+	await t.frames(2)
+	Glass.crash_log = []
+	G.explode(at)
+	var got: Array = Glass.crash_log
+	Glass.crash_log = null
+	# (real house windows nearby blow out too: they come after, silent)
+	var want := [1.0, 0.7, 0.4, 0.1]
+	var ok := got.size() >= 6
+	for i in got.size():
+		ok = ok and absf(float(got[i]) - (want[i] if i < 4 else 0.0)) < 0.001
+	var all_broke := panes.all(func(gl: Glass) -> bool: return gl.broken)
+	t.check("world_explosion_glass_quieter", ok and all_broke, "panes broken=%d first volumes=%s all_broke=%s" % [got.size(), got.slice(0, 6), all_broke])
+	await t.frames(2)

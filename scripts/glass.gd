@@ -10,6 +10,7 @@ const MAX_SHARDS := 260     # flying/lying shards at once; past it small pieces 
 static var mat: StandardMaterial3D
 static var shard_mat: StandardMaterial3D
 static var live := 0
+static var crash_log = null   # tests: set to [] and each pane's crash volume factor is appended
 
 var size := Vector2(0.3, 0.38)
 var broken := false
@@ -63,16 +64,17 @@ func hit(_dmg: float, dir: Vector3, pos: Vector3, _force: float) -> void:
 		_drop_near(to_local(pos), dir)
 
 
-## An explosion or blast: the pane bursts and nothing stays in the frame.
-func blast(from: Vector3, power := 2.0) -> void:
+## An explosion or blast: the pane bursts and nothing stays in the frame. `vol_k` scales its crash
+## (G.explode makes each further pane it breaks quieter); the sound is never dropped as a repeat.
+func blast(from: Vector3, power := 2.0, vol_k := 1.0) -> void:
 	var dir := (global_position - from).normalized()
 	if not broken:
-		shatter(global_position - dir * 0.01, dir, power)
+		shatter(global_position - dir * 0.01, dir, power, vol_k, 0.0)
 	for e in stuck.duplicate():
 		_release(e, dir * randf_range(1.5, 4.0) * power * 0.5)
 
 
-func shatter(pos: Vector3, dir: Vector3, power: float) -> void:
+func shatter(pos: Vector3, dir: Vector3, power: float, vol_k := 1.0, gap := 0.03) -> void:
 	broken = true
 	var lp := to_local(pos)
 	var c := Vector2(clampf(lp.x, -size.x * 0.42, size.x * 0.42), clampf(lp.y, -size.y * 0.42, size.y * 0.42))
@@ -107,8 +109,11 @@ func shatter(pos: Vector3, dir: Vector3, power: float) -> void:
 				poly = PackedVector2Array([P[k][m], P[k2][m], P[k2][m + 1], P[k][m + 1]])
 			for part: PackedVector2Array in Geometry2D.intersect_polygons(poly, rect):
 				_piece(part, m, dir, power)
-	var v := _vol(global_position)
-	Sfx.play("glass", v, 0.03)
+	if crash_log is Array:
+		crash_log.append(vol_k)
+	var v := _vol(global_position) * vol_k
+	if v > 0.0:
+		Sfx.play("glass", v, gap)
 	Fx.burst(pos, 10, Color(0.85, 0.95, 1.0, 0.8), 3.0 * power, 0.5, 0.012, {"dir": dir, "spread": 45.0, "grav": 9.8, "add": true})
 
 

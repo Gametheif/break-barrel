@@ -2,4 +2,5 @@
 .godot/
 # voice samples rendered for listening, not part of the game
 voice_preview/
-*.tmp
+*.tmp# the parallel agents' worktrees (each is its own checkout)
+.claude/

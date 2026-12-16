@@ -6,6 +6,7 @@ extends Node
 ## Play with Sfx.play("name", volume, min_gap_seconds).
 
 const RATE := 22050
+const TINKLE_CHANCE := 0.8   # chance that a glass shard hitting something makes a sound
 const RECIPES := {
 	"pump": [["n", 0.35, 2600, "lp", 1.0], ["n", 0.06, 7000, "hp", 0.4], ["t", 0.2, 150, 40, "sine", 1.0],
 		["n", 0.05, 3000, "bp", 0.5, 4, 0.3], ["n", 0.06, 2000, "bp", 0.5, 4, 0.44]],
@@ -92,6 +93,8 @@ var streams := {}
 var players: Array[AudioStreamPlayer] = []
 var next := 0
 var last := {}
+var tinkles := 0     # shard sounds that got through TINKLE_CHANCE (for the tests)
+var ambience: Node   # ambience.gd; restarts by itself on a new game and on a checkpoint retry
 
 
 func _ready() -> void:
@@ -103,9 +106,16 @@ func _ready() -> void:
 		var p := AudioStreamPlayer.new()
 		add_child(p)
 		players.append(p)
+	if not "--gentest" in OS.get_cmdline_user_args():   # desert wind, birds, town: see ambience.gd
+		ambience = preload("res://scripts/ambience.gd").new()
+		add_child(ambience)
 
 
 func play(name: String, vol := 1.0, gap := 0.0, pitch := 1.0) -> void:
+	if name == "tinkle":
+		if randf() >= TINKLE_CHANCE:   # many shards landing at once got jarring
+			return
+		tinkles += 1
 	if name == "ricochet" or name == "tinkle":
 		name = "%s%d" % [name, randi() % 3]
 	var now := Time.get_ticks_msec()

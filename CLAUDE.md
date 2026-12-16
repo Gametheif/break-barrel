@@ -53,6 +53,10 @@ Everything is created in code; `main.tscn` is just a Node3D with `scripts/main.g
   pushes shells in (ammo counts up per trip), snap shut, hammers cocked. Per-gun state: `ch` (0 empty,
   1 loaded, 2 fired), `cock`, `plan`, `rtot`. Tests: `break_reload`, `partial_reload_faster`; shots-only
   takes `reload<gun>_open/_load` pictures (`Player.hold_reload` freezes a reload).
+- `mod_menu.gd` (`ModMenu`, ui area): F1 menu that pauses the game: god mode (`ModMenu.god`, checked in
+  `Player.hurt`), flying (`ModMenu.fly`, in `Player._physics_process`: no gravity, Space up, Ctrl/C down) and
+  Regenerate map (`ModMenu.next_seed` read by `main._pick_seed`, then straight into play). Toggles are static, so
+  they survive the reload. Tests: `tests/areas/ui.gd`.
 - `ragdoll.gd` + `rag_part.gd`: rigid-body ragdolls. `barrel.gd`, `breakable.gd` (crates/barricades).
 - `projectile.gd` (Cinder Burst), `shockwave.gd`, `dust.gd` (MultiMesh dust), `fx.gd` (particles/tracers).
 - `fire.gd` (`Fire`): lamp oil wet patches + fuel in 0.5 m cells, spreading fire, burn damage.
@@ -81,6 +85,12 @@ Everything is created in code; `main.tscn` is just a Node3D with `scripts/main.g
   only tiles in view are drawn; rock, buildings, house walls and roofs add `OccluderInstance3D`s
   (`Level.occluder()`) and occlusion culling is on (`--no-occlusion` turns it off to compare).
   The world area shots print `RENDER view: objects draws tris` for each picture.
+- `ambience.gd` (`Sfx.ambience`, audio area): synthesised desert ambience, only wind, sand and bugs (the user
+  wants no animals, bells, knocks or other "weird" sounds). Balatro-style: six long stems (73-101 s, different
+  lengths, rendered fresh each launch) always play, and each game state is a mix of them (`MIXES`: menu, play,
+  fight, over, won), crossfaded; live gusts drive the wind stems and a low-pass on bus `AmbWind`. It rolls a new
+  random "day" by itself on every new Main and on each checkpoint retry (state over -> play). Listen outside the
+  game: `--autotest --area=audio --amb-preview=C:/dir` (no spaces in the path) writes `ambience_mix.wav` and the stems.
 
 ## Working in parallel (several agents)
 The project is a git repo (`main` branch). Several agents can work at once, each in its **own git worktree
@@ -96,7 +106,7 @@ opens the game for the user. Two or three agents at a time is the sensible ceili
 | world | `level.gd`, `level_gen.gd`, `houses.gd`, `glass.gd`, `barrel.gd`, `breakable.gd`, `jug.gd`, `tumbleweed.gd`, `shaders/world.gdshader`, `tests/gentest.gd` |
 | effects | `fx.gd`, `liquid.gd`, `fire.gd`, `dust.gd` |
 | audio | `sfx.gd` (voices and recipes) |
-| ui | `hud.gd`, `main.gd` |
+| ui | `hud.gd`, `main.gd`, `mod_menu.gd` |
 | new files | a new script is owned by whoever creates it (name it after the area or the feature) |
 
 **Shared files** (`g.gd`, `boxes.gd`, `project.godot`, `main.tscn`, `tests/autotest.gd`, `tests/run.ps1`,
