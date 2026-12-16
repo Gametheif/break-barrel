@@ -7,6 +7,7 @@ class_name Projectile extends Node3D
 const FRAGMENTS := 22
 const FRAG_DMG := 10.0          # for a size 1.0 fragment at full speed
 const SLUG_SPEED := 34.0
+const FRAG_SPEED := 1.4         # multiplier on every fragment's launch speed
 const BURST_DIST := 2.0         # the slug bursts this far from the muzzle
 const CONE := 12.0              # half-angle (degrees) of the shrapnel cone; most pieces fly near its centre
 
@@ -216,7 +217,7 @@ func _burst() -> void:
 	for i in FRAGMENTS:
 		# 4 heavy chunks, 7 mid pieces, the rest small fast slivers
 		var s := (1.4 if i < 4 else (0.8 if i < 11 else 0.4)) * randf_range(0.8, 1.2)
-		var speed := randf_range(26.0, 36.0) * lerpf(1.35, 0.8, clampf((s - 0.3) / 1.2, 0.0, 1.0))
+		var speed := FRAG_SPEED * randf_range(26.0, 36.0) * lerpf(1.35, 0.8, clampf((s - 0.3) / 1.2, 0.0, 1.0))
 		# a point in the cone around d, bunched towards the centre (so it is aimable but still spreads)
 		var side := d.cross(Vector3.UP if absf(d.y) < 0.95 else Vector3.RIGHT).normalized()
 		var up := side.cross(d)
