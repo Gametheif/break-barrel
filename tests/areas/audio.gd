@@ -9,6 +9,39 @@ func tests(t, m, p) -> void:
 		Sfx.play("tinkle", 0.001)
 	var share := (Sfx.tinkles - k0) / 2000.0
 	t.check("shard_sound_80pct", share > 0.75 and share < 0.85, "%.3f" % share)
+	var info2 := ""
+	# recorded takes: every folder loaded, and the sounds that use them play a recording
+	var want := {"shotgun": 8, "outlaw_gun": 8, "glass": 7, "glass_shard": 4, "wood_break": 4, "player_hurt": 6,
+		"voice_grunt": 16, "voice_death": 11, "voice_burn": 9}
+	var got := {}
+	for f: String in want:
+		got[f] = (Sfx.takes.get(f, []) as Array).size()
+	t.check("samples_loaded", got == want, str(got))
+	var rec_ok := true
+	for nm in ["quad", "double", "eshot", "glass", "crack", "hurt"]:
+		Sfx.play(nm, 0.001)
+		var pl: AudioStreamPlayer = Sfx.players[(Sfx.next + Sfx.players.size() - (2 if nm == "double" else 1)) % Sfx.players.size()]
+		if not (Sfx.takes[Sfx.SAMPLED[nm][0]] as Array).has(pl.stream):
+			rec_ok = false
+			info2 += nm + " "
+	var vl: float = Sfx.voice("death", 0.001)
+	t.check("samples_play", rec_ok and vl > 0.5, "voice len %.2f %s" % [vl, info2])
+	# the waterfall: a seamless 6-12 s loop, ready at startup, cheap to make
+	var wf: AudioStreamWAV = Sfx.streams.get("waterfall")
+	var t1 := Time.get_ticks_usec()
+	Sfx.waterfall()
+	var ms := (Time.get_ticks_usec() - t1) / 1000.0
+	var wok := wf != null
+	var winfo := ""
+	if wok:
+		var wl := wf.data.size() / 2
+		var wh := _rms(wf, 0, 3000)
+		var wt := _rms(wf, wl - 3000, wl)
+		var wa := _rms(wf, 0, wl, 7)
+		winfo = "%.1f s, head %d tail %d all %d, %.0f ms" % [wf.get_length(), wh, wt, wa, ms]
+		wok = wf.loop_mode == AudioStreamWAV.LOOP_FORWARD and wf.loop_end == wl and wf.get_length() >= 6.0 \
+			and wf.get_length() <= 12.0 and wa > 2000.0 and absf(wh - wt) < 0.25 * wa and ms < 1500.0
+	t.check("waterfall_loop", wok, winfo)
 	var a = Sfx.ambience
 	t.check("amb_exists", a != null)
 	if a == null:
@@ -74,6 +107,7 @@ func tests(t, m, p) -> void:
 	for arg in OS.get_cmdline_user_args():   # --amb-preview=DIR: write WAVs to listen to
 		if arg.begins_with("--amb-preview="):
 			a.preview(arg.substr(14))
+			(Sfx.streams["waterfall"] as AudioStreamWAV).save_to_wav(arg.substr(14) + "/waterfall_loop.wav")
 			a.restart()
 
 
