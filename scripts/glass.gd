@@ -10,6 +10,13 @@ const MAX_SHARDS := 260     # flying/lying shards at once; past it small pieces 
 static var mat: StandardMaterial3D
 static var shard_mat: StandardMaterial3D
 static var live := 0
+# Per-frame budgets, so an explosion that blows out dozens of panes at once doesn't stall the game:
+# building a shard (mesh + convex shape + body) costs ~0.1 ms, and each sparkle is its own particle node.
+const FRAME_PIECES := 60     # new shards per frame; past it a pane just vanishes (its sparkle covers it)
+const FRAME_SPARKS := 6      # glass sparkle bursts per frame
+static var budget_frame := -1
+static var pieces_left := 0
+static var sparks_left := 0
 static var crash_log = null   # tests: set to [] and each pane's crash volume factor is appended
 
 var size := Vector2(0.3, 0.38)
@@ -77,6 +84,14 @@ func shatter(pos: Vector3, dir: Vector3, power: float, vol_k := 1.0, gap := 0.03
 	var c := Vector2(clampf(lp.x, -size.x * 0.42, size.x * 0.42), clampf(lp.y, -size.y * 0.42, size.y * 0.42))
 	whole.queue_free()
 	whole_cs.queue_free()
+	_budget()
+	if pieces_left <= 0:   # this frame's shard budget is spent (a big blast): the pane is just gone
+		if crash_log is Array:
+			crash_log.append(vol_k)
+		var v0 := _vol(global_position) * vol_k
+		if v0 > 0.0:
+			Sfx.play("glass", v0, gap)
+		return
 	# a web: radial cracks from the impact, crossed by rings; grid points are shared by neighbouring
 	# pieces, so they fit together with no gaps
 	var nrad := randi_range(6, 9)
@@ -108,16 +123,36 @@ func shatter(pos: Vector3, dir: Vector3, power: float, vol_k := 1.0, gap := 0.03
 				_piece(part, m, dir, power)
 	if crash_log is Array:
 		crash_log.append(vol_k)
+	_budget()
 	var v := _vol(global_position) * vol_k
 	if v > 0.0:
 		Sfx.play("glass", v, gap)
-	Fx.burst(pos, 10, Color(0.85, 0.95, 1.0, 0.8), 3.0 * power, 0.5, 0.012, {"dir": dir, "spread": 45.0, "grav": 9.8, "add": true})
+	if _spark():
+		Fx.burst(pos, 10, Color(0.85, 0.95, 1.0, 0.8), 3.0 * power, 0.5, 0.012, {"dir": dir, "spread": 45.0, "grav": 9.8, "add": true})
+
+
+static func _budget() -> void:
+	var f := Engine.get_process_frames()
+	if f != budget_frame:
+		budget_frame = f
+		pieces_left = FRAME_PIECES
+		sparks_left = FRAME_SPARKS
+
+
+static func _spark() -> bool:
+	_budget()
+	sparks_left -= 1
+	return sparks_left >= 0
 
 
 func _piece(poly: PackedVector2Array, ring: int, dir: Vector3, power: float) -> void:
 	var area := absf(_area(poly))
 	if area < 0.0002:
 		return   # dust: the sparkle burst covers it
+	_budget()
+	if pieces_left <= 0 or (power > 1.5 and live + FRAME_PIECES - pieces_left >= MAX_SHARDS):
+		return   # over this frame's budget (or a blast with the shard cap full): no piece
+	pieces_left -= 1
 	var ctr := Vector2.ZERO
 	for p in poly:
 		ctr += p
@@ -176,7 +211,8 @@ func _release(e: Array, vel: Vector3) -> void:
 	var xf := global_transform * mi.transform
 	cs.queue_free()
 	if live >= MAX_SHARDS:
-		Fx.burst(xf.origin, 3, Color(0.85, 0.95, 1.0, 0.8), 1.0, 0.4, 0.012, {"grav": 9.8, "add": true})
+		if _spark():
+			Fx.burst(xf.origin, 3, Color(0.85, 0.95, 1.0, 0.8), 1.0, 0.4, 0.012, {"grav": 9.8, "add": true})
 		mi.queue_free()
 		return
 	remove_child(mi)
