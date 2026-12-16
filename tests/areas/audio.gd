@@ -9,6 +9,23 @@ func tests(t, m, p) -> void:
 		Sfx.play("tinkle", 0.001)
 	var share := (Sfx.tinkles - k0) / 2000.0
 	t.check("shard_sound_80pct", share > 0.75 and share < 0.85, "%.3f" % share)
+	var info2 := ""
+	# recorded takes: every folder loaded, and the sounds that use them play a recording
+	var want := {"shotgun": 8, "outlaw_gun": 8, "glass": 7, "glass_shard": 4, "wood_break": 4, "player_hurt": 6,
+		"voice_grunt": 16, "voice_death": 11, "voice_burn": 9}
+	var got := {}
+	for f: String in want:
+		got[f] = (Sfx.takes.get(f, []) as Array).size()
+	t.check("samples_loaded", got == want, str(got))
+	var rec_ok := true
+	for nm in ["quad", "double", "eshot", "glass", "crack", "hurt"]:
+		Sfx.play(nm, 0.001)
+		var pl: AudioStreamPlayer = Sfx.players[(Sfx.next + Sfx.players.size() - (2 if nm == "double" else 1)) % Sfx.players.size()]
+		if not (Sfx.takes[Sfx.SAMPLED[nm][0]] as Array).has(pl.stream):
+			rec_ok = false
+			info2 += nm + " "
+	var vl: float = Sfx.voice("death", 0.001)
+	t.check("samples_play", rec_ok and vl > 0.5, "voice len %.2f %s" % [vl, info2])
 	# the waterfall: a seamless 6-12 s loop, ready at startup, cheap to make
 	var wf: AudioStreamWAV = Sfx.streams.get("waterfall")
 	var t1 := Time.get_ticks_usec()

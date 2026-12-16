@@ -1,12 +1,30 @@
 extends Node
-## Synthesised sound effects (autoload "Sfx"); no audio files.
-## Each sound is a recipe of noise bursts and tone sweeps, rendered once at startup:
+## Sound effects (autoload "Sfx"): real CC0 recordings from sounds/ where they fit (see SAMPLED), the rest
+## synthesised. A synth sound is a recipe of noise bursts and tone sweeps, rendered once at startup:
 ##   ["n", dur, freq, filter("lp"/"hp"/"bp"), gain, q = 0.8, delay = 0]
 ##   ["t", dur, f0, f1, wave("sine"/"square"/"sawtooth"/"triangle"), gain, delay = 0]
 ## Play with Sfx.play("name", volume, min_gap_seconds).
 
 const RATE := 22050
 const TINKLE_CHANCE := 0.8   # chance that a glass shard hitting something makes a sound
+## Real recordings (CC0, in sounds/, see sounds/CREDITS.txt). A name listed here plays a random take
+## from its folder instead of the synth recipe: [folder, gain, pitch, gain of the synth recipe on top].
+## Everything not listed (explosions, parry, UI chimes, handling clicks, the ambience) stays synthesised.
+const SAMPLED := {
+	"quad": ["shotgun", 1.0, 1.04, 0.0],
+	"double": ["shotgun", 1.0, 0.92, 0.25],    # the coach gun: deeper, with a little of the old boom
+	"quake": ["shotgun", 0.9, 0.85, 0.8],      # special guns: a real blast under their own sound
+	"fireball": ["shotgun", 0.8, 0.95, 0.6],
+	"spray": ["shotgun", 0.55, 1.1, 0.8],
+	"match": ["shotgun", 0.8, 1.0, 0.5],
+	"eshot": ["outlaw_gun", 0.8, 1.0, 0.0],    # outlaws: lever-action rifles and revolvers, mid distance
+	"glass": ["glass", 0.8, 1.0, 0.0],
+	"tinkle": ["glass_shard", 0.55, 1.0, 0.0],
+	"crack": ["wood_break", 0.9, 1.0, 0.0],
+	"hurt": ["player_hurt", 0.7, 1.0, 0.0],    # the player is one voice the outlaws never use
+}
+## Outlaw voice kinds with recorded takes (the others, e.g. gasp and moan, stay synthesised).
+const SAMPLED_VOICES := {"grunt": "voice_grunt", "death": "voice_death", "burn": "voice_burn"}
 const RECIPES := {
 	"pump": [["n", 0.35, 2600, "lp", 1.0], ["n", 0.06, 7000, "hp", 0.4], ["t", 0.2, 150, 40, "sine", 1.0],
 		["n", 0.05, 3000, "bp", 0.5, 4, 0.3], ["n", 0.06, 2000, "bp", 0.5, 4, 0.44]],
@@ -93,6 +111,8 @@ var streams := {}
 var players: Array[AudioStreamPlayer] = []
 var next := 0
 var last := {}
+var takes := {}      # sounds/ folder -> Array of recorded AudioStreams
+var last_take := {}
 var tinkles := 0     # shard sounds that got through TINKLE_CHANCE (for the tests)
 var ambience: Node   # ambience.gd; restarts by itself on a new game and on a checkpoint retry
 
@@ -102,6 +122,7 @@ func _ready() -> void:
 	for name in RECIPES:
 		streams[name] = _render(RECIPES[name])
 	streams["waterfall"] = waterfall()   # (~0.2 s; ready before the level is built)
+	_load_takes()
 	voice_task = WorkerThreadPool.add_task(_render_voices)
 	for i in 24:
 		var p := AudioStreamPlayer.new()
@@ -117,18 +138,58 @@ func play(name: String, vol := 1.0, gap := 0.0, pitch := 1.0) -> void:
 		if randf() >= TINKLE_CHANCE:   # many shards landing at once got jarring
 			return
 		tinkles += 1
-	if name == "ricochet" or name == "tinkle":
-		name = "%s%d" % [name, randi() % 3]
 	var now := Time.get_ticks_msec()
 	if gap > 0.0 and now - int(last.get(name, -100000)) < gap * 1000.0:
 		return
 	last[name] = now
+	var s: Array = SAMPLED.get(name, [])
+	if not s.is_empty() and not (takes.get(s[0], []) as Array).is_empty():   # a real recording
+		_start(_take(s[0]), vol * float(s[1]), pitch * float(s[2]), 0.04)
+		if float(s[3]) > 0.0:   # with a little of the synth on top (the special guns keep their character)
+			_start(streams[name], vol * float(s[3]), pitch, 0.05)
+		return
+	if name == "ricochet" or name == "tinkle":
+		name = "%s%d" % [name, randi() % 3]
+	_start(streams[name], vol, pitch, 0.05)
+
+
+func _start(stream: AudioStream, vol: float, pitch: float, jitter: float) -> AudioStreamPlayer:
 	var p := players[next]
 	next = (next + 1) % players.size()
-	p.stream = streams[name]
+	p.stream = stream
 	p.volume_db = linear_to_db(maxf(vol, 0.001)) - 4.0
-	p.pitch_scale = pitch * randf_range(0.95, 1.05)
+	p.pitch_scale = pitch * randf_range(1.0 - jitter, 1.0 + jitter)
 	p.play()
+	return p
+
+
+## A random recorded take from a folder of sounds/, never the same one twice in a row.
+func _take(folder: String) -> AudioStream:
+	var list: Array = takes[folder]
+	var i := randi() % list.size()
+	if list.size() > 1 and i == int(last_take.get(folder, -1)):
+		i = (i + 1) % list.size()
+	last_take[folder] = i
+	return list[i]
+
+
+func _load_takes() -> void:
+	var folders := {}
+	for k: String in SAMPLED:
+		folders[SAMPLED[k][0]] = true
+	for k: String in SAMPLED_VOICES:
+		folders[SAMPLED_VOICES[k]] = true
+	for f: String in folders:
+		var dir := "res://sounds/" + f
+		var names := Array(ResourceLoader.list_directory(dir))   # (works in exported games too)
+		names.sort()
+		var list: Array = []
+		for n: String in names:
+			if n.get_extension() in ["wav", "ogg"]:
+				var st: AudioStream = load(dir + "/" + n)
+				if st:
+					list.append(st)
+		takes[f] = list
 
 
 func _render(ops: Array) -> AudioStreamWAV:
@@ -190,6 +251,15 @@ func _render(ops: Array) -> AudioStreamWAV:
 
 ## Plays a random take of a voice kind (never the same one twice in a row). Returns its length.
 func voice(kind: String, vol := 1.0, pitch := 1.0) -> float:
+	var rec: Array = takes.get(SAMPLED_VOICES.get(kind, ""), [])
+	if not rec.is_empty():   # a recorded voice
+		var now0 := Time.get_ticks_msec()
+		if now0 - int(voice_gap.get(kind, -100000)) < 90:
+			return 0.0
+		voice_gap[kind] = now0
+		var st := _take(SAMPLED_VOICES[kind])
+		var pl := _start(st, vol * float(VOICE_GAIN.get(kind, 0.7)), pitch, 0.03)
+		return st.get_length() / pl.pitch_scale
 	var list: Array = voices.get(kind, [])
 	if list.is_empty():
 		return 0.0
@@ -226,6 +296,9 @@ func _render_voices() -> void:
 
 
 func _exit_tree() -> void:
+	takes.clear()   # quitting: let go of the recordings, so none is reported as still in use
+	for p in players:
+		p.stream = null
 	stop_voices = true   # quitting: let the voice thread stop before this node is freed
 	if voice_task >= 0:
 		WorkerThreadPool.wait_for_task_completion(voice_task)
