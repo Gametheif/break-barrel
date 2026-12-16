@@ -30,6 +30,34 @@ func _unwall() -> void:
 	walls.clear()
 
 
+## Takes every loose rigid body (not the player) within r of c out of collision and sight; _unpark puts
+## them back as they were, so later tests still find them.
+func _park_loose(m, c: Vector3, r: float) -> Array:
+	var out: Array = []
+	var stack: Array = [m]
+	while not stack.is_empty():
+		var n: Node = stack.pop_back()
+		stack.append_array(n.get_children())
+		if n is RigidBody3D and (n as Node3D).global_position.distance_to(c) < r:
+			var b := n as RigidBody3D
+			out.append([b, b.collision_layer, b.collision_mask, b.freeze, b.visible])
+			b.freeze = true
+			b.collision_layer = 0
+			b.collision_mask = 0
+			b.visible = false
+	return out
+
+
+func _unpark(parked: Array) -> void:
+	for e in parked:
+		var b = e[0]
+		if is_instance_valid(b):
+			b.collision_layer = e[1]
+			b.collision_mask = e[2]
+			b.freeze = e[3]
+			b.visible = e[4]
+
+
 func tests(t, m, p) -> void:
 	# --- the planner on its own: cover then fire; with no cover, fight in the open; lost: search first
 	var acts: Array = [
@@ -153,7 +181,11 @@ func tests(t, m, p) -> void:
 	p.reset(Vector3(11.5, 0, 60.0))
 	p.yaw = PI
 	p.rotation.y = PI
-	_wall(Vector3(12.0, 1.1, 72.5), Vector3(2.0, 2.2, 0.4))
+	# whatever earlier tests left loose here (barrels, ragdoll parts, shards, debris) is set aside for this
+	# run, so the street and the way round the wall are the same every time
+	var parked := _park_loose(m, Vector3(11.5, 0, 68.0), 18.0)
+	Cowboy.claims.clear()
+	_wall(Vector3(11.5, 1.1, 72.5), Vector3(4.0, 2.2, 0.4))
 	await t.frames(2)
 	var start := Vector3(11.5, 0, 63.5)
 	var f: Cowboy = m.spawn_cowboy("gunslinger", start, 1, false)
@@ -176,6 +208,7 @@ func tests(t, m, p) -> void:
 	Cowboy.PANIC_CHANCE = 0.1
 	t._clear(m)
 	_unwall()
+	_unpark(parked)
 	await t.frames(2)
 
 

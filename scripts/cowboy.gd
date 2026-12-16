@@ -1148,8 +1148,8 @@ func _find_cover(mode: int) -> Dictionary:
 	back.y = 0.0
 	back = back.normalized() if back.length() > 0.01 else global_basis.z
 	if mode == 2:   # rare, and it has to work: look harder
-		n = 18
-		rings = 4
+		n = 24
+		rings = 5
 	for ring in rings:
 		var r := lerpf(r0, r1, (ring + 0.5) / float(rings))
 		for i in n:
