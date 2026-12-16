@@ -5,6 +5,7 @@ class_name Level extends Node3D
 ##   1 2  crate stack (breakable)   F  barricade (breakable, shoot over it)
 ##   O  barrel (kick it)            X  explosive red barrel
 ##   C  cactus   W  water jug   T  water tower (2x2, the goal)   S  player start
+##   ^  canyon rock (procedural maps: the winding canyon walls, side pockets, outcrops)
 ##   g r b  gunslinger / rifleman / brute (appear when their section triggers)
 ## Cell (i, j) covers x in [i, i+1], z in [j, j+1]. North is row 0; the player pushes north.
 
@@ -117,6 +118,7 @@ var body: StaticBody3D
 var hollow := {}        # Vector2i -> true: cells of enterable houses (solid to the generator, built hollow)
 var boxes: Array = []   # every box of the level mesh (Transform3D), for the overlapping-face check
 var houses := []        # the enterable houses (see Houses.plan): rect, door [cell, side], stairs side
+var rock_noise: FastNoiseLite   # canyon rock heights
 
 
 static func section_of_row(j: float) -> int:
@@ -136,8 +138,13 @@ func is_border(i: int, j: int) -> bool:
 	return i == 0 or j == 0 or i == mw - 1 or j == mh - 1
 
 
+## The map's edge or canyon rock inside it.
+func is_rock(i: int, j: int) -> bool:
+	return is_border(i, j) or ch(i, j) == "^"
+
+
 func static_h(i: int, j: int) -> float:
-	if is_border(i, j):
+	if is_rock(i, j):
 		return 6.0
 	return 3.0 if ch(i, j) in ["#", "R"] else 0.0
 
@@ -199,12 +206,16 @@ func build() -> void:
 				continue
 			heights[Vector2i(i, j)] = h
 			if is_border(i, j):
+				if not _near_open(i, j, 2):
+					continue   # behind canyon rock: never seen
 				bx.add(Vector3(i + 0.5, h / 2.0, j + 0.5), Vector3(1, h, 1), Boxes.jit(ROCK, 0.03), Boxes.ROCK)
 				var out := Vector3(-1 if i == 0 else (1 if i == mw - 1 else 0), 0, -1 if j == 0 else (1 if j == mh - 1 else 0))
 				# heights on a 5 cm grid plus a per-cell 0-4 cm that always differs between neighbours,
 				# so two pillars side by side never have their tops in one plane
 				var hh := snappedf(randf_range(6.5, 11.0), 0.05) + float((i * 7 + j * 13) % 5) * 0.01
 				bx.add(Vector3(i + 0.5, hh / 2.0, j + 0.5) + out * randf_range(1.12, 1.28), Vector3(randf_range(1.5, 1.7), hh, randf_range(1.5, 1.7)), Boxes.jit(ROCK, 0.06), Boxes.ROCK)
+			elif ch(i, j) == "^":
+				_rock(bx, i, j)
 			elif not hollow.has(Vector2i(i, j)):
 				var lk: Array = looks[Vector2i(i, j)]
 				# (+10: the wall material without the old painted-on doors and windows; Houses adds real ones)
@@ -364,6 +375,55 @@ func _building_looks() -> Dictionary:
 					looks[n] = look
 					q.append(n)
 	return looks
+
+
+## Is there ground that isn't rock within r cells (Chebyshev) of (i, j)?
+func _near_open(i: int, j: int, r: int) -> bool:
+	for dj in range(-r, r + 1):
+		for di in range(-r, r + 1):
+			var x := i + di
+			var z := j + dj
+			if x >= 0 and z >= 0 and x < mw and z < mh and not is_rock(x, z):
+				return true
+	return false
+
+
+## A cell of canyon rock: a cell-sized column (deeper cells rise higher, so the wall steps back
+## up), and where it faces open ground, a turned, leaning boulder at its foot and a tall slab, so the
+## wall reads as broken rock, not a grid of blocks. Rock that can't be seen (2+ cells behind the
+## face) has collision only.
+func _rock(bx: Boxes, i: int, j: int) -> void:
+	if not _near_open(i, j, 2):
+		return
+	var edge := _near_open(i, j, 1)
+	if rock_noise == null:
+		rock_noise = FastNoiseLite.new()
+		rock_noise.seed = map_seed
+		rock_noise.frequency = 0.09
+	# heights from smooth noise, stepped into 0.6 m ledges like layered mesa rock (deeper cells a ledge
+	# higher), plus a per-cell 0-4 cm that always differs between neighbours, so two columns side by
+	# side never have their tops in one plane
+	var n := rock_noise.get_noise_2d(i, j) * 0.5 + 0.5
+	var hh := snappedf(6.1 + n * 4.0 + (0.0 if edge else 1.2) + randf_range(-0.25, 0.25), 0.6) + float((i * 7 + j * 13) % 5) * 0.01
+	bx.add(Vector3(i + 0.5, hh / 2.0, j + 0.5), Vector3(1, hh, 1), Boxes.jit(ROCK, 0.05), Boxes.ROCK)
+	var away := Vector3.ZERO   # from the open ground into the rock
+	for d: Vector2i in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
+		if not is_rock(i + d.x, j + d.y):
+			away -= Vector3(d.x, 0, d.y)
+	if away == Vector3.ZERO:
+		if not edge:
+			return
+	else:
+		away = away.normalized()
+	# (turned boxes: never flush with the column, and the z-fighting check skips them)
+	var c := Vector3(i + 0.5, 0, j + 0.5) + away * 0.3
+	var low := Vector3(randf_range(0.6, 0.9), randf_range(0.6, 1.8), randf_range(0.6, 0.9))
+	bx.add(c + Vector3(0, low.y / 2.0 - 0.1, 0), low, Boxes.jit(ROCK.darkened(0.08), 0.06), Boxes.ROCK,
+			Vector3(randf_range(-0.15, 0.15), randf() * TAU, randf_range(-0.15, 0.15)))
+	if randf() < 0.7:
+		var tall := Vector3(randf_range(0.55, 0.8), hh * randf_range(0.5, 0.95), randf_range(0.55, 0.8))
+		bx.add(c + Vector3(0, tall.y / 2.0, 0), tall, Boxes.jit(ROCK.lightened(0.04), 0.07), Boxes.ROCK,
+				Vector3(randf_range(-0.03, 0.03), randf() * TAU, randf_range(-0.03, 0.03)))
 
 
 func _cactus(bx: Boxes, x: float, z: float) -> float:

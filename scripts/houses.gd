@@ -155,10 +155,12 @@ static func _on_strip(r: Rect2i, stairs: int, c: Vector2i) -> bool:
 # ------------------------------------------------------------------------------------- building
 
 static var posts := {}   # corner points that already have a post (two buildings can share a corner)
+static var solid_panes: Array[Transform3D] = []   # glass for solid buildings' windows, made after the houses'
 
 
 static func build(lv: Level, bx: Boxes, glow: Boxes, looks: Dictionary, comps: Array) -> void:
 	posts.clear()
+	solid_panes.clear()
 	for b: Dictionary in comps:
 		var rng := RandomNumberGenerator.new()
 		rng.seed = b.rng_seed
@@ -171,6 +173,12 @@ static func build(lv: Level, bx: Boxes, glow: Boxes, looks: Dictionary, comps: A
 		if hollow:
 			_hollow(lv, bx, glow, b, lk, rng, openings)
 	_false_fronts(lv, bx, comps, looks)
+	# (after the enterable houses' panes, so those stay first in the "glass" group)
+	for xf in solid_panes:
+		var g := Glass.new()
+		g.setup(Vector2(0.295, 0.385))
+		lv.add_child(g)
+		g.global_transform = xf
 
 
 ## A side of a cell, as a frame for placing boxes: c is the outer face at ground, t runs along the
@@ -206,11 +214,22 @@ static func _exterior(lv: Level, bx: Boxes, glow: Boxes, b: Dictionary, lk: Arra
 	var col: Color = lk[1]
 	var trim := Boxes.dark(col, 0.55) if not wood else TRIM
 	var shutter_c: Color = SHUTTERS[rng.randi() % SHUTTERS.size()]
+	# every house gets at least one window: pick a face that will have one whatever the dice say
+	var can_win := []
 	for c: Vector2i in b.cells:
 		for s in 4:
 			var nb: Vector2i = c + DIRS[s]
-			if _is_bld(lv, nb) or lv.is_border(nb.x, nb.y):
-				continue   # against another building or the canyon wall: nothing to see
+			if _is_bld(lv, nb) or lv.is_rock(nb.x, nb.y) or openings.has(_k(c, s)):
+				continue
+			if hollow and (_corner(b.rect, c, s) or b.get("stairs", -1) == s):
+				continue
+			can_win.append(_k(c, s))
+	var forced: Vector3i = can_win[rng.randi() % can_win.size()] if not can_win.is_empty() else Vector3i(-1, -1, -1)
+	for c: Vector2i in b.cells:
+		for s in 4:
+			var nb: Vector2i = c + DIRS[s]
+			if _is_bld(lv, nb) or lv.is_rock(nb.x, nb.y):
+				continue   # against another building or the canyon rock: nothing to see
 			var f := _face(c, s)
 			var out_open: bool = b.reach.has(nb) and lv.ch(nb.x, nb.y) in LevelGen.WALK
 			# trim: cornice under the roof edge, plinth at the foot
@@ -224,12 +243,14 @@ static func _exterior(lv: Level, bx: Boxes, glow: Boxes, b: Dictionary, lk: Arra
 			if hollow:
 				if openings.has(_k(c, s)):
 					kind = openings[_k(c, s)]
-				elif not _corner(b.rect, c, s) and rng.randf() < 0.6 and not (b.get("stairs", -1) == s):
+				elif _k(c, s) == forced or (not _corner(b.rect, c, s) and rng.randf() < 0.6 and not (b.get("stairs", -1) == s)):
 					kind = "win"
 					openings[_k(c, s)] = "win"
 			else:
 				var r := rng.randf()
-				if r < 0.1 and out_open and lv.ch(c.x, c.y) != "R":
+				if _k(c, s) == forced:
+					kind = "win"
+				elif r < 0.1 and out_open and lv.ch(c.x, c.y) != "R":
 					kind = "door"
 				elif r < 0.62:
 					kind = "win"
@@ -238,10 +259,16 @@ static func _exterior(lv: Level, bx: Boxes, glow: Boxes, b: Dictionary, lk: Arra
 			if kind == "win":
 				_window_frame(bx, f, trim, hollow)
 				if not hollow:
+					# a solid building: the dark (or lamp-lit) room behind, glazing bars, and real panes of
+					# glass in front that shatter like the enterable houses' ones
 					var lit := rng.randf() < 0.45
 					_fb(glow if lit else bx, f, 0, 1.35, 0.008, 0.66, 0.84, 0.02, Boxes.jit(LIT, 0.1) if lit else GLASS_DARK)
 					_fb(bx, f, 0, 1.35, 0.025, 0.6, 0.03, 0.025, trim)
 					_fb(bx, f, 0, 1.35, 0.03, 0.03, 0.78, 0.035, trim)
+					var ey := 0.0 if absf((f.n as Vector3).z) > 0.5 else 0.012
+					for pu in [-0.1625, 0.1625]:
+						for py in [1.1475, 1.5525]:
+							solid_panes.append(Transform3D(Basis(f.t, Vector3.UP, f.n), f.c + f.n * 0.03 + (f.t as Vector3) * pu + Vector3.UP * (py + ey)))
 				if rng.randf() < 0.35:
 					for u in [-0.42, 0.42]:
 						_fb(bx, f, u, 1.35 + ex, 0.035, 0.14, 0.86, 0.03, Boxes.jit(shutter_c, 0.06), Boxes.PLANKS)
@@ -277,7 +304,8 @@ static func _exterior(lv: Level, bx: Boxes, glow: Boxes, b: Dictionary, lk: Arra
 				posts[corner] = true
 				bx.add(Vector3(c.x + 0.5 + d.x * 0.5, 1.45, c.y + 0.5 + d.y * 0.5), Vector3(0.16, 2.9, 0.16), trim, Boxes.PLANKS)
 	# a chimney (adobe) or stovepipe (wood) on the roof
-	if int(b.get("stairs", -1)) == -1 and rng.randf() < 0.5:
+	# (not on a building that gets a false front: the pipe's cap could sit in the plane of its trim)
+	if int(b.get("stairs", -1)) == -1 and rng.randf() < 0.5 and not _gets_false_front(b, wood):
 		var c: Vector2i = b.cells[rng.randi() % b.cells.size()]
 		var p := Vector3(c.x + rng.randf_range(0.3, 0.7), 3.0, c.y + rng.randf_range(0.3, 0.7))
 		if wood:
@@ -321,6 +349,13 @@ static func _strut(bx: Boxes, a: Vector3, b: Vector3, side: Vector3, w: float, c
 	bx.add_xf(Transform3D(Basis(xv, d, zv), (a + b) / 2.0), col, Boxes.PLANKS)
 
 
+## Does the dice roll in _false_fronts give this building a false front (if it has a side for one)?
+static func _gets_false_front(b: Dictionary, wood: bool) -> bool:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = int(b.rng_seed) + 17
+	return rng.randf() <= (0.75 if wood else 0.3)
+
+
 ## False fronts: the tall flat facade of a western shop, on the street side, with a signboard.
 static func _false_fronts(lv: Level, bx: Boxes, comps: Array, looks: Dictionary) -> void:
 	for b: Dictionary in comps:
@@ -345,7 +380,8 @@ static func _false_fronts(lv: Level, bx: Boxes, comps: Array, looks: Dictionary)
 			continue
 		var side: Array = []
 		for c: Vector2i in b.cells:
-			if not _is_bld(lv, c + DIRS[best]):
+			var nb: Vector2i = c + DIRS[best]
+			if not _is_bld(lv, nb) and not lv.is_rock(nb.x, nb.y):
 				side.append(c)
 		side.sort_custom(func(a: Vector2i, c: Vector2i) -> bool: return a.x + a.y < c.x + c.y)
 		var hp := rng.randf_range(0.8, 1.3)
@@ -548,21 +584,72 @@ static func _rect_minus(a: Rect2, hole: Rect2) -> Array:
 	return out
 
 
+## The cells beside the bottom of the stairs, where you step onto them (empty without stairs).
+static func stairs_foot(b: Dictionary) -> Array[Vector2i]:
+	var out: Array[Vector2i] = []
+	if int(b.get("stairs", -1)) < 0 or not b.has("ramp"):
+		return out
+	var r: Rect2i = b.rect
+	var lo: Vector3 = b.ramp[0]
+	var hi: Vector3 = b.ramp[1]
+	var bottom := Vector2i(floori(lo.x), floori(lo.z))
+	bottom = Vector2i(clampi(bottom.x, r.position.x, r.end.x - 1), clampi(bottom.y, r.position.y, r.end.y - 1))
+	var inward: Vector2i = -DIRS[b.stairs]
+	var dv := hi - lo
+	var up := Vector2i(signi(roundi(dv.x)), signi(roundi(dv.z)))   # along the stairs, bottom to top
+	for c in [bottom + inward, bottom + up + inward]:
+		if r.has_point(c):
+			out.append(c)
+	return out
+
+
+## Can you still walk from the door to the foot of the stairs (cell steps, round the stairs and
+## everything in `blocked`) if `extra` is filled too? Always true in a house without stairs.
+static func way_to_stairs(b: Dictionary, blocked: Dictionary, extra := Vector2i(-99, -99)) -> bool:
+	var foot := stairs_foot(b)
+	if foot.is_empty():
+		return true
+	var r: Rect2i = b.rect
+	var free := func(c: Vector2i) -> bool:
+		return r.has_point(c) and c != extra and not blocked.has(c) and not _on_strip(r, b.stairs, c)
+	var start: Vector2i = b.door[0]
+	if not free.call(start):
+		return false
+	var seen := {start: true}
+	var q: Array[Vector2i] = [start]
+	while not q.is_empty():
+		var c: Vector2i = q.pop_back()
+		if c in foot:
+			return true
+		for d: Vector2i in DIRS:
+			var n: Vector2i = c + d
+			if not seen.has(n) and free.call(n):
+				seen[n] = true
+				q.append(n)
+	return false
+
+
 ## Table and chairs, a cot, a shelf of bottles, a stove: against walls, clear of the door and stairs.
+## Nothing ever cuts the way from the door to the foot of the stairs (b.furniture: the cells used).
 static func _furnish(lv: Level, bx: Boxes, glow: Boxes, b: Dictionary, rng: RandomNumberGenerator, openings: Dictionary, hole: Rect2) -> void:
 	var r: Rect2i = b.rect
 	var dc: Vector2i = b.door[0]
 	var used := {dc: true}
+	var blocked := {}   # cells with furniture standing in them
+	b["furniture"] = blocked
 	for c: Vector2i in b.cells:
 		if b.stairs >= 0 and _on_strip(r, b.stairs, c):
 			used[c] = true
-	# step inside the door is kept clear too
+	# step inside the door is kept clear too, and where you step onto the stairs
 	used[dc - DIRS[b.door[1]]] = true
+	for c in stairs_foot(b):
+		used[c] = true
 	var wood := Color(0.5, 0.34, 0.2)
 	# table and two chairs in the middle
 	var mid := Vector2i(r.position.x + r.size.x / 2, r.position.y + r.size.y / 2)
-	if not used.has(mid):
+	if not used.has(mid) and way_to_stairs(b, blocked, mid):
 		used[mid] = true
+		blocked[mid] = true
 		var p := Vector3(mid.x + 0.5, 0, mid.y + 0.5)
 		bx.add(p + Vector3(0, 0.76, 0), Vector3(0.95, 0.05, 0.6), Boxes.jit(wood, 0.06), Boxes.PLANKS)
 		for lx in [-0.4, 0.4]:
@@ -582,12 +669,19 @@ static func _furnish(lv: Level, bx: Boxes, glow: Boxes, b: Dictionary, rng: Rand
 	var items := ["cot", "shelf", "stove", "barrel"]
 	_shuffle(items, rng)
 	for it: String in items:
-		var spot := _wall_spot(b, used, openings, it != "cot" and it != "barrel", rng)
+		var spot := []
+		for tries in 6:
+			spot = _wall_spot(b, used, openings, it != "cot" and it != "barrel", rng)
+			if spot.is_empty() or way_to_stairs(b, blocked, spot[0]):
+				break
+			used[spot[0]] = true   # it would cut the way to the stairs: leave that cell empty
+			spot = []
 		if spot.is_empty():
 			continue
 		var c: Vector2i = spot[0]
 		var s: int = spot[1]
 		used[c] = true
+		blocked[c] = true
 		var f := _face(c, s)
 		# inner face of the wall, facing in
 		var fi := {"c": f.c - f.n * WALL, "t": f.t, "n": -f.n}
