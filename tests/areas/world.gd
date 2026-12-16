@@ -8,6 +8,12 @@ func tests(t, m, p) -> void:
 	_way_logic(t)
 	_glass_everywhere(t)
 	_furniture_clear(t)
+	_all_enterable(t)
+	# (the same check as the autotest's no_zfighting, here so repeated area runs catch rare random clashes)
+	var zf: Array = t.zfight(G.level.boxes, Rect2(0, 0, G.level.mw, G.level.mh))
+	t.check("world_no_zfighting", zf[0] == 0, "faces=%d" % zf[0])
+	for e in zf[1]:
+		print("  ZF ", e)
 	await t.frames(1)
 
 
@@ -24,6 +30,21 @@ func shots(t, m, p, path: String) -> void:
 	for f in [0.55, 0.85]:   # at eye height on the path, looking north up the canyon
 		var z: float = lv.mh * f
 		views.append(["world_ground%d" % roundi(f * 100), Vector3(lv.path_x(z), 1.7, z), Vector3(0.08, 0, 0)])
+	# the smallest enterable house: from outside at its door, and from inside looking out of it
+	var small: Dictionary = {}
+	for h: Dictionary in lv.houses:
+		if small.is_empty() or (h.rect as Rect2i).get_area() < (small.rect as Rect2i).get_area():
+			small = h
+	if not small.is_empty():
+		var dc: Vector2i = small.door[0]
+		var d: Vector2i = Houses.DIRS[small.door[1]]
+		var out := Vector3(d.x, 0, d.y)
+		var door := Vector3(dc.x + 0.5, 1.6, dc.y + 0.5) + out * 0.5
+		var yaw_in := atan2(out.x, out.z)            # camera looks down -z: this faces back at the house
+		views.append(["world_shack_out", door + out * 3.0 + Vector3.UP * 0.4, Vector3(-0.12, yaw_in, 0)])
+		var r: Rect2i = small.rect
+		var ctr := Vector3(r.position.x + r.size.x / 2.0, 1.6, r.position.y + r.size.y / 2.0)
+		views.append(["world_shack_in", ctr - out * 0.3, Vector3(-0.15, yaw_in + PI, 0)])
 	var panes: Array = t.get_tree().get_nodes_in_group("glass")
 	for k in range(panes.size() - 1, -1, -4):   # a solid building's window with open ground before it
 		var g: Node3D = panes[k]
@@ -119,6 +140,27 @@ func _glass_everywhere(t) -> void:
 				bare.append(rect)
 	t.check("world_glass_every_building", total > 5 and bare.is_empty() and panes.size() > total * 4,
 		"buildings=%d panes=%d without glass=%s" % [total, panes.size(), bare])
+
+
+## Every house is enterable: the only solid buildings left are town walls (1 cell thick) and ones
+## with no wall that opens onto ground you can reach. Each enterable house's doorway is open (a ray
+## from outside through the door gap into the room hits nothing).
+func _all_enterable(t) -> void:
+	var lv: Level = G.level
+	var solid := []
+	var shut := []
+	for b: Dictionary in lv.buildings:
+		var r: Rect2i = b.rect
+		if b.get("hollow", false):
+			var c: Vector2i = b.door[0]
+			var d: Vector2i = Houses.DIRS[b.door[1]]
+			var mid := Vector3(c.x + 0.5, 1.0, c.y + 0.5)
+			if G.ray(mid + Vector3(d.x, 0, d.y) * 1.2, mid - Vector3(d.x, 0, d.y) * 0.2, G.L_WORLD):
+				shut.append(r)
+		elif mini(r.size.x, r.size.y) >= 2 and not Houses._door_cells(lv, b, -1).is_empty():
+			solid.append(r)
+	t.check("world_all_houses_enterable", solid.is_empty() and shut.is_empty() and lv.houses.size() >= 5,
+		"enterable=%d of %d buildings, solid but could be enterable=%s, door blocked=%s" % [lv.houses.size(), lv.buildings.size(), solid, shut])
 
 
 ## In every enterable house with stairs, the furniture leaves a way from the door to the stairs.

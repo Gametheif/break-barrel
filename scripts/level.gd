@@ -119,6 +119,7 @@ var hollow := {}        # Vector2i -> true: cells of enterable houses (solid to 
 var boxes: Array = []   # every box of the level mesh (Transform3D), for the overlapping-face check
 var houses := []        # the enterable houses (see Houses.plan): rect, door [cell, side], stairs side
 var rock_noise: FastNoiseLite   # canyon rock heights
+var buildings := []     # every building (Houses.plan): rect, cells, hollow (enterable) or not
 
 
 static func section_of_row(j: float) -> int:
@@ -199,6 +200,7 @@ func build() -> void:
 	bx.add(Vector3(mw / 2.0, -0.5, mh / 2.0), Vector3(240, 1, 240), SAND, Boxes.SAND)
 	var looks := _building_looks()
 	var comps := Houses.plan(self)
+	buildings = comps
 	for j in mh:
 		for i in mw:
 			var h := static_h(i, j)
