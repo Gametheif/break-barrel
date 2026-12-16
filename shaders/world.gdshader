@@ -83,7 +83,9 @@ void fragment() {
 		float pl = fract((side ? p.y : p.x) * 4.0);
 		base *= mix(0.85 + 0.15 * noise(vec2(hc * 2.0 + p.y, p.y * 30.0)), 0.925, fz(px, 30.0))
 			* mix(mix(0.6, 1.0, aaband(pl, 0.06, px * 4.0)), 0.95, fz(px, 4.0));
-		float lines = max(step(e, 0.11), step(abs(f.x - f.y), 0.05));
+		// frame and diagonal brace lines, edges smoothed over a pixel (hard steps crawled as you moved)
+		float lw = fuv * 0.75;
+		float lines = max(1.0 - smoothstep(0.11 - lw, 0.11 + lw, e), 1.0 - smoothstep(0.05 - lw * 2.0, 0.05 + lw * 2.0, abs(f.x - f.y)));
 		base *= mix(1.0 + 0.15 * lines, 1.05, clamp(fuv * 8.0 - 0.5, 0.0, 1.0));
 		base *= mix(0.5, 1.0, smoothstep(0.0, max(0.02, fuv * 1.5), e));
 	} else if (mat < 5.5) {          // gun-stock wood grain

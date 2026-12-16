@@ -77,9 +77,14 @@ Everything is created in code; `main.tscn` is just a Node3D with `scripts/main.g
   Limits: 2500 drops in flight, 1000 stains (`Fx.MAX_SPLATS`), 200 pools; the oldest go first.
 - Canyon shape (`level_gen.gd`): the map is 36 wide and `^` cells are canyon rock (`Level.is_rock()`, 6 m
   collision, terraced columns + turned boulders drawn only near open ground). The walls wander with the path per
-  section (`SHAPE`), the plaza bulges, side pockets and rock outcrops vary it. Every building's windows are
+  section (`SHAPE`), the plaza bulges, side pockets and rock outcrops vary it. Every house is enterable (`Houses.plan`
+  splits touching buildings into rectangles; only town walls stay solid) and every window has
   real `Glass` panes (solid ones get theirs in `Houses.solid_panes`, made last); furniture in a house with
   stairs never cuts the way from the door to the stairs' foot (`Houses.way_to_stairs`).
+- Culling (`world_chunks.gd`, `ChunkBoxes`): the level mesh is cut into 8 m tiles (cull margin 10% of a tile), so
+  only tiles in view are drawn; rock, buildings, house walls and roofs add `OccluderInstance3D`s
+  (`Level.occluder()`) and occlusion culling is on (`--no-occlusion` turns it off to compare).
+  The world area shots print `RENDER view: objects draws tris` for each picture.
 - `ambience.gd` (`Sfx.ambience`, audio area): synthesised desert ambience, only wind, sand and bugs (the user
   wants no animals, bells, knocks or other "weird" sounds). Balatro-style: six long stems (73-101 s, different
   lengths, rendered fresh each launch) always play, and each game state is a mix of them (`MIXES`: menu, play,

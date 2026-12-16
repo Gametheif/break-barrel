@@ -119,6 +119,7 @@ var hollow := {}        # Vector2i -> true: cells of enterable houses (solid to 
 var boxes: Array = []   # every box of the level mesh (Transform3D), for the overlapping-face check
 var houses := []        # the enterable houses (see Houses.plan): rect, door [cell, side], stairs side
 var rock_noise: FastNoiseLite   # canyon rock heights
+var buildings := []     # every building (Houses.plan): rect, cells, hollow (enterable) or not
 
 
 static func section_of_row(j: float) -> int:
@@ -194,11 +195,12 @@ func build() -> void:
 	body.collision_mask = 0
 	add_child(body)
 	_shape(WorldBoundaryShape3D.new(), Vector3.ZERO)
-	var bx := Boxes.new()
+	var bx := ChunkBoxes.new()   # (in tiles, so what is out of view or behind rock is not drawn)
 	bx.keep = true
 	bx.add(Vector3(mw / 2.0, -0.5, mh / 2.0), Vector3(240, 1, 240), SAND, Boxes.SAND)
 	var looks := _building_looks()
 	var comps := Houses.plan(self)
+	buildings = comps
 	for j in mh:
 		for i in mw:
 			var h := static_h(i, j)
@@ -222,14 +224,10 @@ func build() -> void:
 				bx.add(Vector3(i + 0.5, h / 2.0, j + 0.5), Vector3(1, h, 1), lk[1], lk[0] + 10)
 				bx.add(Vector3(i + 0.5, h + 0.03, j + 0.5), Vector3(1.0, 0.06, 1.0), ROOF, Boxes.SHINGLES)
 	_merge_collision()
-	var glow := Boxes.new()   # lamp-lit windows and lanterns: drawn self-lit
+	var glow := ChunkBoxes.new()   # lamp-lit windows and lanterns: drawn self-lit
 	glow.keep = true
 	Houses.build(self, bx, glow, looks, comps)
-	var gmi := MeshInstance3D.new()
-	gmi.mesh = glow.commit()
-	gmi.material_override = G.level_mat
-	add_child(gmi)
-	gmi.set_instance_shader_parameter("glow", 1.5)
+	glow.make(self, G.level_mat, 1.5)
 	for k in 14:   # distant mesas on the horizon
 		var a := randf() * TAU
 		var r := randf_range(70, 110)
@@ -285,10 +283,10 @@ func build() -> void:
 				"R":
 					markers.append({"pos": pos + Vector3(0, 3, 0), "type": "rifleman", "sec": section_of_row(j), "roof": true})
 	boxes = bx.kept + glow.kept
-	var mi := MeshInstance3D.new()
-	mi.mesh = bx.commit()
-	mi.material_override = G.level_mat
-	add_child(mi)
+	bx.make(self, G.level_mat)
+	# occlusion culling: tiles, panes, props and outlaws hidden behind the occluders (canyon rock,
+	# buildings, house walls; see _occluder) are not drawn
+	get_viewport().use_occlusion_culling = not ("--no-occlusion" in OS.get_cmdline_user_args())   # (flag: to compare)
 
 
 ## Where you restart section k after dying: on the path, just south of the wall into it.
@@ -350,7 +348,19 @@ func _merge_collision() -> void:
 			var bs := BoxShape3D.new()
 			bs.size = Vector3(k - i + 1, h, 1)
 			_shape(bs, Vector3((i + k + 1) / 2.0, h / 2.0, j + 0.5))
+			occluder(Vector3((i + k + 1) / 2.0, h / 2.0, j + 0.5), bs.size)
 			i = k + 1
+
+
+## An occluder box for occlusion culling, a little inside the solid thing it stands for (it must never
+## hide something you could see past the real one's edge).
+func occluder(pos: Vector3, size: Vector3) -> void:
+	var oi := OccluderInstance3D.new()
+	var bo := BoxOccluder3D.new()
+	bo.size = (size - Vector3(0.04, 0.04, 0.04)).max(Vector3.ONE * 0.02)
+	oi.occluder = bo
+	oi.position = pos
+	add_child(oi)
 
 
 ## Each building (connected wall cells) gets either wood siding or adobe, and one colour.

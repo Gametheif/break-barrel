@@ -3,9 +3,12 @@ class_name Houses extends RefCounted
 ## Every building gets real geometry: framed windows (dark or lamp-lit) with sills and shutters,
 ## doors, cornice and plinth trim, corner posts (wood) or roof beams (adobe), awnings, western false
 ## fronts with signboards, chimneys and stovepipes.
-## A few rectangular buildings are hollow (Level.hollow): walls with an open doorway and glass
-## windows (Glass panes that shatter with physics), a furnished room lit by a lamp. One or two of
-## those have stairs up to a hatch in the roof, and cover up on the roof.
+## Blocks of building cells are cut into rectangles (buildings that touch become separate houses),
+## and every house at least 2x2 with a wall onto reachable ground is hollow (Level.hollow): walls
+## with an open doorway and glass windows (Glass panes that shatter with physics), a furnished room
+## lit by a lamp. Doors and windows in corner cells are moved off the corner (_shift). Up to three
+## have stairs up to a hatch in the roof, and cover up on the roof. Only town walls and shut-in
+## buildings stay solid; their windows get Glass panes too.
 ## Hollow houses are still solid to the map generator, so its walking-route guarantees still hold.
 
 const WALL := 0.2
@@ -39,6 +42,11 @@ static func plan(lv: Level) -> Array:
 			if lv.ch(i, j) == "S":
 				start = Vector2i(i, j)
 	var reach: Dictionary = LevelGen._reach(lv.rows, start) if start.x >= 0 else {}
+	# town wall rows (procedural maps): never part of a house
+	var gate_rows := {}
+	if not lv.spine.is_empty():
+		for k in range(1, Level.SECTIONS.size()):
+			gate_rows[int(Level.SECTIONS[k][1])] = true
 	var seen := {}
 	var comps := []
 	for j in lv.mh:
@@ -61,28 +69,34 @@ static func plan(lv: Level) -> Array:
 						seen[n] = true
 						cells.append(n)
 						q.append(n)
-			var rect := Rect2i(lo, hi - lo + Vector2i.ONE)
-			comps.append({"cells": cells, "rect": rect, "is_rect": cells.size() == rect.size.x * rect.size.y, "reach": reach, "rng_seed": rng.randi()})
-	# enterable: rectangles at least 3x3 with a door cell that opens onto ground you can walk to
+			# buildings that touch are split into rectangles, each its own house
+			for piece: Array[Vector2i] in _split(cells, gate_rows):
+				var plo := piece[0]
+				var phi := piece[0]
+				for c in piece:
+					plo = Vector2i(mini(plo.x, c.x), mini(plo.y, c.y))
+					phi = Vector2i(maxi(phi.x, c.x), maxi(phi.y, c.y))
+				comps.append({"cells": piece, "rect": Rect2i(plo, phi - plo + Vector2i.ONE), "is_rect": true, "reach": reach, "rng_seed": rng.randi()})
+	# enterable: every house at least 2x2 with a door cell that opens onto ground you can walk to
+	# (town walls and buildings shut in on all sides stay solid)
 	var ok := []
 	for b in comps:
 		var r: Rect2i = b.rect
-		if b.is_rect and r.size.x >= 3 and r.size.y >= 3 and not _door_cells(lv, b, -1).is_empty():
+		if r.size.x >= 2 and r.size.y >= 2 and not _door_cells(lv, b, -1).is_empty():
 			ok.append(b)
 	_shuffle(ok, rng)
-	var n := clampi(int(round(ok.size() * 0.4)), mini(2, ok.size()), 6)
-	var stairs_left := 2
-	for k in n:
-		var b: Dictionary = ok[k]
+	var stairs_left := 3
+	for b: Dictionary in ok:
 		b["hollow"] = true
 		var r: Rect2i = b.rect
 		for c: Vector2i in b.cells:
 			lv.hollow[c] = true
-		# stairs need a long enough room (slope under 45 degrees) and a long wall with no rooftop rifleman
+		# stairs need a long enough room (slope under 45 degrees), room beside them (3 wide) and a long
+		# wall with no rooftop rifleman
 		var long_x := r.size.x >= r.size.y
 		var run := (r.size.x if long_x else r.size.y)
 		b["stairs"] = -1
-		if stairs_left > 0 and run >= 4 and (rng.randf() < 0.75 or run >= 5):
+		if stairs_left > 0 and run >= 4 and mini(r.size.x, r.size.y) >= 3 and (rng.randf() < 0.75 or run >= 5):
 			var sides := [0, 1] if long_x else [2, 3]   # N/S walls along x, W/E walls along z
 			_shuffle(sides, rng)
 			for s: int in sides:
@@ -97,6 +111,40 @@ static func plan(lv: Level) -> Array:
 		b["door"] = doors[rng.randi() % doors.size()]
 		lv.houses.append(b)
 	return comps
+
+
+## Cuts a block of building cells into rectangles: from the top-left free cell, as wide as it goes,
+## then down while the whole row is there (never across a town wall row's edge).
+static func _split(cells: Array[Vector2i], gate_rows: Dictionary) -> Array:
+	var left := {}
+	for c in cells:
+		left[c] = true
+	var order := cells.duplicate()
+	order.sort_custom(func(a: Vector2i, b: Vector2i) -> bool: return a.y < b.y or (a.y == b.y and a.x < b.x))
+	var out := []
+	for c0: Vector2i in order:
+		if not left.has(c0):
+			continue
+		var w := 1
+		while left.has(c0 + Vector2i(w, 0)):
+			w += 1
+		var g := gate_rows.has(c0.y)
+		var h := 1
+		while gate_rows.has(c0.y + h) == g:
+			var full := true
+			for i in w:
+				full = full and left.has(Vector2i(c0.x + i, c0.y + h))
+			if not full:
+				break
+			h += 1
+		var piece: Array[Vector2i] = []
+		for j in h:
+			for i in w:
+				var c := Vector2i(c0.x + i, c0.y + j)
+				piece.append(c)
+				left.erase(c)
+		out.append(piece)
+	return out
 
 
 static func _shuffle(a: Array, rng: RandomNumberGenerator) -> void:
@@ -115,25 +163,47 @@ static func _has_rifle_side(lv: Level, b: Dictionary, side: int) -> bool:
 	return false
 
 
-## Door candidates [cell, side]: edge cells (not corners) whose outside neighbour is reachable ground,
-## not on the stairs' wall (and not where the stairs start or end).
+## Door candidates [cell, side]: edge cells whose outside neighbour is reachable ground, not on the
+## stairs' wall (and not where the stairs start or end). Corner cells only when there is nothing else
+## (a door there is moved off the corner, see _shift).
 static func _door_cells(lv: Level, b: Dictionary, stairs: int) -> Array:
 	var r: Rect2i = b.rect
 	var out := []
+	var corners := []
 	for c: Vector2i in b.cells:
 		for s in 4:
 			var d: Vector2i = DIRS[s]
 			var n := c + d
 			if _is_bld(lv, n) or not b.reach.has(n) or not (lv.ch(n.x, n.y) in LevelGen.WALK):
 				continue
-			var along_x := s < 2
-			var corner := (c.x == r.position.x or c.x == r.end.x - 1) if along_x else (c.y == r.position.y or c.y == r.end.y - 1)
-			if corner or s == stairs:
+			if s == stairs or (stairs >= 0 and _on_strip(r, stairs, c)):
 				continue
-			if stairs >= 0 and _on_strip(r, stairs, c):
-				continue
-			out.append([c, s])
-	return out
+			if _corner(r, c, s):
+				corners.append([c, s])
+			else:
+				out.append([c, s])
+	return out if not out.is_empty() else corners
+
+
+## How far (m, along +x for north/south walls, +z for west/east) an opening in a corner cell is moved
+## away from the corner, so the side wall keeps its end; 0 in other cells.
+static func _shift(r: Rect2i, c: Vector2i, s: int, door: bool) -> float:
+	var lo := c.x == r.position.x if s < 2 else c.y == r.position.y
+	var hi := c.x == r.end.x - 1 if s < 2 else c.y == r.end.y - 1
+	var d := 0.06 if door else 0.08
+	return (d if lo else 0.0) - (d if hi else 0.0)
+
+
+## Door gap width: a little narrower when moved off a corner.
+static func _door_w(r: Rect2i, c: Vector2i, s: int) -> float:
+	return 0.9 if _shift(r, c, s, true) == 0.0 else 0.7
+
+
+## _face, moved along the wall by shift (world axis, as _shift gives it).
+static func _sface(c: Vector2i, s: int, shift: float) -> Dictionary:
+	var f := _face(c, s)
+	f["c"] = (f.c as Vector3) + (Vector3.RIGHT if s < 2 else Vector3.BACK) * shift
+	return f
 
 
 ## Is c at either end of its wall (on side s)? Enterable houses keep corners solid: the side wall meets there.
@@ -214,14 +284,28 @@ static func _exterior(lv: Level, bx: Boxes, glow: Boxes, b: Dictionary, lk: Arra
 	var col: Color = lk[1]
 	var trim := Boxes.dark(col, 0.55) if not wood else TRIM
 	var shutter_c: Color = SHUTTERS[rng.randi() % SHUTTERS.size()]
+	# faces of a hollow house that get no window: the stairs' wall, the cells along the stairs (their
+	# end walls meet the top and bottom steps), and the cell a corner door was moved towards (its
+	# frame reaches over)
+	var nowin := {}
+	if hollow:
+		var st := int(b.get("stairs", -1))
+		for c: Vector2i in b.cells:
+			for s in 4:
+				if s == st or (st >= 0 and _on_strip(b.rect, st, c)):
+					nowin[_k(c, s)] = true
+		var dc: Vector2i = b.door[0]
+		var ds: int = b.door[1]
+		var dsh := _shift(b.rect, dc, ds, true)
+		if dsh != 0.0:
+			var step := Vector2i(signi(roundi(dsh * 100)), 0) if ds < 2 else Vector2i(0, signi(roundi(dsh * 100)))
+			nowin[_k(dc + step, ds)] = true
 	# every house gets at least one window: pick a face that will have one whatever the dice say
 	var can_win := []
 	for c: Vector2i in b.cells:
 		for s in 4:
 			var nb: Vector2i = c + DIRS[s]
-			if _is_bld(lv, nb) or lv.is_rock(nb.x, nb.y) or openings.has(_k(c, s)):
-				continue
-			if hollow and (_corner(b.rect, c, s) or b.get("stairs", -1) == s):
+			if _is_bld(lv, nb) or lv.is_rock(nb.x, nb.y) or openings.has(_k(c, s)) or nowin.has(_k(c, s)):
 				continue
 			can_win.append(_k(c, s))
 	var forced: Vector3i = can_win[rng.randi() % can_win.size()] if not can_win.is_empty() else Vector3i(-1, -1, -1)
@@ -243,7 +327,7 @@ static func _exterior(lv: Level, bx: Boxes, glow: Boxes, b: Dictionary, lk: Arra
 			if hollow:
 				if openings.has(_k(c, s)):
 					kind = openings[_k(c, s)]
-				elif _k(c, s) == forced or (not _corner(b.rect, c, s) and rng.randf() < 0.6 and not (b.get("stairs", -1) == s)):
+				elif _k(c, s) == forced or (not nowin.has(_k(c, s)) and rng.randf() < (0.245 if _corner(b.rect, c, s) else 0.42)):   # (30% fewer than before)
 					kind = "win"
 					openings[_k(c, s)] = "win"
 			else:
@@ -252,12 +336,15 @@ static func _exterior(lv: Level, bx: Boxes, glow: Boxes, b: Dictionary, lk: Arra
 					kind = "win"
 				elif r < 0.1 and out_open and lv.ch(c.x, c.y) != "R":
 					kind = "door"
-				elif r < 0.62:
+				elif r < 0.464:   # windows on 36% of the walls (30% fewer than before)
 					kind = "win"
 			if kind != "door":
 				_fb(bx, f, 0, 0.14 + ex / 2.0, 0.02, 1.0, 0.28 + ex, 0.04, Boxes.dark(col, 0.72), Boxes.PLANKS if wood else 0)
+			# an opening in a hollow house's corner cell is moved off the corner (fo: the moved face)
+			var sh := _shift(b.rect, c, s, kind == "door") if hollow and kind != "" else 0.0
+			var fo := _sface(c, s, sh)
 			if kind == "win":
-				_window_frame(bx, f, trim, hollow)
+				_window_frame(bx, fo, trim, hollow, 0.86 if sh == 0.0 else 0.7, 0.82 if sh == 0.0 else 0.74)
 				if not hollow:
 					# a solid building: the dark (or lamp-lit) room behind, glazing bars, and real panes of
 					# glass in front that shatter like the enterable houses' ones
@@ -269,14 +356,16 @@ static func _exterior(lv: Level, bx: Boxes, glow: Boxes, b: Dictionary, lk: Arra
 					for pu in [-0.1625, 0.1625]:
 						for py in [1.1475, 1.5525]:
 							solid_panes.append(Transform3D(Basis(f.t, Vector3.UP, f.n), f.c + f.n * 0.03 + (f.t as Vector3) * pu + Vector3.UP * (py + ey)))
-				if rng.randf() < 0.35:
+				if rng.randf() < 0.35 and sh == 0.0:
 					for u in [-0.42, 0.42]:
 						_fb(bx, f, u, 1.35 + ex, 0.035, 0.14, 0.86, 0.03, Boxes.jit(shutter_c, 0.06), Boxes.PLANKS)
 			elif kind == "door":
 				if hollow:
-					_fb(bx, f, -0.485, 1.1, -0.1, 0.09, 2.2, WALL + 0.06, trim, Boxes.PLANKS)
-					_fb(bx, f, 0.485, 1.1, -0.1, 0.09, 2.2, WALL + 0.06, trim, Boxes.PLANKS)
-					_fb(bx, f, 0, 2.19, -0.1, 1.1, 0.1, WALL + 0.09, trim, Boxes.PLANKS)
+					var dw := _door_w(b.rect, c, s)
+					var pe := 0.035
+					_fb(bx, fo, -dw / 2.0 - pe, 1.1, -0.1, 0.09, 2.2, WALL + 0.06, trim, Boxes.PLANKS)
+					_fb(bx, fo, dw / 2.0 + pe, 1.1, -0.1, 0.09, 2.2, WALL + 0.06, trim, Boxes.PLANKS)
+					_fb(bx, fo, 0, 2.19, -0.1, dw + (0.2 if sh == 0.0 else 0.17), 0.1, WALL + 0.09, trim, Boxes.PLANKS)
 				else:
 					_fb(bx, f, 0, 1.03, 0.02, 0.78, 2.05, 0.04, Boxes.jit(DOOR_C, 0.08), Boxes.PLANKS)
 					_fb(bx, f, -0.42, 1.08, 0.03, 0.07, 2.16, 0.06, trim)
@@ -284,12 +373,12 @@ static func _exterior(lv: Level, bx: Boxes, glow: Boxes, b: Dictionary, lk: Arra
 					_fb(bx, f, 0, 2.17, 0.035, 0.98, 0.08, 0.07, trim)
 					_fb(bx, f, 0.28, 1.0, 0.05, 0.05, 0.05, 0.03, Color(0.8, 0.62, 0.3), Boxes.METAL)
 				if rng.randf() < 0.75:   # a plank awning on brackets over the door
-					_awning(bx, f, 2.4, 0.96, trim)
+					_awning(bx, fo, 2.4, 0.96, trim)
 				# a lantern by the door (adobe only: wooden houses have a corner post there), only where the
 				# wall carries on past it (not at a corner, where it would touch the other wall's trim)
 				var tv: Vector3 = f.t
 				var nt := c + Vector2i(roundi(tv.x), roundi(tv.z))
-				if not wood and rng.randf() < 0.5 and _is_bld(lv, nt) and not _is_bld(lv, nt + DIRS[s]):
+				if not wood and rng.randf() < 0.5 and sh == 0.0 and _is_bld(lv, nt) and not _is_bld(lv, nt + DIRS[s]):
 					_fb(bx, f, 0.5, 2.12, 0.065, 0.03, 0.12, 0.11, IRON, Boxes.METAL)
 					_fb(glow, f, 0.5, 1.98, 0.125, 0.1, 0.16, 0.1, LIT)
 		# corner posts on wooden houses
@@ -308,6 +397,7 @@ static func _exterior(lv: Level, bx: Boxes, glow: Boxes, b: Dictionary, lk: Arra
 	if int(b.get("stairs", -1)) == -1 and rng.randf() < 0.5 and not _gets_false_front(b, wood):
 		var c: Vector2i = b.cells[rng.randi() % b.cells.size()]
 		var p := Vector3(c.x + rng.randf_range(0.3, 0.7), 3.0, c.y + rng.randf_range(0.3, 0.7))
+		b["chimney"] = p   # (a stove inside keeps its roof pipe clear of it)
 		if wood:
 			bx.add(p + Vector3(0, 0.55, 0), Vector3(0.13, 1.1, 0.13), IRON, Boxes.METAL)
 			bx.add(p + Vector3(0, 1.12, 0), Vector3(0.24, 0.06, 0.24), IRON, Boxes.METAL)
@@ -316,7 +406,7 @@ static func _exterior(lv: Level, bx: Boxes, glow: Boxes, b: Dictionary, lk: Arra
 			bx.add(p + Vector3(0, 0.92, 0), Vector3(0.52, 0.08, 0.52), Boxes.dark(col, 0.7))
 
 
-static func _window_frame(bx: Boxes, f: Dictionary, trim: Color, through: bool) -> void:
+static func _window_frame(bx: Boxes, f: Dictionary, trim: Color, through: bool, sill_w := 0.86, top_w := 0.82) -> void:
 	var depth := WALL + 0.06 if through else 0.06
 	var o := -0.1 if through else 0.03
 	# windows on x-facing walls sit 1.2 cm higher, so two windows meeting at an inside corner never
@@ -324,8 +414,8 @@ static func _window_frame(bx: Boxes, f: Dictionary, trim: Color, through: bool) 
 	var ey := 0.0 if absf((f.n as Vector3).z) > 0.5 else 0.012
 	_fb(bx, f, -0.335, 1.35 + ey, o, 0.07, 0.88, depth, trim, Boxes.PLANKS)
 	_fb(bx, f, 0.335, 1.35 + ey, o, 0.07, 0.88, depth, trim, Boxes.PLANKS)
-	_fb(bx, f, 0, 1.81 + ey, o, 0.82, 0.1, depth + 0.02, trim, Boxes.PLANKS)
-	_fb(bx, f, 0, 0.935 + ey, 0.05, 0.86, 0.06, 0.16, trim, Boxes.PLANKS)   # sill
+	_fb(bx, f, 0, 1.81 + ey, o, top_w, 0.1, depth + 0.02, trim, Boxes.PLANKS)
+	_fb(bx, f, 0, 0.935 + ey, 0.05, sill_w, 0.06, 0.16, trim, Boxes.PLANKS)   # sill
 	if through:
 		_fb(bx, f, 0, 0.94 + ey, -0.25, 0.7, 0.05, 0.12, trim, Boxes.PLANKS)
 
@@ -379,10 +469,16 @@ static func _false_fronts(lv: Level, bx: Boxes, comps: Array, looks: Dictionary)
 		if best < 0:
 			continue
 		var side: Array = []
+		var by_tower := false   # (the tower's platform overhangs: a facade beside it could share its planes)
 		for c: Vector2i in b.cells:
 			var nb: Vector2i = c + DIRS[best]
 			if not _is_bld(lv, nb) and not lv.is_rock(nb.x, nb.y):
 				side.append(c)
+			for dj in range(-2, 3):
+				for di in range(-2, 3):
+					by_tower = by_tower or lv.ch(c.x + di, c.y + dj) == "T"
+		if by_tower:
+			continue
 		side.sort_custom(func(a: Vector2i, c: Vector2i) -> bool: return a.x + a.y < c.x + c.y)
 		var hp := rng.randf_range(0.8, 1.3)
 		var col: Color = lk[1]
@@ -420,13 +516,14 @@ static func _hollow(lv: Level, bx: Boxes, glow: Boxes, b: Dictionary, lk: Array,
 	for key: Vector3i in openings:
 		var c := Vector2i(key.x, key.y)
 		var s := key.z
-		var uc := (c.x - x0 + 0.5) if s < 2 else (c.y - z0 + 0.5 - WALL)
+		var uc := ((c.x - x0 + 0.5) if s < 2 else (c.y - z0 + 0.5 - WALL)) + _shift(r, c, s, openings[key] == "door")
 		if openings[key] == "door":
-			ops[s].append([uc - 0.45, uc + 0.45, 0.0, 2.15])
+			var hw := _door_w(r, c, s) / 2.0
+			ops[s].append([uc - hw, uc + hw, 0.0, 2.15])
 		else:
 			ops[s].append([uc - 0.31, uc + 0.31, 0.95, 1.75])
-			_panes(lv, _face(c, s))
-			_bars(bx, _face(c, s))
+			_panes(lv, _sface(c, s, _shift(r, c, s, false)))
+			_bars(bx, _sface(c, s, _shift(r, c, s, false)))
 	_wall(lv, bx, Vector3(x0, 0, z0 + WALL / 2), Vector3.RIGHT, W, ops[0], col, wall_m)
 	_wall(lv, bx, Vector3(x0, 0, z0 + D - WALL / 2), Vector3.RIGHT, W, ops[1], col, wall_m)
 	_wall(lv, bx, Vector3(x0 + WALL / 2, 0, z0 + WALL), Vector3.BACK, D - 2 * WALL, ops[2], col, wall_m)
@@ -434,8 +531,14 @@ static func _hollow(lv: Level, bx: Boxes, glow: Boxes, b: Dictionary, lk: Array,
 	# the door stands open, swung in against the wall
 	var dc: Vector2i = b.door[0]
 	var ds: int = b.door[1]
-	var df := _face(dc, ds)
-	_fb(bx, df, -0.42, 1.03, -WALL - 0.43, 0.04, 2.05, 0.8, Boxes.jit(DOOR_C, 0.08), Boxes.PLANKS)
+	var dsh := _shift(r, dc, ds, true)
+	var df := _sface(dc, ds, dsh)
+	var dw := _door_w(r, dc, ds)
+	# hinged on the side away from a corner (swung open there it would lie against the side wall)
+	var hinge := -1.0
+	if dsh != 0.0:
+		hinge = signf(dsh * (df.t as Vector3).dot(Vector3.RIGHT if ds < 2 else Vector3.BACK))
+	_fb(bx, df, hinge * (dw / 2.0 - 0.03), 1.03, -WALL - dw / 2.0 + 0.02, 0.04, 2.05, dw - 0.1, Boxes.jit(DOOR_C, 0.08), Boxes.PLANKS)
 	# floor boards
 	bx.add(Vector3(x0 + W / 2, 0.015, z0 + D / 2), Vector3(W - 2 * WALL, 0.03, D - 2 * WALL), Color(0.48, 0.33, 0.2), Boxes.PLANKS)
 	# roof: plank ceiling + shingles, with a hatch over the stairs
@@ -448,6 +551,7 @@ static func _hollow(lv: Level, bx: Boxes, glow: Boxes, b: Dictionary, lk: Array,
 		bx.add(ctr, Vector3(rc.size.x, 0.15, rc.size.y), Color(0.42, 0.29, 0.18), Boxes.PLANKS)
 		bx.add(ctr + Vector3(0, 0.105, 0), Vector3(rc.size.x, 0.06, rc.size.y), Level.ROOF, Boxes.SHINGLES)
 		_col_box(lv, ctr, Vector3(rc.size.x, 0.15, rc.size.y))
+		lv.occluder(ctr, Vector3(rc.size.x, 0.15, rc.size.y))
 	for k in range(1, int(W)):   # ceiling beams
 		if hole.size.x > 0 and float(k) + x0 > hole.position.x and float(k) + x0 < hole.end.x:
 			continue
@@ -462,6 +566,9 @@ static func _hollow(lv: Level, bx: Boxes, glow: Boxes, b: Dictionary, lk: Array,
 	light.light_color = Color(1.0, 0.7, 0.42)
 	light.light_energy = 1.1
 	light.omni_range = maxf(W, D) * 0.9 + 1.0
+	light.distance_fade_enabled = true   # far off, a lamp's light is not worth drawing (its glow still shows)
+	light.distance_fade_begin = 40.0
+	light.distance_fade_length = 8.0
 	light.position = lamp + Vector3.DOWN * 0.2
 	lv.add_child(light)
 	_furnish(lv, bx, glow, b, rng, openings, hole)
@@ -491,6 +598,8 @@ static func _wall(lv: Level, bx: Boxes, a: Vector3, t: Vector3, length: float, o
 		var ctr: Vector3 = a + t * ((p[0] + p[1]) / 2.0) + Vector3.UP * ((p[2] + p[3]) / 2.0)
 		var size := Vector3(absf(t.x) * su + absf(t.z) * WALL, sy, absf(t.z) * su + absf(t.x) * WALL)
 		bx.add(ctr, size, col, m)
+		if p[2] == 0.0 and p[3] == WALL_H and su > 0.3:   # a whole wall piece hides what is behind it
+			lv.occluder(ctr, size)
 		_col_box(lv, ctr, size)
 
 
@@ -647,7 +756,7 @@ static func _furnish(lv: Level, bx: Boxes, glow: Boxes, b: Dictionary, rng: Rand
 	var wood := Color(0.5, 0.34, 0.2)
 	# table and two chairs in the middle
 	var mid := Vector2i(r.position.x + r.size.x / 2, r.position.y + r.size.y / 2)
-	if not used.has(mid) and way_to_stairs(b, blocked, mid):
+	if r.size.x >= 3 and r.size.y >= 3 and not used.has(mid) and way_to_stairs(b, blocked, mid):   # (a small room has no middle)
 		used[mid] = true
 		blocked[mid] = true
 		var p := Vector3(mid.x + 0.5, 0, mid.y + 0.5)
@@ -712,8 +821,10 @@ static func _furnish(lv: Level, bx: Boxes, glow: Boxes, b: Dictionary, rng: Rand
 				var sp := _fb(bx, fi, 0, 0.4, 0.35, 0.6, 0.8, 0.5, IRON, Boxes.METAL)
 				_fb(glow, fi, 0, 0.3, 0.605, 0.3, 0.12, 0.01, Color(1.0, 0.4, 0.12))   # embers behind the grate
 				bx.add(sp + Vector3(0, 1.85, 0), Vector3(0.13, 2.1, 0.13), IRON, Boxes.METAL)
-				bx.add(Vector3(sp.x, 3.5, sp.z), Vector3(0.15, 0.9, 0.15), IRON, Boxes.METAL)   # pipe on the roof (wider than the one inside)
-				bx.add(Vector3(sp.x, 3.97, sp.z), Vector3(0.24, 0.05, 0.24), IRON, Boxes.METAL)
+				var ch: Vector3 = b.get("chimney", Vector3(-99, 0, -99))
+				if Vector2(ch.x - sp.x, ch.z - sp.z).length() > 0.9:   # (else it runs into the chimney)
+					bx.add(Vector3(sp.x, 3.5, sp.z), Vector3(0.15, 0.9, 0.15), IRON, Boxes.METAL)   # pipe on the roof (wider than the one inside)
+					bx.add(Vector3(sp.x, 3.97, sp.z), Vector3(0.24, 0.05, 0.24), IRON, Boxes.METAL)
 				var t: Vector3 = fi.t
 				var n: Vector3 = fi.n
 				_col_box(lv, sp, Vector3(absf(t.x) * 0.6 + absf(n.x) * 0.5, 0.8, absf(t.z) * 0.6 + absf(n.z) * 0.5))
