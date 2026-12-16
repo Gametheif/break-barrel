@@ -71,6 +71,11 @@ Everything is created in code; `main.tscn` is just a Node3D with `scripts/main.g
   touch, splash, stain, run down walls and gather into pools. `Fx.blood()` sprays into it;
   `Liquid.stream()` is a pulsing jet. Packed arrays are copied when put in an Array: clear each by name.
   Limits: 2500 drops in flight, 1000 stains (`Fx.MAX_SPLATS`), 200 pools; the oldest go first.
+- Canyon shape (`level_gen.gd`): the map is 36 wide and `^` cells are canyon rock (`Level.is_rock()`, 6 m
+  collision, terraced columns + turned boulders drawn only near open ground). The walls wander with the path per
+  section (`SHAPE`), the plaza bulges, side pockets and rock outcrops vary it. Every building's windows are
+  real `Glass` panes (solid ones get theirs in `Houses.solid_panes`, made last); furniture in a house with
+  stairs never cuts the way from the door to the stairs' foot (`Houses.way_to_stairs`).
 
 ## Working in parallel (several agents)
 The project is a git repo (`main` branch). Several agents can work at once, each in its **own git worktree
@@ -148,3 +153,6 @@ the full autotest runs every area file too. Put screenshots in your own scratchp
 - Physics layers are constants in `G` (`L_WORLD`, `L_ENEMY`, `L_PROP`, `L_RAG`, ...).
 - Use typed GDScript; avoid `:=` on values from Dictionaries (they are Variants).
 - Colours in box lists are sRGB; the shader converts them.
+- Calling `tests/run.ps1` from PowerShell: `powershell -File tests/run.ps1 -GodotArgs 'a','b'` passes the list as ONE
+  string, so Godot starts the real game and the run just times out. Use
+  `powershell -ExecutionPolicy Bypass -Command "& .\tests\run.ps1 -GodotArgs '--headless','--path','.','--','--gentest' -Timeout 30"`.

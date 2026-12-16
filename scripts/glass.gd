@@ -42,6 +42,9 @@ func setup(sz: Vector2) -> void:
 	bm.size = Vector3(sz.x, sz.y, THICK)
 	whole.mesh = bm
 	whole.material_override = mat
+	# every building's windows are glass now (hundreds of panes): far off, a pane is a pixel or two
+	# over the dark window behind it, so skip drawing it
+	whole.visibility_range_end = 55.0
 	add_child(whole)
 	whole_cs = CollisionShape3D.new()
 	var bs := BoxShape3D.new()

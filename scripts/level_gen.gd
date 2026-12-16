@@ -14,10 +14,18 @@ class_name LevelGen extends RefCounted
 ## the road, each one kept only if a route at least 2 cells wide still leads from the start to the tower
 ## (you go around it). Outlaws are only placed on cells reachable on foot. validate() checks the finished
 ## map again, and generate() retries with another sub-seed if it ever fails.
+##
+## The canyon is not a rectangle: the map is wider than the canyon, and rock ("^") fills everything
+## outside two winding walls that follow the path at a varying distance. Each section has its own
+## shape (wide ragged desert, a straight street, a round plaza that bulges out, narrow alleys, a bowl
+## round the tower). Side pockets are carved into the rock, and rock outcrops stand in the open
+## (placed like cover, so the 2-wide route goes around them).
 
-const W := 24
+const W := 36
 const NAMES := ["The Outskirts", "Main Street", "The Plaza", "Back Alleys", "Water Tower"]
-const WALK := ".WSgrb"          # cells you can walk through (solid: # R 1 2 F C O X T)
+const WALK := ".WSgrb"          # cells you can walk through (solid: # R 1 2 F C O X T ^)
+## per section: [spine margin from the map edge, wall distance min, max]
+const SHAPE := [[7, 5, 11], [8, 7, 9], [8, 5, 11], [6, 5, 8], [7, 5, 9]]
 
 var rng := RandomNumberGenerator.new()
 var g: Array = []               # g[j][i]: single-char Strings
@@ -30,6 +38,10 @@ var start := Vector2i.ZERO
 var walk := PackedByteArray()      # 1 = walkable, kept in step with g by _try once built
 var tower_cells := []
 var route := {}                 # cells (j*W+i) of the last 2-wide route found; only cover landing on it needs a new search
+var edge_l := {}                # row -> first open column inside the canyon walls (pockets not counted)
+var edge_r := {}                # row -> last open column
+var gates := {}                 # rows of the town walls between sections
+var pockets: Array[Vector2i] = []   # centres of the side pockets carved into the rock
 
 
 ## Returns {"rows": Array[String], "sections": [[name, trigger row], ...], "spine": {row: x}, "tries": n}.
@@ -175,9 +187,13 @@ func _make(s: int) -> Dictionary:
 			j += 1
 	var start_row := mh - 3
 	trig[0] = start_row - 0.4
+	for k in range(1, 5):
+		gates[int(trig[k])] = true
 	_spine(start_row)
+	_canyon()
 	for k in range(1, 5):
 		_gate(int(trig[k]))
+	_pockets(rng.randi_range(4, 7))
 	_tower_top()
 	_outskirts(seg[0][0], seg[0][1])
 	_main_street(seg[1][0], seg[1][1])
@@ -186,11 +202,18 @@ func _make(s: int) -> Dictionary:
 	_tower_section(seg[4][0], seg[4][1])
 	start = Vector2i(spine[start_row], start_row)
 	g[start_row][start.x] = "S"
-	# cover and small buildings in the middle of the road: [buildings, cover pieces, rooftop chance]
-	var mid := [[1, 5, 0.0], [rng.randi_range(1, 2), 5, 0.5], [rng.randi_range(1, 2), 6, 0.6], [1, 4, 0.4], [1, 5, 0.5]]
+	# rock outcrops standing in the open, then cover and small buildings in the middle of the road:
+	# [outcrops, buildings, cover pieces, rooftop chance]
+	var mid := [[rng.randi_range(2, 4), 1, 5, 0.0], [0, rng.randi_range(1, 2), 5, 0.5], [rng.randi_range(1, 2), rng.randi_range(1, 2), 6, 0.6],
+			[rng.randi_range(0, 1), 1, 4, 0.4], [rng.randi_range(1, 2), 1, 5, 0.5]]
 	for k in 5:
 		var r1: int = seg[k][1] - 2 if k > 0 else start_row - 3
-		_middle(seg[k][0] + 1, r1, mid[k][0], mid[k][1], mid[k][2], k == 0)
+		_outcrops(seg[k][0] + 1, r1, mid[k][0])
+		_middle(seg[k][0] + 1, r1, mid[k][1], mid[k][2], mid[k][3], k == 0)
+	# something worth the detour in a side pocket: a water jug (walkable, so it never blocks the route)
+	for p in pockets:
+		if _free(p.x, p.y, true) and rng.randf() < 0.6:
+			g[p.y][p.x] = "W"
 	# outlaws and water last, only on cells you can walk to
 	var reach := _reach(_rows(), Vector2i(spine[start_row], start_row))
 	var counts := [[3, 0, 0], [4, 1, 1], [4, 2, 1], [4, 1, 1], [3, 1, 2]]   # ground [gunslingers, riflemen, brutes]
@@ -223,7 +246,7 @@ func _middle(r0: int, r1: int, n_build: int, n_cover: int, rifle_p: float, deser
 		var w := rng.randi_range(2, 3)
 		var h := rng.randi_range(2, 3)
 		var z0 := rng.randi_range(r0, r1 - h + 1)
-		var x0: int = spine.get(z0 + h / 2, 11) - 1 + rng.randi_range(-2, 1)
+		var x0: int = spine.get(z0 + h / 2, W / 2) - 1 + rng.randi_range(-2, 1)
 		var cells := []
 		var roof := Vector2i(x0 + rng.randi_range(0, w - 1), z0 + rng.randi_range(0, h - 1)) if rng.randf() < rifle_p else Vector2i(-1, -1)
 		for j in range(z0, z0 + h):
@@ -236,7 +259,7 @@ func _middle(r0: int, r1: int, n_build: int, n_cover: int, rifle_p: float, deser
 		if made >= n_cover:
 			break
 		var z := rng.randi_range(r0, r1)
-		var x: int = spine.get(z, 11) + rng.randi_range(-3, 2)
+		var x: int = spine.get(z, W / 2) + rng.randi_range(-3, 2)
 		var cells := []
 		match rng.randi_range(0, 5 if desert else 4):
 			0:   # row of crates
@@ -313,31 +336,137 @@ func _rows() -> Array:
 	return out
 
 
-## The guaranteed path: a 3-wide lane that wanders sideways as it goes north.
+## Section of a row (a town wall row counts with the section south of it).
+func _sec(row: int) -> int:
+	for k in 5:
+		if row >= seg[k][0] and row <= seg[k][1] + 1:
+			return k
+	return 0
+
+
+## The guaranteed path: a 3-wide lane that sweeps across the map in long bends as it goes north
+## (it heads for a target column, one column per row at most, then picks a new one).
 func _spine(start_row: int) -> void:
-	var c := rng.randi_range(9, 14)
+	var c := rng.randi_range(W / 2 - 5, W / 2 + 5)
+	var tgt := c
 	var top: int = seg[4][0] + 3             # just south of the tower
 	for row in range(start_row + 1, top - 1, -1):
-		var wander := 0.5 if row >= seg[3][0] and row <= seg[3][1] else 0.28
-		if rng.randf() < wander:
-			c = clampi(c + (1 if rng.randf() < 0.5 else -1), 3, W - 4)
+		var k := _sec(row)
+		var lo: int = SHAPE[k][0]
+		var hi: int = W - 1 - lo
+		if tgt < lo or tgt > hi or (c == tgt and rng.randf() < 0.3):
+			tgt = rng.randi_range(lo, hi)
+		if c != tgt and rng.randf() < (0.6 if k == 3 else 0.45):
+			c += signi(tgt - c)
 		spine[row] = c
 		for dx in [-1, 0, 1]:
 			res[Vector2i(c + dx, row)] = true
+	for row in range(top - 1, 0, -1):        # round the tower: the canyon follows on from the path's end
+		spine[row] = c
 
 
-## A town wall across the map with an opening where the path crosses (barricades at its sides).
+## The canyon walls: on each side, a distance from the path that drifts between the section's limits
+## (wider in the middle of the plaza); everything beyond is rock.
+func _canyon() -> void:
+	var dist := [7, 7]
+	var tgt := [7, 7]
+	for row in range(mh - 2, 0, -1):
+		var k := _sec(row)
+		var lo: int = SHAPE[k][1]
+		var hi: int = SHAPE[k][2]
+		if k == 2:   # the plaza opens out into a round square in its middle
+			var t := float(row - seg[2][0]) / maxf(1.0, seg[2][1] - seg[2][0])
+			var bulge := sin(t * PI)
+			lo = roundi(lerpf(5.0, 9.0, bulge))
+			hi = roundi(lerpf(7.0, 11.0, bulge))
+		for s in 2:
+			if tgt[s] < lo or tgt[s] > hi or rng.randf() < 0.2:
+				tgt[s] = rng.randi_range(lo, hi)
+			if dist[s] != tgt[s] and rng.randf() < 0.55:
+				dist[s] += signi(tgt[s] - dist[s])
+			dist[s] = clampi(dist[s], 4, 12)   # always room beside the 3-wide path
+		var c: int = spine[row]
+		edge_l[row] = maxi(1, c - dist[0])
+		edge_r[row] = mini(W - 2, c + dist[1])
+	# a town wall reaches across to the rock on both sides: as wide as the rows either side of it
+	for row: int in gates:
+		edge_l[row] = mini(edge_l[row], mini(edge_l[row - 1], edge_l[row + 1]))
+		edge_r[row] = maxi(edge_r[row], maxi(edge_r[row - 1], edge_r[row + 1]))
+	for row in range(1, mh - 1):
+		for i in range(1, W - 1):
+			if i < edge_l[row] or i > edge_r[row]:
+				g[row][i] = "^"
+
+
+## Side pockets: rounded bays carved into the canyon wall (never through a town wall row, so they
+## never lead round a gate).
+func _pockets(n: int) -> void:
+	var made := 0
+	for t in n * 8:
+		if made >= n:
+			break
+		var j := rng.randi_range(4, mh - 5)
+		var left := rng.randf() < 0.5
+		var e: int = edge_l[j] if left else edge_r[j]
+		var cx := e - 2 if left else e + 2
+		if cx < 2 or cx > W - 3 or g[j][cx] != "^":
+			continue
+		var rx := rng.randf_range(1.6, 2.7)
+		var rz := rng.randf_range(1.6, 3.2)
+		var cut := 0
+		for jj in range(j - 4, j + 5):
+			if jj < 1 or jj > mh - 2 or gates.has(jj) or gates.has(jj - 1) or gates.has(jj + 1):
+				continue
+			for ii in range(cx - 3, cx + 4):
+				if ii < 1 or ii > W - 2 or g[jj][ii] != "^":
+					continue
+				var dx := (ii - cx) / rx
+				var dz := (jj - j) / rz
+				if dx * dx + dz * dz <= 1.0:
+					g[jj][ii] = "."
+					cut += 1
+		if cut >= 4 and g[j][cx] == ".":
+			pockets.append(Vector2i(cx, j))
+			made += 1
+
+
+## Rock outcrops out in the open: small irregular clumps of canyon rock, put down like cover (kept
+## only if the 2-wide route still gets past them).
+func _outcrops(r0: int, r1: int, n: int) -> void:
+	const SHAPES := [[Vector2i(0, 0), Vector2i(1, 0), Vector2i(0, 1), Vector2i(1, 1)],
+		[Vector2i(0, 0), Vector2i(1, 0), Vector2i(2, 0), Vector2i(1, 1)],
+		[Vector2i(0, 0), Vector2i(0, 1), Vector2i(1, 1)],
+		[Vector2i(0, 0), Vector2i(1, 0), Vector2i(0, 1), Vector2i(1, 1), Vector2i(2, 1), Vector2i(1, 2)],
+		[Vector2i(0, 0), Vector2i(1, 0)],
+		[Vector2i(0, 0)]]
+	var made := 0
+	for t in n * 25:
+		if made >= n:
+			break
+		var z := rng.randi_range(r0, r1 - 2)
+		var x: int = spine.get(z, W / 2) + rng.randi_range(-6, 5)
+		var cells := []
+		for o: Vector2i in SHAPES[rng.randi() % SHAPES.size()]:
+			cells.append([Vector2i(x, z) + o, "^"])
+		if _try(cells):
+			made += 1
+
+
+## A town wall from one canyon wall to the other, with an opening where the path crosses
+## (barricades at its sides).
 func _gate(row: int) -> void:
-	for i in range(1, W - 1):
+	var el: int = edge_l[row]
+	var er: int = edge_r[row]
+	for i in range(el, er + 1):
 		g[row][i] = "#"
 	var c: int = spine[row]
-	var l := maxi(1, c - 1 - rng.randi_range(1, 4))
-	var r := mini(W - 2, c + 1 + rng.randi_range(1, 4))
+	var l := maxi(el, c - 1 - rng.randi_range(1, 4))
+	var r := mini(er, c + 1 + rng.randi_range(1, 4))
 	for i in range(l, r + 1):
 		g[row][i] = "." if res.has(Vector2i(i, row)) or rng.randf() < 0.4 else "F"
 	if rng.randf() < 0.5:                    # a second, barricaded gap
-		var x := rng.randi_range(2, W - 4)
-		if x > r + 2 or x + 1 < l - 2:
+		var x := rng.randi_range(el + 1, maxi(el + 1, er - 2))
+		if (x > r + 2 or x + 1 < l - 2) and x + 1 <= er:
 			g[row][x] = "F"
 			g[row][x + 1] = "F"
 
@@ -354,9 +483,27 @@ func _free(i: int, j: int, allow_res := false) -> bool:
 	return i > 0 and j > 0 and i < W - 1 and j < mh - 1 and g[j][i] == "." and (allow_res or not res.has(Vector2i(i, j)))
 
 
+## A random cell in rows r0..r1, between the canyon walls (or a little past them, into the pockets).
+func _rand_cell(r0: int, r1: int) -> Vector2i:
+	var j := rng.randi_range(r0, maxi(r0, r1))
+	return Vector2i(rng.randi_range(maxi(1, edge_l.get(j, 1) - 3), mini(W - 2, edge_r.get(j, W - 2) + 3)), j)
+
+
+## Leftmost and rightmost open column over rows z0..z1 ("wide": the outermost; else the innermost).
+func _span(z0: int, z1: int, wide: bool) -> Vector2i:
+	var l := W if wide else 0
+	var r := 0 if wide else W
+	for j in range(z0, z1 + 1):
+		var el: int = edge_l.get(j, 1)
+		var er: int = edge_r.get(j, W - 2)
+		l = mini(l, el) if wide else maxi(l, el)
+		r = maxi(r, er) if wide else mini(r, er)
+	return Vector2i(l, r)
+
+
 func _place(c: String, r0: int, r1: int, allow_res := false, reach := {}) -> Vector2i:
 	for t in 80:
-		var p := Vector2i(rng.randi_range(1, W - 2), rng.randi_range(r0, maxi(r0, r1)))
+		var p := _rand_cell(r0, r1)
 		if _free(p.x, p.y, allow_res) and (reach.is_empty() or reach.has(p)):
 			g[p.y][p.x] = c
 			return p
@@ -399,7 +546,9 @@ func _random_buildings(n: int, tries: int, r0: int, r1: int, wmin: int, wmax: in
 		var w := rng.randi_range(wmin, wmax)
 		var h := rng.randi_range(hmin, hmax)
 		var rf := 1 if rifles < max_rifles and rng.randf() < rifle_p else 0
-		if _building(rng.randi_range(1, W - 1 - w), rng.randi_range(r0, r1 - h + 1), w, h, r0, r1, rf):
+		var z0 := rng.randi_range(r0, r1 - h + 1)
+		var sp := _span(z0, z0 + h - 1, true)
+		if _building(rng.randi_range(sp.x, maxi(sp.x, sp.y - w + 1)), z0, w, h, r0, r1, rf):
 			made += 1
 			rifles += rf
 
@@ -429,15 +578,16 @@ func _main_street(r0: int, r1: int) -> void:
 			var lo := W
 			var hi := 0
 			for j in range(z, mini(z + h, r1 + 1)):
-				lo = mini(lo, spine.get(j, 11) - 1)
-				hi = maxi(hi, spine.get(j, 11) + 1)
+				lo = mini(lo, spine.get(j, W / 2) - 1)
+				hi = maxi(hi, spine.get(j, W / 2) + 1)
 			var rf := 1 if rifles < 3 and rng.randf() < 0.6 else 0
 			var ok := false
+			var sp := _span(z, mini(z + h, r1 + 1) - 1, false)   # against the canyon wall (or a lane behind)
 			if side == 0:
-				var x0 := rng.randi_range(1, 2)
+				var x0 := sp.x + rng.randi_range(0, 1)
 				ok = _building(x0, z, lo - 2 - x0 + 1 - rng.randi_range(0, 1), h, r0, r1, rf)
 			else:
-				var x1 := W - 1 - rng.randi_range(1, 2)
+				var x1 := sp.y + 1 - rng.randi_range(0, 1)
 				var x0 := hi + 2 + rng.randi_range(0, 1)
 				ok = _building(x0, z, x1 - x0, h, r0, r1, rf)
 			if ok:
@@ -451,12 +601,13 @@ func _plaza(r0: int, r1: int) -> void:
 	for corner in 4:
 		var w := rng.randi_range(3, 5)
 		var h := rng.randi_range(3, 4)
-		var x0 := 1 + rng.randi_range(0, 1) if corner % 2 == 0 else W - 1 - w - rng.randi_range(0, 1)
 		var z0 := r0 + rng.randi_range(0, 1) if corner < 2 else r1 - h - rng.randi_range(1, 2)
+		var sp := _span(z0, z0 + h - 1, false)
+		var x0 := sp.x + rng.randi_range(0, 1) if corner % 2 == 0 else sp.y + 1 - w - rng.randi_range(0, 1)
 		_building(x0, z0, w, h, r0, r1, 1 if rng.randf() < 0.5 else 0)
 	for t in 30:
-		var cx := rng.randi_range(3, W - 5)
 		var cz := rng.randi_range(r0 + 2, r1 - 4)
+		var cx := rng.randi_range(edge_l[cz] + 1, maxi(edge_l[cz] + 1, edge_r[cz] - 3))
 		var ok := true
 		for dj in 3:
 			for di in 3:

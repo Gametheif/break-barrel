@@ -1,6 +1,6 @@
 extends Node
 ## Fast generator test, no game, no rendering, no frame waits:
-##   GODOT --headless --path . -- --gentest [--seeds=300] [--map=file.txt]
+##   GODOT --headless --path . -- --gentest [--seeds=300] [--map=file.txt] [--print=seed]
 ## Checks LevelGen.validate on many seeds and prints timing. --map= checks one saved map and
 ## draws which 2x2 windows the route search reached ('+').
 
@@ -12,6 +12,9 @@ func _ready() -> void:
 			n = a.substr(8).to_int()
 		if a.begins_with("--map="):
 			map = a.substr(6)
+		if a.begins_with("--print="):   # print the map of one seed (to look at its shape)
+			var ps := a.substr(8).to_int()
+			print("MAP seed %d:\n%s" % [ps, "\n".join(PackedStringArray(LevelGen.generate(ps).rows))])
 	var fails := 0
 	if map != "":
 		var rows := Array(FileAccess.get_file_as_string(map).strip_edges().split("\n"))
