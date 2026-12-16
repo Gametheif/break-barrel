@@ -397,6 +397,7 @@ static func _exterior(lv: Level, bx: Boxes, glow: Boxes, b: Dictionary, lk: Arra
 	if int(b.get("stairs", -1)) == -1 and rng.randf() < 0.5 and not _gets_false_front(b, wood):
 		var c: Vector2i = b.cells[rng.randi() % b.cells.size()]
 		var p := Vector3(c.x + rng.randf_range(0.3, 0.7), 3.0, c.y + rng.randf_range(0.3, 0.7))
+		b["chimney"] = p   # (a stove inside keeps its roof pipe clear of it)
 		if wood:
 			bx.add(p + Vector3(0, 0.55, 0), Vector3(0.13, 1.1, 0.13), IRON, Boxes.METAL)
 			bx.add(p + Vector3(0, 1.12, 0), Vector3(0.24, 0.06, 0.24), IRON, Boxes.METAL)
@@ -820,8 +821,10 @@ static func _furnish(lv: Level, bx: Boxes, glow: Boxes, b: Dictionary, rng: Rand
 				var sp := _fb(bx, fi, 0, 0.4, 0.35, 0.6, 0.8, 0.5, IRON, Boxes.METAL)
 				_fb(glow, fi, 0, 0.3, 0.605, 0.3, 0.12, 0.01, Color(1.0, 0.4, 0.12))   # embers behind the grate
 				bx.add(sp + Vector3(0, 1.85, 0), Vector3(0.13, 2.1, 0.13), IRON, Boxes.METAL)
-				bx.add(Vector3(sp.x, 3.5, sp.z), Vector3(0.15, 0.9, 0.15), IRON, Boxes.METAL)   # pipe on the roof (wider than the one inside)
-				bx.add(Vector3(sp.x, 3.97, sp.z), Vector3(0.24, 0.05, 0.24), IRON, Boxes.METAL)
+				var ch: Vector3 = b.get("chimney", Vector3(-99, 0, -99))
+				if Vector2(ch.x - sp.x, ch.z - sp.z).length() > 0.9:   # (else it runs into the chimney)
+					bx.add(Vector3(sp.x, 3.5, sp.z), Vector3(0.15, 0.9, 0.15), IRON, Boxes.METAL)   # pipe on the roof (wider than the one inside)
+					bx.add(Vector3(sp.x, 3.97, sp.z), Vector3(0.24, 0.05, 0.24), IRON, Boxes.METAL)
 				var t: Vector3 = fi.t
 				var n: Vector3 = fi.n
 				_col_box(lv, sp, Vector3(absf(t.x) * 0.6 + absf(n.x) * 0.5, 0.8, absf(t.z) * 0.6 + absf(n.z) * 0.5))

@@ -14,6 +14,20 @@ func tests(t, m, p) -> void:
 	t.check("world_no_zfighting", zf[0] == 0, "faces=%d" % zf[0])
 	for e in zf[1]:
 		print("  ZF ", e)
+	# barricades, with the level around them (breakables are their own meshes, not in Level.boxes)
+	var with_fences: Array = G.level.boxes.duplicate()
+	var fences := 0
+	for b in G.level.get_children():
+		if b is Breakable and (b as Breakable).kind == "fence":
+			fences += 1
+			var at: Transform3D = (b as Breakable).mi.global_transform
+			for e in Breakable.fence_boxes():
+				var rot := Vector3(e[8], e[9], e[10]) if e.size() > 8 else Vector3.ZERO
+				with_fences.append(at * Transform3D(Boxes.rot_basis(rot) * Basis.from_scale(Vector3(e[3], e[4], e[5])), Vector3(e[0], e[1], e[2])))
+	var zb: Array = t.zfight(with_fences, Rect2(0, 0, G.level.mw, G.level.mh))
+	t.check("world_breakables_no_zfighting", zb[0] == 0 and fences > 0, "faces=%d fences=%d" % [zb[0], fences])
+	for e in zb[1]:
+		print("  ZF ", e)
 	await t.frames(1)
 
 
