@@ -87,6 +87,12 @@ Everything is created in code; `main.tscn` is just a Node3D with `scripts/main.g
   only tiles in view are drawn; rock, buildings, house walls and roofs add `OccluderInstance3D`s
   (`Level.occluder()`) and occlusion culling is on (`--no-occlusion` turns it off to compare).
   The world area shots print `RENDER view: objects draws tris` for each picture.
+- Set pieces (`features.gd`, `Features`): every procedural canyon gets exactly 2 of waterfall, sniper_tower,
+  graveyard, bank (equal chances). Each is `scripts/feat_<name>.gd` with `place(gen)` (generator: claim cells via
+  `gen._try`, return data) and `build(lv, data, bx, glow)` (level: meshes, collision, `lv.markers`). New enemy
+  types are `scripts/enemy_<type>.gd` (extends Cowboy, stats in `Cowboy.EXTRA_TYPES`); `main.spawn_cowboy` picks
+  the script by type. `Cowboy.parryable = false` makes its shots unparryable. Force features in a run with
+  `-- --seed=N --features=a,b`.
 - `ambience.gd` (`Sfx.ambience`, audio area): synthesised desert ambience, only wind, sand and bugs (the user
   wants no animals, bells, knocks or other "weird" sounds). Balatro-style: six long stems (73-101 s, different
   lengths, rendered fresh each launch) always play, and each game state is a mix of them (`MIXES`: menu, play,
@@ -109,6 +115,7 @@ opens the game for the user. Two or three agents at a time is the sensible ceili
 | effects | `fx.gd`, `liquid.gd`, `fire.gd`, `dust.gd` |
 | audio | `sfx.gd` (voices and recipes) |
 | ui | `hud.gd`, `main.gd`, `mod_menu.gd` |
+| feature `<name>` | `scripts/feat_<name>.gd`, its enemies' `scripts/enemy_<type>.gd`, `tests/areas/feat_<name>.gd` (see `features.gd`) |
 | new files | a new script is owned by whoever creates it (name it after the area or the feature) |
 
 **Shared files** (`g.gd`, `boxes.gd`, `project.godot`, `main.tscn`, `tests/autotest.gd`, `tests/run.ps1`,

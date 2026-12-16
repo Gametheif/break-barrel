@@ -107,6 +107,7 @@ const IRON := Color(0.25, 0.24, 0.24)
 var map_seed := 0            # 0 = CLASSIC map
 var rows: Array = []
 var spine := {}         # row -> x of the guaranteed path (procedural maps only)
+var features := []      # set pieces in this canyon (features.gd): data from the generator
 var mw := 0
 var mh := 0
 var heights := {}       # Vector2i -> height (buildings, crates, fences); used by dust
@@ -205,6 +206,7 @@ func build() -> void:
 		rows = gen.rows
 		SECTIONS = gen.sections
 		spine = gen.spine
+		features = gen.get("features", [])
 	mh = rows.size()
 	mw = String(rows[0]).length()
 	_drop_unenterable()
@@ -300,6 +302,7 @@ func build() -> void:
 					markers.append({"pos": pos, "type": {"g": "gunslinger", "r": "rifleman", "b": "brute"}[c], "sec": section_of_row(j), "roof": false})
 				"R":
 					markers.append({"pos": pos + Vector3(0, 3, 0), "type": "rifleman", "sec": section_of_row(j), "roof": true})
+	Features.build_all(self, features, bx, glow)
 	boxes = bx.kept + glow.kept
 	bx.make(self, G.level_mat)
 	# occlusion culling: tiles, panes, props and outlaws hidden behind the occluders (canyon rock,

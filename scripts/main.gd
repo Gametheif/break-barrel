@@ -175,7 +175,8 @@ func respawn() -> void:
 
 
 func spawn_cowboy(type: String, pos: Vector3, sec: int, roof: bool) -> Cowboy:
-	var c := Cowboy.new()
+	var ep := "res://scripts/enemy_%s.gd" % type   # feature enemies (features.gd) have their own script
+	var c: Cowboy = load(ep).new() if ResourceLoader.exists(ep) else Cowboy.new()
 	c.setup(type, sec, roof)
 	c.position = pos
 	add_child(c)

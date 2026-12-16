@@ -42,6 +42,8 @@ const EGUNS := {
 		[0, -0.72, 0.012, 0.06, 0.14, 0.04, EWOOD]]},
 }
 static var variants := {}     # type -> Array of mesh sets (4 random outfits per type)
+static var EXTRA_TYPES := {}  # types added by enemy_<type>.gd scripts (features.gd), same keys as TYPES
+var parryable := true         # false: a parry doesn't send its bullet back (the shot just hits or misses)
 static var glint_gold: StandardMaterial3D
 static var glint_cyan: StandardMaterial3D
 
@@ -172,7 +174,7 @@ func _ready() -> void:
 			Goap.Action.new("dodge", {}, {"dodged": true}, 1.0),
 			Goap.Action.new("flee", {}, {"safe": true}, 1.0),
 		]
-	T = TYPES[type]
+	T = TYPES[type] if TYPES.has(type) else EXTRA_TYPES[type]
 	s = T.s
 	hp = T.hp
 	add_to_group("cowboys")
@@ -1369,7 +1371,7 @@ func shoot() -> void:
 		if hit_.collider.has_method("hit"):
 			hit_.collider.hit(12.0, d, hit_.position, 0.5)
 		return
-	if G.player.parry_t > 0.0:
+	if parryable and G.player.parry_t > 0.0:
 		G.player.parried(self, mz)
 		return
 	var hspeed := Vector2(G.player.velocity.x, G.player.velocity.z).length()

@@ -42,12 +42,15 @@ var edge_l := {}                # row -> first open column inside the canyon wal
 var edge_r := {}                # row -> last open column
 var gates := {}                 # rows of the town walls between sections
 var pockets: Array[Vector2i] = []   # centres of the side pockets carved into the rock
+var map_seed := 0                   # the canyon number (features are picked from it, see features.gd)
+var features := []                  # data of the set pieces placed (Features.place_all)
 
 
 ## Returns {"rows": Array[String], "sections": [[name, trigger row], ...], "spine": {row: x}, "tries": n}.
 static func generate(seed: int) -> Dictionary:
 	for attempt in 30:
 		var lg := LevelGen.new()
+		lg.map_seed = seed
 		var out := lg._make(seed * 101 + attempt)
 		if validate(out.rows) == "":
 			out["tries"] = attempt + 1
@@ -202,6 +205,7 @@ func _make(s: int) -> Dictionary:
 	_tower_section(seg[4][0], seg[4][1])
 	start = Vector2i(spine[start_row], start_row)
 	g[start_row][start.x] = "S"
+	features = Features.place_all(self, map_seed)   # set pieces first (2 per canyon), then the usual cover
 	# rock outcrops standing in the open, then cover and small buildings in the middle of the road:
 	# [outcrops, buildings, cover pieces, rooftop chance]
 	var mid := [[rng.randi_range(2, 4), 1, 5, 0.0], [0, rng.randi_range(1, 2), 5, 0.5], [rng.randi_range(1, 2), rng.randi_range(1, 2), 6, 0.6],
@@ -232,7 +236,7 @@ func _make(s: int) -> Dictionary:
 	var sections := []
 	for k in 5:
 		sections.append([NAMES[k], float(trig[k])])
-	return {"rows": _rows(), "sections": sections, "spine": spine}
+	return {"rows": _rows(), "sections": sections, "spine": spine, "features": features}
 
 
 ## Puts n_build small buildings and n_cover pieces of cover (crate rows, barricades, barrel pairs,
