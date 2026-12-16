@@ -76,6 +76,12 @@ Everything is created in code; `main.tscn` is just a Node3D with `scripts/main.g
   section (`SHAPE`), the plaza bulges, side pockets and rock outcrops vary it. Every building's windows are
   real `Glass` panes (solid ones get theirs in `Houses.solid_panes`, made last); furniture in a house with
   stairs never cuts the way from the door to the stairs' foot (`Houses.way_to_stairs`).
+- `ambience.gd` (`Sfx.ambience`, audio area): synthesised desert ambience, only wind, sand and bugs (the user
+  wants no animals, bells, knocks or other "weird" sounds). Balatro-style: six long stems (73-101 s, different
+  lengths, rendered fresh each launch) always play, and each game state is a mix of them (`MIXES`: menu, play,
+  fight, over, won), crossfaded; live gusts drive the wind stems and a low-pass on bus `AmbWind`. It rolls a new
+  random "day" by itself on every new Main and on each checkpoint retry (state over -> play). Listen outside the
+  game: `--autotest --area=audio --amb-preview=C:/dir` (no spaces in the path) writes `ambience_mix.wav` and the stems.
 
 ## Working in parallel (several agents)
 The project is a git repo (`main` branch). Several agents can work at once, each in its **own git worktree
