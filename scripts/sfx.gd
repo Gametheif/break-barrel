@@ -92,6 +92,7 @@ var streams := {}
 var players: Array[AudioStreamPlayer] = []
 var next := 0
 var last := {}
+var ambience: Node   # ambience.gd; restarts by itself on a new game and on a checkpoint retry
 
 
 func _ready() -> void:
@@ -103,6 +104,9 @@ func _ready() -> void:
 		var p := AudioStreamPlayer.new()
 		add_child(p)
 		players.append(p)
+	if not "--gentest" in OS.get_cmdline_user_args():   # desert wind, birds, town: see ambience.gd
+		ambience = preload("res://scripts/ambience.gd").new()
+		add_child(ambience)
 
 
 func play(name: String, vol := 1.0, gap := 0.0, pitch := 1.0) -> void:

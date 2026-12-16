@@ -71,6 +71,10 @@ Everything is created in code; `main.tscn` is just a Node3D with `scripts/main.g
   touch, splash, stain, run down walls and gather into pools. `Fx.blood()` sprays into it;
   `Liquid.stream()` is a pulsing jet. Packed arrays are copied when put in an Array: clear each by name.
   Limits: 2500 drops in flight, 1000 stains (`Fx.MAX_SPLATS`), 200 pools; the oldest go first.
+- `ambience.gd` (`Sfx.ambience`, audio area): synthesised desert ambience (gusting wind loops on bus `AmbWind`
+  with a live low-pass, birds, cicadas, town creaks/bells far off in 3D). It rolls a new random "day" by itself on
+  every new Main and on each checkpoint retry (state over -> play). Listen outside the game: `--autotest --area=audio
+  --amb-preview=C:/dir` (no spaces in the path) writes `ambience_mix.wav` and every sound on its own.
 
 ## Working in parallel (several agents)
 The project is a git repo (`main` branch). Several agents can work at once, each in its **own git worktree
