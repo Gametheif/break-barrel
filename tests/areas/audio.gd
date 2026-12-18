@@ -13,13 +13,13 @@ func tests(t, m, p) -> void:
 	# recorded takes: every folder loaded, and the sounds that use them play a recording
 	var want := {"shotgun": 8, "outlaw_gun": 8, "glass": 7, "glass_shard": 4, "wood_break": 4, "player_hurt": 6,
 		"gun_quake": 4, "gun_coach": 4, "gun_scrap": 4, "gun_quad": 5, "gun_oil": 4, "gun_match": 4,
-		"hit": 14, "hit_big": 4, "head": 12}
+		"hit": 14, "hit_big": 4, "head": 12, "parry_ricochet": 12, "parry_hit": 10, "barrel_boom": 10}
 	var got := {}
 	for f: String in want:
 		got[f] = (Sfx.takes.get(f, []) as Array).size()
 	t.check("samples_loaded", got == want, str(got))
 	var rec_ok := true
-	for nm in ["quad", "double", "quake", "fireball", "spray", "match", "eshot", "gore", "glass", "crack", "hurt"]:
+	for nm in ["quad", "double", "quake", "fireball", "spray", "match", "eshot", "gore", "boom", "glass", "crack", "hurt"]:
 		Sfx.play(nm, 0.001)
 		var pl: AudioStreamPlayer = Sfx.players[(Sfx.next + Sfx.players.size() - 1) % Sfx.players.size()]
 		if not (Sfx.takes[Sfx.SAMPLED[nm][0]] as Array).has(pl.stream):
@@ -32,7 +32,12 @@ func tests(t, m, p) -> void:
 	_different(t, "gun_oil", 4, 0.35, 1.0)   # (the same shot is under every take; plain re-rolls of one gun measure 0.4-0.6)
 	_different(t, "head", 10, 0.8)
 	_heads(t)
+	_different(t, "parry_hit", 10, 0.4, 1.5)
+	_different(t, "parry_ricochet", 12, 0.4, 1.5)
 	await _pellets(t)
+	await _parries(t)
+	_different(t, "barrel_boom", 10, 1.5)
+	await _barrels(t)
 	await _loud_moment(t)
 	# the waterfall: a seamless 6-12 s loop, ready at startup, cheap to make
 	var wf: AudioStreamWAV = Sfx.streams.get("waterfall")
@@ -240,6 +245,172 @@ func _heads(t) -> void:
 	t.check("head_hits_at_once_with_weight", late < 0.02 and light > -24.0, "starts within %.0f ms, lightest %.1f dB below 120 Hz" % [late * 1000.0, light])
 
 
+## A parry: one ricochet first, PARRY_GAP later one pan hit, the same in slow motion, never the same one twice in a row,
+## both sharp from their first instant, and loud and clear right after an outlaw's shot.
+func _parries(t) -> void:
+	var rics: Array = Sfx.takes["parry_ricochet"]
+	var pans: Array = Sfx.takes["parry_hit"]
+	var n := Sfx.players.size()
+	# what plays: exactly one of each, started together, no repeats
+	var ok := true
+	var before := [null, null]
+	var seen := {}
+	for k in 60:
+		var first := Sfx.next
+		Sfx.play("parry", 0.001)
+		var two := [Sfx.players[first].stream, Sfx.players[(first + 1) % n].stream]
+		ok = ok and (Sfx.next - first + n) % n == 2 and rics.has(two[0]) and pans.has(two[1]) and two[0] != before[0] and two[1] != before[1]
+		before = two
+		seen[two[0]] = true
+		seen[two[1]] = true
+	t.check("parry_ricochet_then_pan", ok and seen.size() >= 18, "%d of 22 heard in 60 parries" % seen.size())
+	# when they are heard, recorded separately, at normal speed and in the parry's slow motion
+	var caps: Array[AudioEffectCapture] = []
+	for k in 2:
+		AudioServer.add_bus()
+		var bus := AudioServer.bus_count - 1
+		AudioServer.set_bus_name(bus, "ParryTest%d" % k)
+		caps.append(AudioEffectCapture.new())
+		caps[k].buffer_length = 2.0
+		AudioServer.add_bus_effect(bus, caps[k])
+	var scale := Engine.time_scale
+	var slowmo: float = G.slowmo
+	ok = true
+	var info := ""
+	for speed: float in [1.0, 0.25]:
+		for pl: AudioStreamPlayer in Sfx.players:
+			pl.stop()
+		await _drawn(t, 8)
+		G.slowmo = 0.0 if speed == 1.0 else 5.0   # (G sets time_scale from it every frame)
+		Engine.time_scale = speed
+		await _drawn(t, 3)
+		var two: Array = [Sfx.players[Sfx.next], Sfx.players[(Sfx.next + 1) % n]]
+		for k in 2:
+			two[k].bus = "ParryTest%d" % k
+			caps[k].clear_buffer()
+		Sfx.play("parry")
+		var slow := Engine.time_scale
+		await t.get_tree().create_timer(0.5, true, false, true).timeout
+		var at: Array[float] = []
+		for k in 2:
+			var b := caps[k].get_buffer(caps[k].get_frames_available())
+			var i := 0
+			while i < b.size() and absf(b[i].x) < 0.05:
+				i += 1
+			at.append(i / AudioServer.get_mix_rate())
+			two[k].bus = "Master"
+		var gap := at[1] - at[0]
+		ok = ok and is_equal_approx(slow, speed) and absf(gap - Sfx.PARRY_GAP) < 0.02
+		info += "%.0f ms at speed %.2f; " % [gap * 1000.0, slow]
+	Engine.time_scale = scale
+	G.slowmo = slowmo
+	for k in 2:
+		AudioServer.remove_bus(AudioServer.get_bus_index("ParryTest%d" % k))
+	t.check("parry_gap_also_in_slow_motion", ok, info)
+	# the files: no slow lead-in, and louder than the outlaw's shot it answers where the ear is keenest
+	var tool: Script = load("res://tools/hit_bake.gd")
+	var late := 0.0
+	var quiet := {}
+	for nm: String in ["parry_ricochet", "parry_hit"]:
+		quiet[nm] = 99.0
+		for f: String in tool.sorted_wavs("res://sounds/" + nm):
+			var w: AudioStreamWAV = tool.load_wav(f)
+			var i := 0
+			while absi(w.data.decode_s16(i * 4)) < 6000 and i < w.data.size() / 4 - 1:
+				i += 1
+			late = maxf(late, i / float(w.mix_rate))
+			quiet[nm] = minf(quiet[nm], _ring(tool, w) + linear_to_db(float(Sfx.SAMPLED[nm][1])))
+	var shot := -99.0
+	for f: String in tool.sorted_wavs("res://sounds/outlaw_gun"):
+		shot = maxf(shot, _ring(tool, tool.load_wav(f)) + linear_to_db(float(Sfx.SAMPLED["eshot"][1])))
+	t.check("parry_loud_and_sharp", late < 0.02 and quiet.parry_hit > shot + 3.0 and quiet.parry_ricochet > shot - 6.0,
+			"starts within %.0f ms; from 1 to 8 kHz the quietest hit %.1f dB, ricochet %.1f, loudest outlaw shot %.1f" % [late * 1000.0, quiet.parry_hit, quiet.parry_ricochet, shot])
+
+
+## Level from 1 to 8 kHz over the first 0.2 s, dB.
+func _ring(tool: Script, w: AudioStreamWAV) -> float:
+	var d := w.data
+	var ch := 2 if w.stereo else 1
+	var r := float(w.mix_rate)
+	var x := PackedFloat32Array()
+	x.resize(mini(int(r * 0.2), d.size() / (2 * ch)))
+	for i in x.size():
+		x[i] = d.decode_s16(i * 2 * ch) / 32768.0
+	var y: PackedFloat32Array = tool.biquad(tool.biquad(x, 1000.0, true, r), 8000.0, false, r)
+	return tool._db(tool._power(y, 0, y.size()) / (r * 0.2))
+
+
+## Exploding barrels: five of each blast, wood heard bursting and landing after it, heavier than any gun, glass still
+## audible over it, and a chain of them stays clean: the older ones step back, nothing clips.
+func _barrels(t) -> void:
+	var tool: Script = load("res://tools/barrel_bake.gd")
+	var gain := linear_to_db(float(Sfx.SAMPLED["boom"][1]))
+	var files: Array = tool.sorted_wavs("res://sounds/barrel_boom")
+	var wood := 99
+	var low := 99.0
+	var highs := -99.0
+	for f: String in files:
+		var w: AudioStreamWAV = tool.load_wav(f)
+		wood = mini(wood, tool.knocks(w))
+		low = minf(low, float(tool.stats(w).low) + gain)
+		highs = maxf(highs, _crash(tool, w) + gain)
+	var of := [0, 0]
+	for f: String in files:
+		of[int(f.contains("_16"))] += 1
+	t.check("barrel_wood_after_the_blast", of == [5, 5] and wood >= 4, "%s takes, at least %d pieces of wood heard in each" % [of, wood])
+	var gun := -99.0
+	for f: String in tool.sorted_wavs("res://sounds/gun_quake"):
+		gun = maxf(gun, float(tool.stats(tool.load_wav(f)).low) + linear_to_db(float(Sfx.SAMPLED["quake"][1])))
+	t.check("barrel_heavier_than_guns", low > gun, "lightest barrel %.1f dB below 120 Hz, heaviest gun %.1f" % [low, gun])
+	var glass := 0.0
+	var panes: Array = Sfx.takes["glass"]   # (some are OGG: decoded by _after)
+	for st: AudioStream in panes:
+		glass += (_crash(tool, Sfx._after(st, 0.0)) + linear_to_db(float(Sfx.SAMPLED["glass"][1]))) / panes.size()
+	t.check("barrel_leaves_room_for_glass", glass > highs, "6-14 kHz after the blast: a pane %.1f dB, the brightest barrel %.1f" % [glass, highs])
+	# four in half a second, no take twice in a row
+	for pl: AudioStreamPlayer in Sfx.players:
+		pl.stop()
+	await _drawn(t, 8)
+	var cap := AudioEffectCapture.new()
+	cap.buffer_length = 4.0
+	AudioServer.add_bus_effect(0, cap)
+	var before := AudioEffectCapture.new()   # ahead of the limiter, to see how much it has to hold back
+	before.buffer_length = 4.0
+	AudioServer.add_bus_effect(0, before, 0)
+	var repeats := 0
+	var shots: Array = []
+	for k in 4:
+		Sfx.play("boom")
+		shots.append(Sfx.players[(Sfx.next + Sfx.players.size() - 1) % Sfx.players.size()])
+		repeats += int(k > 0 and shots[k].stream == shots[k - 1].stream)
+		await t.get_tree().create_timer(0.15, true, false, true).timeout
+	var steps: Array = shots.map(func(x: AudioStreamPlayer) -> float: return snappedf(x.volume_db - shots[3].volume_db, 0.1))
+	await t.get_tree().create_timer(0.5, true, false, true).timeout
+	var top := 0.0
+	for v: Vector2 in cap.get_buffer(cap.get_frames_available()):
+		top = maxf(top, maxf(absf(v.x), absf(v.y)))
+	var want := 0.0
+	for v: Vector2 in before.get_buffer(before.get_frames_available()):
+		want = maxf(want, maxf(absf(v.x), absf(v.y)))
+	AudioServer.remove_bus_effect(0, AudioServer.get_bus_effect_count(0) - 1)
+	AudioServer.remove_bus_effect(0, 0)
+	t.check("barrel_chain_clean", repeats == 0 and top > 0.3 and top < 0.96 and want < 1.6 and steps[0] < -20.0 and steps[1] < -13.0 and steps[2] < -7.0,
+			"peak %.1f dB (%.1f before the limiter), the four at %s dB" % [linear_to_db(maxf(top, 0.0001)), linear_to_db(maxf(want, 0.0001)), steps])
+
+
+## Level from 6 to 14 kHz, where breaking glass is heard, right after a blast (0.1-0.6 s), dB.
+func _crash(tool: Script, w: AudioStreamWAV) -> float:
+	var d := w.data
+	var ch := 2 if w.stereo else 1
+	var r := float(w.mix_rate)
+	var x := PackedFloat32Array()
+	x.resize(mini(int(r * 0.6), d.size() / (2 * ch)))
+	for i in x.size():
+		x[i] = d.decode_s16(i * 2 * ch) / 32768.0
+	var y: PackedFloat32Array = tool.biquad(tool.biquad(x, 6000.0, true, r), 14000.0, false, r)
+	return tool._db(tool._power(y, int(r * 0.1), y.size()) / (r * 0.5))
+
+
 ## Many pellets in one frame make one impact, not a rattle, and a full blast is bigger than a stray pellet.
 func _pellets(t) -> void:
 	var heard: Array = []
@@ -292,7 +463,7 @@ func _loud_moment(t) -> void:
 	await _drawn(t, 8)
 	var one: float = await _master_peak(t, ["quake"])
 	await _drawn(t, 60)
-	var all: float = await _master_peak(t, ["quake", "double", "fireball", "quad", "quad", "boom", "boom", "eshot", "gore"])
+	var all: float = await _master_peak(t, ["quake", "double", "fireball", "quad", "quad", "boom", "boom", "eshot", "gore", "parry"])
 	for p: AudioStreamPlayer in Sfx.players:
 		p.stop()
 	t.check("master_never_clips", one > -20.0 and one < -1.0 and all <= 0.0 and all > one, "one shot %.1f dB, everything %.1f dB" % [one, all])

@@ -27,6 +27,16 @@ hit_big/       "37 hits/punches" https://opengameart.org/content/37-hitspunches,
                "8 wet squish/slurp impacts" https://opengameart.org/content/8-wet-squish-slurp-impacts,
                "5 break/crunch impacts" https://opengameart.org/content/5-break-crunch-impacts (all three by
                Independent.nu, CC0) and (*) "40 wet towel club/pound/hit/attack sounds"
+barrel_boom/   Exploding powder barrels, layered by tools/barrel_bake.gd, all CC0: barrel_boom_15a-e from "Pipe Bomb" by
+               modusmogulus https://freesound.org/people/modusmogulus/sounds/737321/, 16a-e from
+               "explosion_high_to_low_1" by eardeer https://freesound.org/people/eardeer/sounds/402006/; the wood is
+               bfh1_wood_breaking_01-04 and bfh1_wood_hit_01-03 from "75 CC0 breaking/falling/hit sfx", the fire
+               "Flare Ignition" (both linked above), with a synthesised sub thump
+parry_hit/     The pan parry, cut and shaped by tools/parry_bake.gd, all CC0: hits 1-5 from "hit with frying pan"
+parry_ricochet/ by Whiprealgood https://freesound.org/people/Whiprealgood/sounds/529567/, hits 6-10 from "skillet hit"
+               by tm1000 https://freesound.org/people/tm1000/sounds/161657/ (a synthesised thump under each);
+               ricochets 1-4 from the four in "ricochet flyby x4" by harrisonlace
+               https://freesound.org/people/harrisonlace/sounds/886465/
 head/          Heads bursting, layered by tools/hit_bake.gd. In front of each, one of these from Freesound:
                "Headshot.wav" by Pablobd (CC0) https://freesound.org/people/Pablobd/sounds/511194/
                "platzender Kopf.wav" by huluvu42 (CC0) https://freesound.org/people/huluvu42/sounds/87571/

@@ -9,7 +9,7 @@ const RATE := 22050
 const TINKLE_CHANCE := 0.8   # chance that a glass shard hitting something makes a sound
 ## Real recordings (CC0, in sounds/, see sounds/CREDITS.txt). A name listed here plays a random take
 ## from its folder instead of the synth recipe: [folder, gain, pitch, gain of the synth recipe on top].
-## Everything not listed (explosions, parry, UI chimes, handling clicks, the ambience) stays synthesised.
+## Everything not listed (UI chimes, handling clicks, the ambience) stays synthesised.
 const SAMPLED := {
 	# the player's guns, built by tools/gun_bake.gd from shotguns and big rifles; the heaviest first
 	"quake": ["gun_quake", 1.0, 1.0, 0.0],      # Tremor Single: the deepest, longest
@@ -23,12 +23,21 @@ const SAMPLED := {
 	"hit": ["hit", 1.9, 1.0, 0.0],             # bullets in flesh, see _land_hits(); built by tools/hit_bake.gd
 	"hit_big": ["hit_big", 1.2, 1.0, 0.0],     # ... more weight under it when many pellets land at once
 	"gore": ["head", 1.5, 1.0, 0.0],           # a head bursting: the user's picks in front; tools/hit_bake.gd
+	"boom": ["barrel_boom", 1.5, 1.0, 0.0],    # a powder barrel: the user's two blasts, bursting staves, planks landing
+	"parry_ricochet": ["parry_ricochet", 1.0, 1.0, 0.0],   # a parry: the bullet glances off and whines away ...
+	"parry_hit": ["parry_hit", 1.35, 1.0, 0.0],             # ... and at once the pan clangs; see PARRY_GAP and _parry()
 	"glass": ["glass", 0.8, 1.0, 0.0],
 	"tinkle": ["glass_shard", 0.55, 1.0, 0.0],
 	"crack": ["wood_break", 0.9, 1.0, 0.0],
 	"hurt": ["player_hurt", 0.7, 1.0, 0.0],    # the player only: never an enemy voice
 	"player_death": ["player_death", 0.9, 1.0, 0.0],   # see PLAYER_DEATH; silences "hurt"
 }
+## Barrels set each other off: every new explosion turns the ones still sounding down by this much (dB), so the newest
+## is always the loudest and the limiter never has to squash the pile.
+const BOOM_DUCK := -8.0
+## How long after the ricochet the pan is hit, seconds. It is put in front of the hits as silence when they are loaded,
+## so both start together and slow motion or a slow frame can't stretch it.
+const PARRY_GAP := 0.08
 ## The player's death: four long, low takes of the user's own recordings, shared with the enemies' hurt pool.
 const PLAYER_DEATH := [
 	"res://audio/vo/regular_enemy/hurt/vo_enemy_hurt_06.wav",
@@ -47,7 +56,6 @@ const RECIPES := {
 	"break_close": [["n", 0.05, 1100, "bp", 0.85, 2], ["n", 0.02, 3800, "bp", 0.5, 5], ["t", 0.06, 240, 170, "sine", 0.3]],
 	"sniper": [["n", 0.55, 1900, "lp", 1.3], ["n", 0.09, 6000, "hp", 0.55], ["t", 0.3, 110, 30, "sine", 1.2]],
 	"burst": [["n", 0.06, 5000, "hp", 0.9], ["n", 0.5, 1200, "lp", 1.2], ["t", 0.35, 120, 35, "sine", 1.1], ["n", 0.04, 2600, "bp", 0.6, 5, 0.02]],
-	"boom": [["n", 1.3, 900, "lp", 1.6], ["t", 1.0, 85, 22, "sine", 1.6], ["n", 0.2, 3000, "lp", 0.9], ["n", 0.9, 300, "lp", 0.8, 0.8, 0.1]],
 	# ricochet: a sharp metal tick, then a falling whine
 	"ricochet0": [["n", 0.03, 3500, "bp", 0.6, 3], ["t", 0.35, 3200, 1400, "sine", 0.12, 0.01], ["t", 0.3, 3260, 1450, "triangle", 0.05, 0.01]],
 	"ricochet1": [["n", 0.03, 3000, "bp", 0.6, 3], ["t", 0.4, 2600, 1100, "sine", 0.12, 0.01], ["t", 0.35, 2650, 1150, "triangle", 0.05, 0.01]],
@@ -65,8 +73,6 @@ const RECIPES := {
 	"cock": [["n", 0.03, 3200, "bp", 0.6, 5], ["n", 0.03, 2200, "bp", 0.5, 5, 0.06],
 		["t", 0.4, 2700, 2650, "sine", 0.2, 0.04], ["t", 0.35, 4050, 4000, "sine", 0.07, 0.04]],
 	"eshot": [["n", 0.35, 1700, "lp", 1.0], ["t", 0.2, 170, 50, "sine", 0.8], ["n", 0.05, 6000, "hp", 0.35]],
-	"parry": [["t", 0.7, 1250, 1180, "triangle", 0.4], ["t", 0.6, 1875, 1800, "sine", 0.25], ["t", 0.5, 2650, 2600, "sine", 0.14],
-		["n", 0.25, 4500, "hp", 0.6], ["t", 0.35, 220, 50, "sine", 1.0]],
 	"swing": [["n", 0.16, 1300, "bp", 0.35, 1.5]],
 	"kick": [["n", 0.15, 500, "lp", 0.9], ["t", 0.15, 140, 55, "sine", 0.9]],
 	"thunk": [["t", 0.12, 180, 90, "sine", 0.6], ["n", 0.08, 900, "bp", 0.4, 2]],
@@ -132,6 +138,11 @@ func play(name: String, vol := 1.0, gap := 0.0, pitch := 1.0) -> void:
 		pellets += 1
 		hit_vol = maxf(hit_vol, vol)
 		return
+	if name == "boom":
+		_duck_booms()
+	if name == "parry":
+		_parry(vol, pitch)
+		return
 	var now := Time.get_ticks_msec()
 	if gap > 0.0 and now - int(last.get(name, -100000)) < gap * 1000.0:
 		return
@@ -149,6 +160,44 @@ func play(name: String, vol := 1.0, gap := 0.0, pitch := 1.0) -> void:
 	if name == "ricochet" or name == "tinkle":
 		name = "%s%d" % [name, randi() % 3]
 	_start(streams[name], vol, pitch, 0.05)
+
+
+func _duck_booms() -> void:
+	for p in players:
+		if p.playing and (takes["barrel_boom"] as Array).has(p.stream):
+			var st := p.stream
+			var from := p.volume_db
+			var tw := create_tween().set_ignore_time_scale(true)
+			tw.tween_method(func(k: float) -> void:
+				if p.stream == st and p.playing:   # (not if the player has gone on to another sound)
+					p.volume_db = from + BOOM_DUCK * k, 0.0, 1.0, 0.06)
+
+
+## A successful parry: one of the ricochets, and PARRY_GAP later (see _after) one of the pan hits.
+func _parry(vol: float, pitch: float) -> void:
+	for nm: String in ["parry_ricochet", "parry_hit"]:
+		var s: Array = SAMPLED[nm]
+		_start(_take(s[0]), vol * float(s[1]), pitch * float(s[2]), 0.02)
+
+
+## The same sound with silence before it.
+func _after(st: AudioStream, secs: float) -> AudioStreamWAV:
+	var rate := AudioServer.get_mix_rate()
+	var pb := st.instantiate_playback()
+	pb.start()
+	var x := pb.mix_audio(1.0, int(st.get_length() * rate))
+	var lead := int(secs * rate)
+	var d := PackedByteArray()
+	d.resize((lead + x.size()) * 4)
+	for i in x.size():
+		d.encode_s16((lead + i) * 4, int(clampf(x[i].x, -1.0, 1.0) * 32767.0))
+		d.encode_s16((lead + i) * 4 + 2, int(clampf(x[i].y, -1.0, 1.0) * 32767.0))
+	var w := AudioStreamWAV.new()
+	w.format = AudioStreamWAV.FORMAT_16_BITS
+	w.mix_rate = int(rate)
+	w.stereo = true
+	w.data = d
+	return w
 
 
 ## The hits of one frame as one impact: a stray pellet is a small smack, a full blast up close a deeper, louder one
@@ -205,7 +254,7 @@ func _load_takes() -> void:
 			if n.get_extension() in ["wav", "ogg"]:
 				var st: AudioStream = load(dir + "/" + n)
 				if st:
-					list.append(st)
+					list.append(_after(st, PARRY_GAP) if f == "parry_hit" else st)
 		takes[f] = list
 
 
