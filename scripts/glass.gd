@@ -31,12 +31,12 @@ static func _mats() -> void:
 		return
 	mat = StandardMaterial3D.new()
 	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	mat.albedo_color = Color(0.58, 0.7, 0.68, 0.21)   # (was 0.3: the user wanted it 30% clearer)
+	mat.albedo_color = Color(0.58, 0.7, 0.68, 0.168)   # (was 0.3: the user wanted it 30%, then another 20% clearer)
 	mat.roughness = 0.04
 	mat.metallic_specular = 1.0
 	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
 	shard_mat = mat.duplicate()
-	shard_mat.albedo_color = Color(0.68, 0.8, 0.78, 0.294)
+	shard_mat.albedo_color = Color(0.68, 0.8, 0.78, 0.235)
 
 
 func setup(sz: Vector2) -> void:
