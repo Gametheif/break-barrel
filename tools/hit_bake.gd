@@ -196,13 +196,14 @@ static func unlike(a: PackedFloat32Array, b: PackedFloat32Array) -> float:
 	return s / a.size()
 
 
-## All the hits, then a close blast (hit + big), then all the heads, at the level the game plays them.
+## All the hits, then all the heads, at the level the game plays them.
 func preview(out: String) -> void:
 	var sfx: Script = load("res://scripts/sfx.gd")
 	var all := PackedByteArray()
 	var list: Array = []
 	for f: String in sorted_wavs("res://sounds/hit"):
 		list.append([f, "hit", 0.35])
+	list[-1][2] = 1.2
 	for f: String in sorted_wavs("res://sounds/head"):
 		list.append([f, "gore", 0.5])
 	for e: Array in list:

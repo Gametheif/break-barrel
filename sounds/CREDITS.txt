@@ -27,8 +27,25 @@ hit_big/       "37 hits/punches" https://opengameart.org/content/37-hitspunches,
                "8 wet squish/slurp impacts" https://opengameart.org/content/8-wet-squish-slurp-impacts,
                "5 break/crunch impacts" https://opengameart.org/content/5-break-crunch-impacts (all three by
                Independent.nu, CC0) and (*) "40 wet towel club/pound/hit/attack sounds"
+head/          Heads bursting, layered by tools/hit_bake.gd. In front of each, one of these from Freesound:
+               "Headshot.wav" by Pablobd (CC0) https://freesound.org/people/Pablobd/sounds/511194/
+               "platzender Kopf.wav" by huluvu42 (CC0) https://freesound.org/people/huluvu42/sounds/87571/
+               "platzender Kopf_nachSchlag.wav" by huluvu42 (CC0) https://freesound.org/people/huluvu42/sounds/87572/
+               "VERY LOUD Splat.wav" by deleted_user_3277771 (CC0)
+               https://freesound.org/people/deleted_user_3277771/sounds/176549/
+               (*) five by Dylan Kelk/SilverIllusionist, see the end;
+               with quiet layers from the hits, squishes and crunches listed at hit/ above
 
 (*) Terms to keep with the game
+Credit is required for these five, licensed under Creative Commons Attribution 4.0 (CC BY 4.0),
+https://creativecommons.org/licenses/by/4.0/ (if the game gets a credits screen, they belong on it):
+  "Headshot 1.wav" by Dylan Kelk/SilverIllusionist (Freesound) https://freesound.org/people/SilverIllusionist/sounds/470585/
+  "Headshot 2" by Dylan Kelk/SilverIllusionist (Freesound) https://freesound.org/people/SilverIllusionist/sounds/470586/
+  "Massive Hammer Hit" by Dylan Kelk/SilverIllusionist (Freesound) https://freesound.org/people/SilverIllusionist/sounds/513826/
+  "Skull Split #1" by Dylan Kelk/SilverIllusionist (Freesound) https://freesound.org/people/SilverIllusionist/sounds/833639/
+  "Skull Split #2" by Dylan Kelk/SilverIllusionist (Freesound) https://freesound.org/people/SilverIllusionist/sounds/833640/
+  Changes made: cut, pitched, evened out in loudness and mixed with other recordings.
+
 "40 wet towel club/pound/hit/attack sounds" by Iwan Gabovitch (qubodup),
 https://opengameart.org/content/40-wet-towel-clubpoundhitattack-sounds. His own file in the pack offers the MIT, zlib,
 new BSD or Z Works licence; used here under the zlib licence, edited (cut, filtered and mixed with other recordings):

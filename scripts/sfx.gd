@@ -22,6 +22,7 @@ const SAMPLED := {
 	"eshot": ["outlaw_gun", 0.8, 1.0, 0.0],    # outlaws: lever-action rifles and revolvers, mid distance
 	"hit": ["hit", 1.9, 1.0, 0.0],             # bullets in flesh, see _land_hits(); built by tools/hit_bake.gd
 	"hit_big": ["hit_big", 1.2, 1.0, 0.0],     # ... more weight under it when many pellets land at once
+	"gore": ["head", 1.5, 1.0, 0.0],           # a head bursting: the user's picks in front; tools/hit_bake.gd
 	"glass": ["glass", 0.8, 1.0, 0.0],
 	"tinkle": ["glass_shard", 0.55, 1.0, 0.0],
 	"crack": ["wood_break", 0.9, 1.0, 0.0],
@@ -66,7 +67,6 @@ const RECIPES := {
 	"eshot": [["n", 0.35, 1700, "lp", 1.0], ["t", 0.2, 170, 50, "sine", 0.8], ["n", 0.05, 6000, "hp", 0.35]],
 	"parry": [["t", 0.7, 1250, 1180, "triangle", 0.4], ["t", 0.6, 1875, 1800, "sine", 0.25], ["t", 0.5, 2650, 2600, "sine", 0.14],
 		["n", 0.25, 4500, "hp", 0.6], ["t", 0.35, 220, 50, "sine", 1.0]],
-	"gore": [["n", 0.3, 650, "lp", 1.1], ["n", 0.05, 1700, "bp", 0.7, 3], ["n", 0.06, 1100, "bp", 0.6, 3, 0.06], ["t", 0.18, 130, 45, "sine", 0.8]],
 	"swing": [["n", 0.16, 1300, "bp", 0.35, 1.5]],
 	"kick": [["n", 0.15, 500, "lp", 0.9], ["t", 0.15, 140, 55, "sine", 0.9]],
 	"thunk": [["t", 0.12, 180, 90, "sine", 0.6], ["n", 0.08, 900, "bp", 0.4, 2]],
@@ -279,7 +279,7 @@ func _voice_bus() -> void:
 
 
 ## Catches the peaks when several guns, an explosion and voices land together, so they never clip. It does
-## nothing to a single shot (those peak at about -5 dB).
+## nothing to a single shot (those peak at about -4 dB).
 func _master_limiter() -> void:
 	for i in AudioServer.get_bus_effect_count(0):
 		if AudioServer.get_bus_effect(0, i) is AudioEffectHardLimiter:
