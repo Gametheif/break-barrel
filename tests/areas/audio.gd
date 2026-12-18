@@ -12,7 +12,8 @@ func tests(t, m, p) -> void:
 	var info2 := ""
 	# recorded takes: every folder loaded, and the sounds that use them play a recording
 	var want := {"shotgun": 8, "outlaw_gun": 8, "glass": 7, "glass_shard": 4, "wood_break": 4, "player_hurt": 6,
-		"gun_quake": 4, "gun_coach": 4, "gun_scrap": 4, "gun_quad": 5, "gun_oil": 4, "gun_match": 4}
+		"gun_quake": 4, "gun_coach": 4, "gun_scrap": 4, "gun_quad": 5, "gun_oil": 4, "gun_match": 4,
+		"hit": 14, "hit_big": 4}
 	var got := {}
 	for f: String in want:
 		got[f] = (Sfx.takes.get(f, []) as Array).size()
@@ -27,6 +28,8 @@ func tests(t, m, p) -> void:
 	t.check("samples_play", rec_ok, info2)
 	_voices(t)
 	_guns(t)
+	_different(t, "hit", 10, 0.35)
+	await _pellets(t)
 	await _loud_moment(t)
 	# the waterfall: a seamless 6-12 s loop, ready at startup, cheap to make
 	var wf: AudioStreamWAV = Sfx.streams.get("waterfall")
@@ -172,6 +175,69 @@ func _guns(t) -> void:
 	for nm: String in ["spray", "match"]:
 		t.check("gun_%s_over_a_blast" % ("splash" if nm == "spray" else "strike"), g[nm].late > g.quad.late + 10.0
 				and g[nm].low > g.quad.low - 1.0 and g[nm].low > g[nm].high, "after the bang %.1f vs %.1f dB, low %.1f" % [g[nm].late, g.quad.late, g[nm].low])
+
+
+## A folder has enough takes, none clips, and no two are nearly the same sound (see fingerprint() in hit_bake.gd:
+## two bakes of one recording measured 1.3 dB apart, different ones are mostly 4 to 7).
+func _different(t, folder: String, least: int, secs: float) -> void:
+	var tool: Script = load("res://tools/hit_bake.gd")
+	var prints: Array = []
+	var worst := 0.0
+	for f: String in tool.sorted_wavs("res://sounds/" + folder):
+		var w: AudioStreamWAV = tool.load_wav(f)
+		worst = maxf(worst, tool.stats(w).peak)
+		prints.append(tool.fingerprint(w, secs))
+	var near := 99.0
+	for i in prints.size():
+		for j in i:
+			near = minf(near, tool.unlike(prints[i], prints[j]))
+	t.check("%s_takes_all_different" % folder, prints.size() >= least and near > 2.4 and worst < 0.95,
+			"%d takes, the closest two %.1f dB apart, peak %.3f" % [prints.size(), near, worst])
+
+
+## Many pellets in one frame make one impact, not a rattle, and a full blast is bigger than a stray pellet.
+func _pellets(t) -> void:
+	var heard: Array = []
+	for n: int in [1, 12]:
+		for pl: AudioStreamPlayer in Sfx.players:
+			pl.stop()
+		await _drawn(t, 8)
+		for i in n:
+			Sfx.play("hit", 0.6, 0.05)
+		await _drawn(t, 1)
+		var small: Array = _playing("hit")
+		heard.append([small.size(), _playing("hit_big").size(), small[0].volume_db if small.size() > 0 else -99.0])
+		await t.get_tree().create_timer(0.1).timeout
+	t.check("hit_one_impact_per_blast", heard[0][0] == 1 and heard[0][1] == 0 and heard[1][0] == 1 and heard[1][1] == 1
+			and heard[1][2] > heard[0][2] + 3.0, "1 pellet %s, 12 pellets %s (hit, big, dB)" % [heard[0], heard[1]])
+	# it has to be heard through the player's own shot, fired in the same instant: from 0.5 to 6 kHz, right after
+	# the bang's crack (0.03-0.2 s), even the quietest take is level with the loudest take of the guns
+	var tool: Script = load("res://tools/hit_bake.gd")
+	var full := 0.6 * float(Sfx.SAMPLED.hit[1])
+	var hit_db := 99.0
+	for f: String in tool.sorted_wavs("res://sounds/hit"):
+		hit_db = minf(hit_db, _bite(tool, f) + linear_to_db(full))
+	var info := "quietest hit %.1f dB; " % hit_db
+	var ok := true
+	for g: String in ["quad", "double", "quake"]:
+		var gun_db := -99.0
+		for f: String in tool.sorted_wavs("res://sounds/" + str(Sfx.SAMPLED[g][0])):
+			gun_db = maxf(gun_db, _bite(tool, f) + linear_to_db(float(Sfx.SAMPLED[g][1])))
+		info += "%s %.1f; " % [g, gun_db]
+		ok = ok and hit_db > gun_db - 1.0
+	t.check("hit_cuts_through_the_guns", ok, info)
+
+
+func _bite(tool: Script, f: String) -> float:
+	var w: AudioStreamWAV = tool.load_wav(f)
+	var d := w.data
+	var r := float(w.mix_rate)
+	var x := PackedFloat32Array()
+	x.resize(int(r * 0.2))
+	for i in x.size():
+		x[i] = (d.decode_s16(i * 4) + d.decode_s16(i * 4 + 2)) / 65536.0
+	var y: PackedFloat32Array = tool.biquad(tool.biquad(x, 500.0, true, r), 6000.0, false, r)
+	return tool._db(tool._power(y, int(r * 0.03), y.size()) / (r * 0.17))
 
 
 ## Guns, an explosion and voices all at once: the Master bus stays under full scale, and a single shot isn't touched.

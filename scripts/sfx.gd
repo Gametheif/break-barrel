@@ -20,6 +20,8 @@ const SAMPLED := {
 	"match": ["gun_match", 0.9, 1.0, 0.0],      # ... and the match barrel: a blast, then a match struck
 	"sniper": ["shotgun", 1.0, 0.92, 0.25],     # the sniper's shot, under "eshot"
 	"eshot": ["outlaw_gun", 0.8, 1.0, 0.0],    # outlaws: lever-action rifles and revolvers, mid distance
+	"hit": ["hit", 1.9, 1.0, 0.0],             # bullets in flesh, see _land_hits(); built by tools/hit_bake.gd
+	"hit_big": ["hit_big", 1.2, 1.0, 0.0],     # ... more weight under it when many pellets land at once
 	"glass": ["glass", 0.8, 1.0, 0.0],
 	"tinkle": ["glass_shard", 0.55, 1.0, 0.0],
 	"crack": ["wood_break", 0.9, 1.0, 0.0],
@@ -52,7 +54,6 @@ const RECIPES := {
 	"frag": [["n", 0.04, 1800, "bp", 0.45, 4], ["n", 0.02, 4000, "hp", 0.2]],   # fragment thudding into something
 	"reload": [["n", 0.05, 2500, "bp", 0.4, 5], ["n", 0.05, 1800, "bp", 0.4, 5, 0.25]],
 	"empty": [["n", 0.03, 3000, "bp", 0.35, 6]],
-	"hit": [["t", 0.05, 1400, 900, "square", 0.08]],
 	"kill": [["n", 0.25, 500, "lp", 0.6], ["t", 0.3, 220, 90, "sawtooth", 0.12]],
 	"hurt": [["t", 0.25, 200, 80, "sawtooth", 0.3], ["n", 0.15, 500, "lp", 0.4]],
 	"water": [["t", 0.12, 520, 900, "sine", 0.3], ["t", 0.16, 900, 1400, "sine", 0.25, 0.08]],
@@ -97,6 +98,8 @@ var next := 0
 var last := {}
 var takes := {}      # sounds/ folder -> Array of recorded AudioStreams
 var last_take := {}
+var pellets := 0     # hits landed so far this frame, not heard yet
+var hit_vol := 0.0
 var tinkles := 0     # shard sounds that got through TINKLE_CHANCE (for the tests)
 var ambience: Node   # ambience.gd; restarts by itself on a new game and on a checkpoint retry
 
@@ -123,6 +126,12 @@ func play(name: String, vol := 1.0, gap := 0.0, pitch := 1.0) -> void:
 		if randf() >= TINKLE_CHANCE:   # many shards landing at once got jarring
 			return
 		tinkles += 1
+	if name == "hit":   # a shotgun lands many pellets in one frame: count them, then make one sound of them
+		if pellets == 0:
+			_land_hits.call_deferred(gap)
+		pellets += 1
+		hit_vol = maxf(hit_vol, vol)
+		return
 	var now := Time.get_ticks_msec()
 	if gap > 0.0 and now - int(last.get(name, -100000)) < gap * 1000.0:
 		return
@@ -140,6 +149,25 @@ func play(name: String, vol := 1.0, gap := 0.0, pitch := 1.0) -> void:
 	if name == "ricochet" or name == "tinkle":
 		name = "%s%d" % [name, randi() % 3]
 	_start(streams[name], vol, pitch, 0.05)
+
+
+## The hits of one frame as one impact: a stray pellet is a small smack, a full blast up close a deeper, louder one
+## with extra weight under it.
+func _land_hits(gap: float) -> void:
+	var n := pellets
+	var vol := hit_vol
+	pellets = 0
+	hit_vol = 0.0
+	var now := Time.get_ticks_msec()
+	if now - int(last.get("hit", -100000)) < gap * 1000.0:
+		return
+	last["hit"] = now
+	var k := clampf((n - 1) / 7.0, 0.0, 1.0)   # 1 pellet .. 8 or more
+	var s: Array = SAMPLED["hit"]
+	_start(_take(s[0]), vol * float(s[1]) * lerpf(0.6, 1.0, k), lerpf(1.08, 0.94, k), 0.05)
+	if n >= 4:
+		s = SAMPLED["hit_big"]
+		_start(_take(s[0]), vol * float(s[1]) * lerpf(0.5, 1.0, k), 1.0, 0.05)
 
 
 func _start(stream: AudioStream, vol: float, pitch: float, jitter: float) -> AudioStreamPlayer:

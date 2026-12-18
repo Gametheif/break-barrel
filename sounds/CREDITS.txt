@@ -1,4 +1,5 @@
-Recorded sounds in this folder. All are CC0 (public domain): free for any use, no credit required.
+Recorded sounds in this folder. Most are CC0 (public domain): free for any use, no credit required. The ones that
+do ask for something are marked (*) and listed with their terms at the end.
 They were cut, trimmed, peak-normalised and (96 kHz sources) halved to 48 kHz with tools/sample_prep.gd.
 The enemy voices are not here: they are the game owner's own recordings, in audio/vo/.
 
@@ -12,9 +13,33 @@ gun_coach/     pitch and level: the table at its top). Shotguns at near and mid 
 gun_scrap/     Model 12, Mossberg 190, Benelli Nova) over bolt-action rifles (Tikka T3 .30-06, Springfield 1917
 gun_quad/      .30-06, Mosin Nagant 7.62x54, Arisaka), plus a synthesised sub thump. gun_scrap adds synthesised
 gun_oil/       ringing metal and bfh1_hit_01, 03, 04, 09-12 from "75 CC0 breaking/falling/hit sfx" (below);
-gun_match/     the oil splash (gun_oil) and the match strike (gun_match) are synthesised
+gun_match/     the match's scratch (gun_match) is synthesised; its flare is
+               "Flare Ignition", https://opengameart.org/content/flare-ignition, with synthesised hiss; the oil
+               splash is "6 short water splashes", https://opengameart.org/content/6-short-water-splashes (cut by
+               qubodup from pdsounds.org) and impactsplat05 (see hit/), with synthesised drops
 player_hurt/   "Male Grunt/Yelling sounds" by HaelDB (used under its CC0 option; one of its four voices),
                https://opengameart.org/content/male-gruntyelling-sounds
 glass/         glass_1-6, and glass_shard/, wood_break/: "75 CC0 breaking/falling/hit sfx",
 glass_shard/   https://opengameart.org/content/75-cc0-breaking-falling-hit-sfx
 wood_break/    glass_7: "Glass Break", https://opengameart.org/content/glass-break
+hit/           Bullets hitting bodies, layered by tools/hit_bake.gd (which recordings: the lists at its top) from
+hit_big/       "37 hits/punches" https://opengameart.org/content/37-hitspunches,
+               "8 wet squish/slurp impacts" https://opengameart.org/content/8-wet-squish-slurp-impacts,
+               "5 break/crunch impacts" https://opengameart.org/content/5-break-crunch-impacts (all three by
+               Independent.nu, CC0) and (*) "40 wet towel club/pound/hit/attack sounds"
+
+(*) Terms to keep with the game
+"40 wet towel club/pound/hit/attack sounds" by Iwan Gabovitch (qubodup),
+https://opengameart.org/content/40-wet-towel-clubpoundhitattack-sounds. His own file in the pack offers the MIT, zlib,
+new BSD or Z Works licence; used here under the zlib licence, edited (cut, filtered and mixed with other recordings):
+  Copyright 2009 Iwan Gabovitch
+  This software is provided 'as-is', without any express or implied warranty. In no event will the authors be held
+  liable for any damages arising from the use of this software.
+  Permission is granted to anyone to use this software for any purpose, including commercial applications, and to alter
+  it and redistribute it freely, subject to the following restrictions:
+  1. The origin of this software must not be misrepresented; you must not claim that you wrote the original software.
+     If you use this software in a product, an acknowledgment in the product documentation would be appreciated but is
+     not required.
+  2. Altered source versions must be plainly marked as such, and must not be misrepresented as being the original
+     software.
+  3. This notice may not be removed or altered from any source distribution.

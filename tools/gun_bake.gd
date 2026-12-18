@@ -7,7 +7,8 @@ extends SceneTree
 ## a big bolt-action rifle under it, a sub thump (a falling sine) and a tail (a rifle's echo, pitched down and
 ## compressed so it stays). Then some get their own thing on top: scrap metal, a splash, a match strike.
 ## The near recordings have hardly any low end; the weight is all in the mid-distance and rifle ones.
-## SRC_DIR holds raw files under the names in SHOTS, and hit_NN.ogg. See sounds/CREDITS.txt.
+## SRC_DIR holds raw files under the names in SHOTS, hit_NN.ogg, and for the Kindling Coach water_splash-01/04,
+## impactsplat05 and ignition (.wav). See sounds/CREDITS.txt.
 
 const R := 48000.0
 const SHOTS := {   # file -> start of each shot, seconds
@@ -214,8 +215,12 @@ func _splash(n: int) -> Array:
 				ph += TAU * f * (1.0 + rise * t / (tau * 5.0)) / R
 				drop[i] = sin(ph) * minf(t / 0.0012, 1.0) * exp(-t / tau)
 			add(o, drop, rng.randf_range(0.12, 0.42) * exp(-(t0 - 0.06) / 0.6), t0)
+		# the real thing among it: a heavy glop, then water thrown about
+		add(o, highpass(raw("impactsplat05", c, 0.8, int(0.9 * R)), 250.0), 0.9, 0.05)
+		add(o, raw("water_splash-01", c, 0.72, int(1.2 * R)), 0.6, 0.075)
+		add(o, raw("water_splash-04", c, 0.6, int(0.6 * R)), 0.5, 0.3 + rng.randf() * 0.15)
 		for i in n:
-			o[i] = tanh(o[i] * 1.2)
+			o[i] = tanh(o[i] * 1.0)
 		out.append(o)
 	return out
 
@@ -250,7 +255,8 @@ func _strike(n: int) -> Array:
 			fl[i] = (rng.randf() * 2.0 - 1.0) * e * sput
 			if rng.randf() < 0.0005:   # a spit of the burning head
 				fl[i] += rng.randf_range(-1.0, 1.0) * 1.6 * e
-		add(o, highpass(lowpass(fl, 6500.0), 900.0), 1.5, at + drag + 0.012)
+		add(o, highpass(lowpass(fl, 6500.0), 900.0), 0.9, at + drag + 0.012)
+		add(o, highpass(raw("ignition", c, 1.45, int(0.85 * R)), 300.0), 1.0, at + drag - 0.02)   # a real flare catching
 		for i in n:
 			o[i] = tanh(o[i] * 1.2)
 		out.append(o)
@@ -281,6 +287,14 @@ func shot(file: String, take: int, channel: int, pitch: float, n: int) -> Packed
 	var at: Array = SHOTS[file]
 	var start: float = float(at[take % at.size()]) - 0.0005
 	return resample(x, start * float(d[1]), float(d[1]) / R * pitch, n, 3.2 * float(d[1]))
+
+
+## A whole recording from its start, peak 1.
+func raw(file: String, channel: int, pitch: float, n: int) -> PackedFloat32Array:
+	if not cache.has(file):
+		cache[file] = load("res://tools/sample_prep.gd").decode(src.path_join(file + ".wav"))
+	var d: Array = cache[file]
+	return resample(d[0][mini(channel, d[0].size() - 1)], 0.0, float(d[1]) / R * pitch, n, 1e9)
 
 
 func hit(k: int, pitch: float) -> PackedFloat32Array:
