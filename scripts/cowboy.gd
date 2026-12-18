@@ -97,7 +97,6 @@ var burn_dps := 0.0
 var burn_anim := 0.0
 var burn_tick := 0.0
 var wail_t := 0.0
-var grunt_cd := 0.0   # a shotgun hit is many pellets: one grunt, not one per pellet
 var flames: CPUParticles3D
 var block_t := 0.0
 var jumps := 0
@@ -110,7 +109,6 @@ var blast_dir := Vector3.ZERO
 static var PANIC_CHANCE := 0.1      # chance an outlaw seen within 5 m panics (tests set it to 0 or 1)
 static var claims := {}            # instance id -> the cover spot it claimed
 static var squad_next := {}        # section -> next squad tick (s)
-static var bark_t := {}            # section -> last squad call-out (s)
 static var search_frame := -1      # cover searches are rays: at most 2 per physics frame in all
 static var search_n := 0
 static var ACTIONS: Array = []
@@ -146,8 +144,16 @@ var panic_armed := true
 var flee_to := Vector3.ZERO
 var flee_via := Vector3.ZERO      # waypoint round the cover on the way there
 var flail_t := 0.0
-var scream_t := 0.0
 var acc_mul := 1.0
+# ---- voice: the user's recordings, and nothing else (audio/vo/<character>/, played by CharacterVoice) ----
+const VO := "res://audio/vo/regular_enemy/vo_enemy_%s.tres"
+static var vo_cache := {}
+const FALL_DROP := 2.0             # ground this far (m) under where it last stood: it is falling off something
+var vox: CharacterVoice            # plays through vox_p; both move to the ragdoll when it dies
+var vox_p: AudioStreamPlayer3D
+var burn_voice := "fire"           # this burn's scream: one action, so calling it again never cuts it off
+var floor_y := NAN                 # height it last stood at
+var fell := false                  # has screamed for this fall
 
 
 func setup(type_: String, sec_: int, roof_: bool) -> void:
@@ -187,6 +193,7 @@ func _ready() -> void:
 	col.shape = cap
 	col.position.y = 0.925 * s
 	add_child(col)
+	_make_voice()
 	floor_snap_length = 0.2
 	meshes = _variant()
 	vis = Node3D.new()
@@ -205,6 +212,52 @@ func _ready() -> void:
 	glint = _make_glint()
 	cd = randf_range(1.2, 2.6)
 	rotation.y = yaw
+
+
+## Action -> recordings. There is no death take, so dying uses the hurt ones (but always sounds, over anything).
+func _voice_pools() -> Dictionary:
+	return {"scared": _vo(VO % "scared"), "fire": _vo(VO % "fire"), "fire_long": _vo(VO % "fire_long"),
+		"fall": _vo(VO % "fall"), "hurt": _vo(VO % "hurt"), "death": _vo(VO % "hurt")}
+
+
+## Loads every voice in the game now (about 50 ms), so the first enemy to appear does not cost a hitch.
+static func warm_voices() -> void:
+	for n in ["scared", "fire", "fire_long", "fall", "hurt"]:
+		_vo(VO % n)
+	for n in ["fire", "grunt"]:
+		_vo("res://audio/vo/zombie/vo_zombie_%s.tres" % n)
+
+
+## Loads recordings once and keeps them: dropped with the last enemy, they would be read from disk again
+## (a hitch) at the next one.
+static func _vo(path: String) -> AudioStream:
+	if not vo_cache.has(path):
+		vo_cache[path] = load(path)
+	return vo_cache[path]
+
+
+func _make_voice() -> void:
+	vox_p = AudioStreamPlayer3D.new()
+	vox_p.name = "VoicePlayer"
+	vox_p.bus = &"Voice"      # (made by Sfx; plays on Master if it isn't there)
+	vox_p.max_polyphony = 1
+	vox_p.position.y = 1.5 * s
+	add_child(vox_p)          # directly under the body: CharacterVoice is a plain Node and has no position
+	vox = CharacterVoice.new()
+	vox.name = "CharacterVoice"
+	vox.player = vox_p
+	vox.pools = _voice_pools()
+	add_child(vox)
+
+
+## Says it if this character has that voice (the zombie has no "scared" or "fall").
+func _say(action: String) -> void:
+	if vox.pools.has(action):
+		vox.play_voice(action)
+
+
+func _say_hurt() -> void:
+	_say("hurt")
 
 
 func _mi(parent: Node3D, mesh: Mesh, pos: Vector3) -> MeshInstance3D:
@@ -340,10 +393,8 @@ func hurt(dmg: float, dir: Vector3, knock: float, head := false, at := Vector3.I
 			velocity += Vector3(dir.x, 0, dir.z) * knock
 			velocity.y += knock * 0.3
 	Sfx.play("hit", 0.6, 0.05)
-	if hp > 0.0 and burn_t <= 0.0 and grunt_cd <= 0.0:
-		grunt_cd = randf_range(0.45, 0.9)
-		if randf() < 0.75:
-			Sfx.voice("grunt", _vol() * 0.5, _voice())
+	if hp > 0.0:
+		_say_hurt()
 	if hp <= 0.0:
 		die(dir * (knock * 1.5 + 2.0) + Vector3.UP * 1.5)
 		G.hud.hitmark(true)
@@ -360,6 +411,7 @@ func parry_hit(imp: Vector3) -> void:
 		die(imp, true)
 		G.hud.hitmark(true)
 	else:
+		_say_hurt()
 		ragdoll(imp)
 
 
@@ -370,9 +422,6 @@ func die(imp: Vector3, parried := false) -> void:
 	G.kills += 1
 	G.bounty += int(T.bounty) * (2 if parried else 1)
 	Sfx.play("kill")
-	# a death scream, unless the head went (no voice left) or it already screamed itself out burning
-	if burn_t <= 0.0 and burn_anim <= 0.0 and not (all_dmg > 0.0 and head_dmg / all_dmg > 0.4):
-		Sfx.voice("death", _vol() * 0.6, _voice())
 	G.shake(0.1)
 	_release()
 	remove_from_group("cowboys")
@@ -380,8 +429,15 @@ func die(imp: Vector3, parried := false) -> void:
 		_make_rag(imp)
 	else:
 		rag.push(imp)
+	# this body is freed below: the voice goes on from the corpse
+	vox_p.reparent(rag.torso, false)
+	vox_p.position = Vector3.ZERO
+	vox.reparent(rag.torso, false)
 	if all_dmg > 0.0 and head_dmg / all_dmg > 0.4:
+		vox.stop_voice()   # no head, no voice
 		rag.burst_head(imp)
+	else:
+		_say("death")      # (cuts off a burning scream too)
 	rag.make_corpse()
 	queue_free()
 
@@ -394,8 +450,9 @@ func ignite() -> void:
 	burn_t = randf_range(2.8, 3.8) + minf(oil * 2e5, 1.0)
 	burn_dps = maxf(hp, 1.0) / burn_t
 	burn_anim = 0.0
-	wail_t = 0.0
 	panic = false
+	burn_voice = "fire_long" if vox.pools.has("fire_long") and randf() < 0.2 else "fire"
+	_say(burn_voice)
 	_release()
 	crouch_want = 0.0
 	act = null
@@ -416,6 +473,8 @@ func touch_flame() -> void:
 		flash = 0.1
 		if hp <= 0.0:
 			die(Vector3.UP)
+		else:
+			_say_hurt()
 
 
 func _burn(delta: float) -> void:
@@ -423,7 +482,7 @@ func _burn(delta: float) -> void:
 	var dmg := minf(burn_dps * delta, maxf(hp, 0.0))
 	hp -= burn_dps * delta
 	all_dmg += dmg
-	_scream(delta)
+	_scream(burn_voice, delta)
 	burn_tick -= delta
 	if burn_tick <= 0.0:
 		burn_tick = 0.2
@@ -449,17 +508,25 @@ func _burn(delta: float) -> void:
 			corpse_fx.queue_free()
 
 
-## Burning or panicking: a scream or a sobbing moan, then often a ragged gasp for breath before the next.
-func _scream(delta: float) -> void:
+## Burning or panicking: when one scream ends, a breath, then the next.
+func _scream(action: String, delta: float) -> void:
+	if vox.is_playing():
+		wail_t = randf_range(0.1, 0.4)
+		return
 	wail_t -= delta
 	if wail_t <= 0.0:
-		var len := Sfx.voice("burn" if randf() < 0.6 else "moan", _vol() * 0.5, _voice())
-		wail_t = maxf(len, 0.8) + randf_range(0.05, 0.35)
-		if len > 0.0 and randf() < 0.5:
-			get_tree().create_timer(len + 0.03).timeout.connect(func() -> void:
-				if is_instance_valid(self) and (burn_t > 0.0 or panic):
-					Sfx.voice("gasp", _vol() * 0.45, _voice()))
-			wail_t += 0.45
+		wail_t = 0.2   # (the limiter may say no: ask again shortly)
+		_say(action)
+
+
+## Knocked or walked off a roof or tower: screams once, as soon as there is only a long drop under it.
+func _fall_check(at: Vector3) -> void:
+	if fell or is_nan(floor_y):
+		return
+	var h := G.ray(at, at + Vector3.DOWN * 60.0, WALLS)
+	if h.is_empty() or h.position.y < floor_y - FALL_DROP:
+		fell = true
+		_say("fall")
 
 
 func _flame_fx(box: Vector3) -> CPUParticles3D:
@@ -538,6 +605,8 @@ func stand_up(pos: Vector3) -> void:
 	collision_layer = G.L_ENEMY
 	collision_mask = G.L_WORLD | G.L_ENEMY | G.L_PROP | G.L_PLAYER
 	velocity = Vector3.ZERO
+	floor_y = global_position.y
+	fell = false
 	cd = randf_range(0.8, 1.6)
 	arm_a = 0.0
 	crouch = 0.0
@@ -564,11 +633,6 @@ func _aim_slots() -> int:
 		if c.aim_t > 0.0:
 			aiming += 1
 	return 1 + int((G.main.section + 1) / 2.0) - aiming
-
-
-## Voice pitch: bigger outlaws sound deeper, and each one a little different.
-func _voice() -> float:
-	return clampf(1.0 / s, 0.92, 1.08) * (0.96 + 0.08 * keep)   # small range: more shifts the mouth too
 
 
 func _vol() -> float:
@@ -634,13 +698,13 @@ var pdist := 99.0
 func _physics_process(delta: float) -> void:
 	if dead:
 		return
-	grunt_cd -= delta
 	if burn_t > 0.0:
 		_burn(delta)
 		if dead:
 			return
 	if rag:
 		global_position = rag.torso.global_position - Vector3.UP * 1.0 * s
+		_fall_check(rag.torso.global_position)
 		return
 	var to := G.player.global_position - global_position
 	var dist := Vector2(to.x, to.z).length() + 0.001
@@ -714,6 +778,11 @@ func _physics_process(delta: float) -> void:
 	var was_floor := is_on_floor()
 	var vy := velocity.y
 	move_and_slide()
+	if is_on_floor():
+		floor_y = global_position.y
+		fell = false
+	else:
+		_fall_check(global_position + Vector3.UP * 0.3)
 	if is_on_floor() and not was_floor and vy < -6.0:
 		G.dust.push(global_position, 1.2, 1.5, 1.0)
 	if is_on_wall() and is_on_floor() and aim_t <= 0.0 and move != Vector3.ZERO:
@@ -817,13 +886,10 @@ func _brain() -> void:
 		cover_bad = false
 		if not cover.is_empty():
 			_mark_bad(cover.pos)
-			_bark("bark_flanked")
 		_release()
 		crouch_want = 0.0
 	if advance and at_cover:   # squad order: leave this cover for one nearer you
 		_release()
-	if g == "search" and goal != "search":
-		_bark("bark_lost")
 	goal = g
 	var st := {"in_cover": at_cover and not cover.is_empty(), "known": _knows()}
 	plan = []
@@ -1040,7 +1106,7 @@ func start_panic() -> void:
 	aim_t = 0.0
 	_release()
 	crouch_want = 0.0
-	wail_t = 0.0
+	_say("scared")
 	flail_t = 0.0
 	flee_tries = 0
 	_flee_target()
@@ -1076,7 +1142,7 @@ func _flee_target() -> void:
 
 
 func _flee(delta: float) -> Vector3:
-	_scream(delta)
+	_scream("scared", delta)
 	if phase == 0:
 		run_face = true
 		run_sp = 1.35
@@ -1316,11 +1382,8 @@ func _squad() -> void:
 	var mates: Array = G.cowboys().filter(func(c) -> bool: return c.sec == sec and c.rag == null and c.burn_t <= 0.0)
 	var seen := mates.any(func(c) -> bool: return c.los)
 	if seen:
-		var fresh := mates.all(func(c) -> bool: return t - float(c.known_t) > 6.0)
 		for c in mates:
 			c._know(G.player.global_position)
-		if fresh:
-			_bark("bark_spotted")
 	if mates.any(func(c) -> bool: return c.advance):
 		return
 	var hid: Array = mates.filter(func(c) -> bool: return c.at_cover and not c.roof and not c.panic and c.cover_t > 2.5)
@@ -1341,16 +1404,6 @@ func _squad() -> void:
 		if c != mover and c.cover.get("peek", Vector3.INF) != Vector3.INF:
 			c.suppress_t = 4.0
 			break
-	mover._bark("bark_advance")
-
-
-## A squad call-out ("flanking!", "where'd he go?"): plays only once the audio area has made that voice.
-func _bark(kind: String) -> void:
-	var t := _now()
-	if t - float(bark_t.get(sec, -9.0)) < 2.5 or not Sfx.VOICE_TAKES.has(kind):
-		return
-	bark_t[sec] = t
-	Sfx.voice(kind, _vol() * 0.6, _voice())
 
 
 func shoot() -> void:
