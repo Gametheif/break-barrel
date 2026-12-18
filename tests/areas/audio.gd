@@ -173,10 +173,23 @@ func _guns(t) -> void:
 	t.check("guns_takes_no_clipping", few == "" and worst < 0.95, "peak %.3f %s" % [worst, few])
 	t.check("gun_scrap_is_metallic", g.fireball.high > g.double.high + 4.0 and g.fireball.late > g.double.late + 5.0,
 			"high %.1f vs %.1f, after the bang %.1f vs %.1f dB" % [g.fireball.high, g.double.high, g.fireball.late, g.double.late])
-	# the splash and the strike come after the bang, far above what a plain shot has left there; and it is still a shot
-	for nm: String in ["spray", "match"]:
-		t.check("gun_%s_over_a_blast" % ("splash" if nm == "spray" else "strike"), g[nm].late > g.quad.late + 10.0
-				and g[nm].low > g.quad.low - 1.0 and g[nm].low > g[nm].high, "after the bang %.1f vs %.1f dB, low %.1f" % [g[nm].late, g.quad.late, g[nm].low])
+	# the match strike comes after the bang, far above what a plain shot has left there; and it is still a shot
+	t.check("gun_strike_over_a_blast", g.match.late > g.quad.late + 10.0 and g.match.low > g.quad.low - 1.0 and g.match.low > g.match.high,
+			"after the bang %.1f vs %.1f dB, low %.1f" % [g.match.late, g.quad.late, g.match.low])
+	# the oil: a quick harsh slap right on the blast, clearly over it, then silence. The first one was "bubbly, like a kids'
+	# gun": it gurgled on (-26 dB after 0.3 s) for more than a second, and its spray was about as strong as its bubbles.
+	var worst_spray := 99.0
+	var gurgle := -99.0
+	var lasts := 0.0
+	for f: String in tool.sorted_wavs("res://sounds/gun_oil"):
+		var sp: Dictionary = tool.splash_stats(tool.load_wav(f))
+		worst_spray = minf(worst_spray, sp.spray)
+		gurgle = maxf(gurgle, sp.gurgle)
+		lasts = maxf(lasts, sp.lasts)
+	var plain: float = tool.splash_stats(tool.load_wav("res://sounds/gun_quad/gun_quad_1.wav")).spray
+	t.check("gun_oil_fast_splash_no_bubbles", worst_spray > plain + 14.0 and gurgle < -42.0 and lasts < 0.5
+			and g.spray.low > g.quad.low and g.spray.low > g.spray.high - 1.0,
+			"spray %.1f dB (a plain shot %.1f), gurgle %.1f dB, over in %.2f s, low %.1f dB" % [worst_spray, plain, gurgle, lasts, g.spray.low])
 
 
 ## A folder has enough takes, none clips, and no two are nearly the same sound (see fingerprint() in hit_bake.gd:

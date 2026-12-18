@@ -15,8 +15,8 @@ gun_quad/      .30-06, Mosin Nagant 7.62x54, Arisaka), plus a synthesised sub th
 gun_oil/       ringing metal and bfh1_hit_01, 03, 04, 09-12 from "75 CC0 breaking/falling/hit sfx" (below);
 gun_match/     the match's scratch (gun_match) is synthesised; its flare is
                "Flare Ignition", https://opengameart.org/content/flare-ignition, with synthesised hiss; the oil
-               splash is "6 short water splashes", https://opengameart.org/content/6-short-water-splashes (cut by
-               qubodup from pdsounds.org) and impactsplat05 (see hit/), with synthesised drops
+               splash is the first instant of slaps from (*) the wet towels and impactsplat01, 06 (see hit/),
+               with synthesised spray
 player_hurt/   "Male Grunt/Yelling sounds" by HaelDB (used under its CC0 option; one of its four voices),
                https://opengameart.org/content/male-gruntyelling-sounds
 glass/         glass_1-6, and glass_shard/, wood_break/: "75 CC0 breaking/falling/hit sfx",
