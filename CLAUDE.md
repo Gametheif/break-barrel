@@ -155,6 +155,9 @@ the full autotest runs every area file too. Put screenshots in your own scratchp
    agent with the error.
 3. Agents still working then bring the new `main` into their branch (`git merge main`) before they finish.
 4. Remove finished worktrees (`git worktree remove`, `git worktree prune`).
+5. Push `main` to GitHub (`git push`): the user pulls the private repo `origin` on other devices. Only the
+   coordinator pushes, only `main`, and only after the checks pass; never force-push. Fetch first: the user may
+   have pushed from another computer.
 
 ## Gotchas found the hard way
 - A new particle material draws nothing until Godot has compiled it, so the first use of an effect
