@@ -29,6 +29,7 @@ func tests(t, m, p) -> void:
 	_voices(t)
 	_guns(t)
 	_different(t, "hit", 10, 0.35)
+	_different(t, "gun_oil", 4, 0.35, 1.0)   # (the same shot is under every take; plain re-rolls of one gun measure 0.4-0.6)
 	_different(t, "head", 10, 0.8)
 	_heads(t)
 	await _pellets(t)
@@ -194,7 +195,7 @@ func _guns(t) -> void:
 
 ## A folder has enough takes, none clips, and no two are nearly the same sound (see fingerprint() in hit_bake.gd:
 ## two bakes of one recording measured 1.3 dB apart, different ones are mostly 4 to 7).
-func _different(t, folder: String, least: int, secs: float) -> void:
+func _different(t, folder: String, least: int, secs: float, apart := 2.4) -> void:
 	var tool: Script = load("res://tools/hit_bake.gd")
 	var prints: Array = []
 	var worst := 0.0
@@ -206,7 +207,7 @@ func _different(t, folder: String, least: int, secs: float) -> void:
 	for i in prints.size():
 		for j in i:
 			near = minf(near, tool.unlike(prints[i], prints[j]))
-	t.check("%s_takes_all_different" % folder, prints.size() >= least and near > 2.4 and worst < 0.95,
+	t.check("%s_takes_all_different" % folder, prints.size() >= least and near > apart and worst < 0.95,
 			"%d takes, the closest two %.1f dB apart, peak %.3f" % [prints.size(), near, worst])
 
 

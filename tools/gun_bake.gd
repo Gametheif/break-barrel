@@ -182,6 +182,17 @@ func _scrap(n: int) -> Array:
 	return [highpass(l, 500.0), highpass(r, 500.0)]
 
 
+## Each take of the oil throws it differently: [spray from Hz, to Hz, level, dies away over (s), between slaps (s),
+## slaps' pitch, slaps' level, squish's level].
+const SLOSH := [
+	[1900.0, 8500.0, 2.1, 0.07, 0.018, 1.0, 1.0, 0.9],    # even
+	[3200.0, 12000.0, 2.6, 0.05, 0.010, 1.35, 0.8, 0.5],  # thin, sharp, quickest
+	[1300.0, 5500.0, 1.9, 0.08, 0.026, 0.75, 1.3, 1.3],   # heavy, thick
+	[2300.0, 10000.0, 1.7, 0.06, 0.038, 1.1, 1.5, 0.6],   # ragged: the slaps just apart
+]
+var sloshes := 0
+
+
 ## Oil thrown out of the barrel: one fast, harsh slap of liquid, over in a third of a second. Only noise and the hard
 ## first instant of wet slaps, never anything that bubbles or has a pitch (no drops, no water poured: the user heard
 ## a toy water gun in that).
@@ -189,13 +200,15 @@ func _splash(n: int) -> Array:
 	var slaps := ["wet_towel_on_body-23", "wet_towel_on_body-17", "wet_towel_on_body-08", "wet_towel_on_body-15",
 		"wet_towel_on_body-18", "wet_towel_on_body-30"]
 	var wet := ["impactsplat01", "impactsplat06"]
-	var first := rng.randi() % slaps.size()
+	var z: Array = SLOSH[sloshes % SLOSH.size()]
+	var first := sloshes * 2 + int(sloshes >= 3)
+	sloshes += 1
 	var picks: Array = []   # [file, pitch, gain, at, dies away over, highpass]: the same on both sides
 	for k in 3:   # three slaps almost on top of each other: a sheet of liquid, not one clap
-		picks.append([slaps[(first + k * 2 + int(k == 2)) % slaps.size()], rng.randf_range(0.85, 1.2), [1.0, 0.85, 0.7][k],
-			0.004 + k * rng.randf_range(0.014, 0.024), 0.05, 500.0])
-	picks.append([wet[rng.randi() % 2], rng.randf_range(1.05, 1.3), 0.9, 0.01, 0.055, 900.0])
-	var fall := rng.randf_range(0.064, 0.08)
+		picks.append([slaps[(first + k * 2 + int(k == 2)) % slaps.size()], rng.randf_range(0.93, 1.07) * float(z[5]), [1.0, 0.85, 0.7][k] * float(z[6]),
+			0.004 + k * rng.randf_range(0.9, 1.1) * float(z[4]), 0.05, 500.0])
+	picks.append([wet[sloshes % 2], rng.randf_range(1.05, 1.3), float(z[7]), 0.01, 0.055, 900.0])
+	var fall := float(z[3])
 	var patter: Array = []   # at most a few dry drops landing after it: ticks, no tone
 	for k in rng.randi_range(2, 4):
 		patter.append([rng.randf_range(0.24, 0.42), rng.randf_range(0.1, 0.2)])
@@ -210,7 +223,7 @@ func _splash(n: int) -> Array:
 				grain = rng.randf_range(0.3, 1.0)
 			grain *= 0.996
 			x[i] = (rng.randf() * 2.0 - 1.0) * (0.35 + grain) * minf(t / 0.012, 1.0) * exp(-maxf(t - 0.055, 0.0) / fall)
-		add(o, highpass(lowpass(x, 8500.0), 1900.0), 2.1, 0.005)
+		add(o, highpass(lowpass(x, float(z[1])), float(z[0])), float(z[2]), 0.005)
 		for q: Array in picks:
 			var y := highpass(onset(str(q[0]), c, float(q[1]), int(0.3 * R)), float(q[5]))
 			for i in y.size():
