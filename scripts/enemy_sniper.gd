@@ -4,8 +4,8 @@ extends Cowboy
 ##
 ## Its shots can't be parried (parryable = false, and it never uses the parry path at all). Instead each
 ## shot is telegraphed for AIM_T seconds: a red scope glint and a red sight line that follows you, then
-## LOCK_T before the shot the line goes solid and stops following: step off it (or into cover) and the
-## round misses. Red instead of the usual gold/cyan glint, no parry ring on the HUD (it never sets aim_t),
+## LOCK_T before the shot the line goes solid and stops following: step off it and the round
+## misses. Get behind something at any point and it lowers the rifle (Cowboy._can_shoot). Red instead of the usual gold/cyan glint, no parry ring on the HUD (it never sets aim_t),
 ## and the first time it aims a banner says the pan won't help. Pan and kick can't one-shot it: it is braced
 ## (no ragdoll, no knock-back off the platform) and a parry hit is capped. Bullets (and blasts) kill it.
 
@@ -108,6 +108,11 @@ func _physics_process(delta: float) -> void:
 	if burn_t > 0.0 or G.state != "play":
 		snipe_t = 0.0
 		cd = 1.5
+		return
+	if not _can_shoot():   # you got behind something: it lowers the rifle and waits for you
+		snipe_t = 0.0
+		locked = false
+		cd = randf_range(0.6, 1.2)
 		return
 	snipe_t -= delta
 	if not locked and snipe_t <= LOCK_T:

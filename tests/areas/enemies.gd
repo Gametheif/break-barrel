@@ -109,6 +109,11 @@ func tests(t, m, p) -> void:
 			break
 	t.check("fires_from_cover", aimed_seen, "act=%s phase=%d" % [c.act.name if c.act else "-", c.phase])
 
+	# --- no shot without a clear line: behind a wall, a crate or a barrel it never aims, aiming stops (no
+	# parry ring) as soon as you get behind one, and a parry then catches nothing; window glass doesn't stop it
+	await _clear_line_tests(t, m, p)
+	p.reset(Vector3(11.5, 0, 66.5))
+
 	# --- cover that no longer hides it (you walked round) is given up
 	var old: Vector3 = c.cover.get("pos", c.global_position)
 	p.reset(old + Vector3(0, 0, -3.5))   # walk round to the far side of its cover
@@ -396,3 +401,57 @@ func shots(t, m, p, path: String) -> void:
 	await t._snap(path, "panic_run", func(): pass, 2)
 	Cowboy.PANIC_CHANCE = 0.1
 	t._clear(m)
+
+
+func _clear_line_tests(t, m, p) -> void:
+	var fl := StaticBody3D.new()   # open ground high above the map
+	fl.collision_layer = G.L_WORLD
+	var cs := CollisionShape3D.new()
+	var bs := BoxShape3D.new()
+	bs.size = Vector3(40, 1, 40)
+	cs.shape = bs
+	fl.add_child(cs)
+	m.add_child(fl)
+	fl.global_position = Vector3(18, 89.5, 40)
+	var at := Vector3(18, 90, 40)
+	var res := ""
+	var ok := true
+	for layer in [G.L_WORLD, G.L_PROP]:
+		p.reset(at)
+		var e: Cowboy = m.spawn_cowboy("gunslinger", at + Vector3(0, 0, -8), 7, true)
+		e.cd = 99.0
+		await t.frames(10)
+		# in the open it aims
+		e.cd = 0.0
+		await t.frames(15)
+		var open_aim: bool = e.aim_t > 0.0
+		# a block drops in between: the aim stops, the raised pan catches nothing
+		var w := StaticBody3D.new()
+		w.collision_layer = layer
+		var wc := CollisionShape3D.new()
+		var wb := BoxShape3D.new()
+		wb.size = Vector3(3, 3, 0.5)
+		wc.shape = wb
+		w.add_child(wc)
+		m.add_child(w)
+		w.global_position = at + Vector3(0, 1.5, -3)
+		await t.frames(3)
+		var stopped: bool = e.aim_t <= 0.0
+		e.cd = 0.0
+		var aimed := false
+		p.parry_cd = 0.0
+		p.try_parry()
+		for i in 90:
+			await t.frames(1)
+			aimed = aimed or e.aim_t > 0.0
+		var safe: bool = p.hp == 100.0 and not e.dead and p.pan_glow <= 0.0
+		w.queue_free()
+		e.los_t = 0.0
+		await t.frames(50)
+		var again: bool = e.aim_t > 0.0 or e.cd > 0.6   # (aims again, or has already fired)
+		res += " [layer %d open=%s stopped=%s aimed_blocked=%s safe=%s again=%s]" % [layer, open_aim, stopped, aimed, safe, again]
+		ok = ok and open_aim and stopped and not aimed and safe and again
+		e.queue_free()
+		await t.frames(2)
+	t.check("no_shot_without_clear_line", ok, res)
+	fl.queue_free()

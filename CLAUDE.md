@@ -93,6 +93,8 @@ Everything is created in code; `main.tscn` is just a Node3D with `scripts/main.g
   types are `scripts/enemy_<type>.gd` (extends Cowboy, stats in `Cowboy.EXTRA_TYPES`); `main.spawn_cowboy` picks
   the script by type. `Cowboy.parryable = false` makes its shots unparryable. Force features in a run with
   `-- --seed=N --features=a,b`.
+- Enemies only aim and fire with a clear line to the player (`Cowboy._can_shoot()`, checked every physics frame while
+  aiming; crates and barrels block, glass doesn't). Losing it cancels the aim, and with it the parry ring. No blind fire.
 - Enemy voices (the user's own recordings, the ONLY enemy voices: no synthesised or library ones):
   `audio/vo/<character>/*.tres` (AudioStreamRandomizer pools), played through `character_voice.gd`
   (`CharacterVoice`: one voice per enemy, priorities, cooldowns) and the autoload `ScreamLimiter` (max 3 at once).

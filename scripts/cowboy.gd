@@ -2,14 +2,15 @@ class_name Cowboy extends CharacterBody3D
 ## Outlaw AI, built like F.E.A.R.'s soldiers (Orkin, GDC 2006): sensors fill a working memory (sees you,
 ## where you were last seen, being shot at, being aimed at, is my cover still hiding me), the most
 ## relevant goal (flee > dodge > kill > search) is handed to a GOAP planner (goap.gd), which picks the
-## cheapest chain of actions: run to cover then pop out (or blind-fire) from it, fight in the open,
+## cheapest chain of actions: run to cover then pop out to fire from it, fight in the open,
 ## search your last known spot, dodge, flee. Cover spots are found on the fly: a spot behind a wall or
 ## crate that hides it from you, with a corner to lean out of or low enough to stand up and fire over.
 ## Each spot is claimed by one outlaw. A squad (outlaws of one section) shares what it sees, and every so
 ## often one outlaw advances to closer cover while another lays down suppressing fire: the "flanking"
 ## players remember from F.E.A.R. is mostly this cover-to-cover advance. No grenades.
 ## Every shot is telegraphed: its gun glints for G.AIM seconds before firing. That glint is the player's
-## parry cue. Up close (under 5 m, in your view) an outlaw has a PANIC_CHANCE to lose its nerve: it runs
+## parry cue. It only aims and fires with a clear line to you (_can_shoot: walls, crates and barrels block it,
+## window glass doesn't); lose that line while it aims and it lowers the gun, so no ring and no parry. Up close (under 5 m, in your view) an outlaw has a PANIC_CHANCE to lose its nerve: it runs
 ## screaming and flailing to cover about 10 m away, cowers a moment, then fights on.
 
 const TYPES := {
@@ -133,7 +134,7 @@ var bad_spots: Array = []          # [pos, until]: spots that failed (blocked, f
 var known_pos := Vector3.ZERO      # where it thinks you are
 var known_t := -99.0
 var under_fire := 0.0
-var suppress_t := 0.0              # squad order: lay down fire (shoots faster, blind-fires)
+var suppress_t := 0.0              # squad order: lay down fire (shoots faster)
 var advance := false               # squad order: move up to closer cover
 var reckless := false              # some outlaws fight in the open rather than hide
 var dodge_cd := 0.0
@@ -144,7 +145,6 @@ var panic_armed := true
 var flee_to := Vector3.ZERO
 var flee_via := Vector3.ZERO      # waypoint round the cover on the way there
 var flail_t := 0.0
-var acc_mul := 1.0
 # ---- voice: the user's recordings, and nothing else (audio/vo/<character>/, played by CharacterVoice) ----
 const VO := "res://audio/vo/regular_enemy/vo_enemy_%s.tres"
 static var vo_cache := {}
@@ -174,7 +174,6 @@ func _ready() -> void:
 		ACTIONS = [
 			Goap.Action.new("goto_cover", {}, {"in_cover": true}, 2.0),
 			Goap.Action.new("attack_cover", {"in_cover": true, "known": true}, {"enemy_hurt": true}, 1.0),
-			Goap.Action.new("blind_fire", {"in_cover": true, "known": true}, {"enemy_hurt": true}, 3.0),
 			Goap.Action.new("attack_open", {"known": true}, {"enemy_hurt": true}, 5.0),
 			Goap.Action.new("search", {}, {"known": true}, 1.0),
 			Goap.Action.new("dodge", {}, {"dodged": true}, 1.0),
@@ -723,7 +722,10 @@ func _physics_process(delta: float) -> void:
 	if strafe_t <= 0.0:
 		strafe = -1.0 if randf() < 0.5 else 1.0
 		strafe_t = randf_range(1.0, 2.5)
-	if aim_t > 0.0:
+	if aim_t > 0.0 and not _can_shoot():   # you got behind something: lower the gun (the parry ring goes too)
+		aim_t = 0.0
+		cd = randf_range(0.3, 0.6)
+	elif aim_t > 0.0:
 		aim_t -= delta
 		if aim_t <= 0.0:
 			aim_t = 0.0
@@ -746,7 +748,7 @@ func _physics_process(delta: float) -> void:
 		turn = 10.0
 		sp *= 1.35
 	elif roof:   # rooftop riflemen hold their spot and shoot
-		if aim_t <= 0.0 and cd <= 0.0 and los and dist < (T.range as Vector2).y + 6.0 and _may_fire():
+		if aim_t <= 0.0 and cd <= 0.0 and los and dist < (T.range as Vector2).y + 6.0 and _may_fire() and _can_shoot():
 			_start_aim()
 	else:
 		_squad()
@@ -852,7 +854,34 @@ func _sense(dist: float) -> void:
 func _has_los() -> bool:
 	var from := global_position + Vector3.UP * (1.5 - CROUCH_DROP * crouch) * s
 	var to := G.player.global_position + Vector3.UP * Player.EYE
-	return G.ray(from, to, G.L_WORLD).is_empty()
+	return _clear(from, to)
+
+
+## Nothing solid between two points: walls, crates and barrels block, window glass doesn't (it sees and
+## shoots through that).
+func _clear(from: Vector3, to: Vector3) -> bool:
+	var ex: Array[RID] = []
+	for k in 6:
+		var h := G.ray(from, to, WALLS, ex)
+		if h.is_empty():
+			return true
+		if not h.collider is Glass:
+			return false
+		ex.append(h.rid)
+	return false
+
+
+## Where its shots start: the gun shoulder, so a barrel poking through a thin wall doesn't count as clear.
+func _shoulder() -> Vector3:
+	var d := G.player.global_position - global_position   # (as it stands when turned to you)
+	return global_position + Vector3.UP * (1.32 - CROUCH_DROP * crouch) * s + Vector3(-d.z, 0, d.x).normalized() * 0.26 * s
+
+
+## May it shoot at you right now: it sees your eyes, and the bullet's way to your chest is clear.
+func _can_shoot() -> bool:
+	var sh := _shoulder()
+	var mid := Vector3(global_position.x, sh.y, global_position.z)
+	return _has_los() and _clear(mid, sh) and _clear(sh, G.player.global_position + Vector3.UP * 1.3)
 
 
 ## A spot hides an outlaw if both its head (crouched) and its legs are out of your sight.
@@ -924,9 +953,7 @@ func _valid(a: Goap.Action) -> bool:
 func _cost(a: Goap.Action) -> float:
 	match a.name:
 		"attack_cover":
-			return 1.0 + (3.0 if under_fire > 0.0 else 0.0) + (2.5 if suppress_t > 0.0 else 0.0)
-		"blind_fire":
-			return 3.0 - (1.0 if suppress_t > 0.0 else 0.0)
+			return 1.0 + (3.0 if under_fire > 0.0 else 0.0)
 		"attack_open":
 			return 2.5 if reckless or pdist < (T.range as Vector2).x else 6.0
 	return a.cost
@@ -992,10 +1019,10 @@ func _run(delta: float, to: Vector3, dist: float) -> Vector3:
 			if act_t > act_max:
 				cover_bad = true
 			return _toward(cover.pos)
-		"attack_cover", "blind_fire":
-			return _fire_from_cover(delta, act.name == "blind_fire", u)
+		"attack_cover":
+			return _fire_from_cover(delta)
 		"attack_open":
-			if aim_t <= 0.0 and cd <= 0.0 and los and dist < (T.range as Vector2).y + 6.0 and _may_fire():
+			if aim_t <= 0.0 and cd <= 0.0 and los and dist < (T.range as Vector2).y + 6.0 and _may_fire() and _can_shoot():
 				_start_aim()
 				phase = 1
 			if aim_t <= 0.0 and (phase == 1 or act_t > 2.5):
@@ -1047,9 +1074,8 @@ func _open_move(u: Vector3, dist: float) -> Vector3:
 
 
 ## In cover: stay hidden (crouched behind low cover) until the gun is ready, then lean out of the corner
-## or stand up over the cover, aim (the glint), fire, and duck back. Blind fire only half leans out:
-## less of it shows, and it hits far less.
-func _fire_from_cover(_delta: float, blind: bool, u: Vector3) -> Vector3:
+## or stand up over the cover, aim (the glint), fire, and duck back.
+func _fire_from_cover(_delta: float) -> Vector3:
 	cover_t += _delta
 	var spot: Vector3 = cover.pos
 	var low: bool = cover.low
@@ -1065,24 +1091,16 @@ func _fire_from_cover(_delta: float, blind: bool, u: Vector3) -> Vector3:
 		1:
 			var peek: Vector3 = cover.peek
 			var tgt := spot
-			if blind:
-				if low:
-					tgt = spot
-				elif peek != Vector3.INF:
-					tgt = spot.lerp(peek, 0.45)
-				else:
-					tgt = spot + Vector3(-u.z, 0, u.x) * 0.35 * (1.0 if flank >= 0.0 else -1.0)
-			elif peek != Vector3.INF:
+			if peek != Vector3.INF:
 				tgt = peek
-			crouch_want = (0.45 if blind else 0.0) if low else 0.0
+			crouch_want = 0.0
 			var d := tgt - global_position
 			d.y = 0.0
 			if d.length() < 0.3 and absf(crouch - crouch_want) < 0.1:
-				if blind or _has_los():
-					acc_mul = 0.4 if blind else 1.0
+				if _can_shoot():
 					_start_aim()
 					phase = 2
-				else:
+				elif act_t > 1.5:
 					cover_bad = true   # the way out no longer sees you
 				return Vector3.ZERO
 			if act_t > 2.5:
@@ -1275,7 +1293,8 @@ func _find_cover(mode: int) -> Dictionary:
 			var slack := Vector3(-dir.z, 0, dir.x) * 0.35
 			if not (_hidden(node) and _hidden(node + slack) and _hidden(node - slack)):
 				continue
-			var low := G.ray(eye, node + Vector3.UP * 1.55 * s, WALLS).is_empty()
+			var low := G.ray(eye, node + Vector3.UP * 1.55 * s, WALLS).is_empty() \
+				and G.ray(pp + Vector3.UP * 1.3, node + Vector3.UP * 1.25 * s, WALLS).is_empty()   # and can fire over it
 			var peek := node if low else _peek(node, dir, eye)
 			if peek == Vector3.INF and mode != 2:
 				sc += 4.0
@@ -1322,13 +1341,15 @@ func _walkable(a: Vector3, b: Vector3) -> bool:
 func _peek(node: Vector3, dir: Vector3, eye: Vector3) -> Vector3:
 	var perp := Vector3(-dir.z, 0, dir.x) * (1.0 if flank >= 0.0 else -1.0)
 	var knee := Vector3.UP * 0.5
+	var gun := (Vector3.UP * 1.32 + Vector3(-dir.z, 0, dir.x) * 0.26) * s
 	for k in [1.0, -1.0]:
 		var sd: Vector3 = perp * k
-		for w in [0.9, 1.3, 1.7]:
+		for w in [0.9, 1.3, 1.7, 2.1]:
 			var p: Vector3 = node + sd * w
 			# it must see you from there and from a little short of there (it never stops exactly on the spot)
 			if G.ray(node + knee, p + knee + sd * 0.3, WALLS).is_empty() and G.ray(eye, p + Vector3.UP * 1.5 * s, WALLS).is_empty() \
-					and G.ray(eye, p - sd * 0.35 + Vector3.UP * 1.5 * s, WALLS).is_empty():
+					and G.ray(eye, p - sd * 0.35 + Vector3.UP * 1.5 * s, WALLS).is_empty() \
+					and G.ray(eye - Vector3.UP * (Player.EYE - 1.3), p - sd * 0.35 + gun, WALLS).is_empty():   # its gun clears the corner too
 				return p
 	return Vector3.INF
 
@@ -1417,7 +1438,7 @@ func shoot() -> void:
 	Fx.burst(mz, 3, Color(1.2, 0.75, 0.3), 2.0, 0.08, 0.1, {"add": true, "dir": d, "spread": 20.0})
 	Fx.burst(mz, 3, Color(0.82, 0.8, 0.76, 0.22), 0.8, 1.0, 0.13, {"grow": true, "dir": d, "spread": 30.0})   # powder smoke
 	var ex: Array[RID] = [get_rid()]
-	var hit_ := G.shot_ray(mz, tgt - d * 0.4, G.L_WORLD | G.L_PROP, ex)
+	var hit_ := G.shot_ray(_shoulder(), tgt, G.L_WORLD | G.L_PROP, ex)   # (breaks window glass on the way; _can_shoot says the rest is clear)
 	if hit_:
 		_shot_trail(mz, hit_.position)
 		Fx.sparks(hit_.position, hit_.normal, 4)
@@ -1428,8 +1449,7 @@ func shoot() -> void:
 		G.player.parried(self, mz)
 		return
 	var hspeed := Vector2(G.player.velocity.x, G.player.velocity.z).length()
-	var chance: float = (T.acc - dist * 0.012 - (0.2 if hspeed > 3.0 else 0.0) - (0.0 if G.player.is_on_floor() else 0.15)) * acc_mul
-	acc_mul = 1.0
+	var chance: float = (T.acc - dist * 0.012 - (0.2 if hspeed > 3.0 else 0.0) - (0.0 if G.player.is_on_floor() else 0.15))
 	if randf() < chance:
 		_shot_trail(mz, tgt - d * 0.6)
 		G.player.hurt(T.dmg, global_position)
