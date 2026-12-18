@@ -7,8 +7,8 @@ extends SceneTree
 ## a big bolt-action rifle under it, a sub thump (a falling sine) and a tail (a rifle's echo, pitched down and
 ## compressed so it stays). Then some get their own thing on top: scrap metal, a splash, a match strike.
 ## The near recordings have hardly any low end; the weight is all in the mid-distance and rifle ones.
-## SRC_DIR holds raw files under the names in SHOTS, hit_NN.ogg, and for the Kindling Coach water_splash-01/04,
-## impactsplat05 and ignition (.wav). See sounds/CREDITS.txt.
+## SRC_DIR holds raw files under the names in SHOTS, hit_NN.ogg, and for the Kindling Coach wet_towel_on_body-08,
+## 15, 17, 18, 23, 30, impactsplat01, 06 and ignition (.wav). See sounds/CREDITS.txt.
 
 const R := 48000.0
 const SHOTS := {   # file -> start of each shot, seconds
@@ -35,7 +35,7 @@ const GUNS := {
 		"sub": [[98.0, 46.0, 0.24, 0.75]], "len": 0.85, "shape": [0.11, 0.18, 1.1], "drive": 1.4, "takes": 5},
 	"gun_oil": {"crack": ["sg_cd_near", 1.0, 0.8], "body": [["sg_cd_mid", 0.88, 1.0]],
 		"rifle": [["r_tikka_mid", 0.80, 0.4]], "tail": [],
-		"sub": [[92.0, 42.0, 0.28, 0.8]], "len": 1.5, "shape": [0.11, 0.17, 1.2], "drive": 1.5, "takes": 4, "extra": "splash", "extra_gain": 0.45},
+		"sub": [[92.0, 42.0, 0.28, 0.8]], "len": 1.1, "shape": [0.11, 0.17, 1.2], "drive": 1.5, "takes": 4, "extra": "splash", "extra_gain": 0.54},
 	"gun_match": {"crack": ["sg_nova_near", 1.0, 0.9], "body": [["sg_mos_mid", 0.88, 1.0]],
 		"rifle": [["r_tikka_mid", 0.80, 0.4]], "tail": [],
 		"sub": [[92.0, 42.0, 0.28, 0.8]], "len": 1.4, "shape": [0.11, 0.17, 1.2], "drive": 1.5, "takes": 4, "extra": "strike", "extra_gain": 0.36},
@@ -182,45 +182,60 @@ func _scrap(n: int) -> Array:
 	return [highpass(l, 500.0), highpass(r, 500.0)]
 
 
-## Oil thrown out of the barrel: a wet slap, a sheet of spray, then blobs and drops (a drop's bubble is a short
-## chirp that rises in pitch).
+## Each take of the oil throws it differently: [spray from Hz, to Hz, level, dies away over (s), between slaps (s),
+## slaps' pitch, slaps' level, squish's level].
+const SLOSH := [
+	[1900.0, 8500.0, 2.1, 0.07, 0.018, 1.0, 1.0, 0.9],    # even
+	[3200.0, 12000.0, 2.6, 0.05, 0.010, 1.35, 0.8, 0.5],  # thin, sharp, quickest
+	[1300.0, 5500.0, 1.9, 0.08, 0.026, 0.75, 1.3, 1.3],   # heavy, thick
+	[2300.0, 10000.0, 1.7, 0.06, 0.038, 1.1, 1.5, 0.6],   # ragged: the slaps just apart
+]
+var sloshes := 0
+
+
+## Oil thrown out of the barrel: one fast, harsh slap of liquid, over in a third of a second. Only noise and the hard
+## first instant of wet slaps, never anything that bubbles or has a pitch (no drops, no water poured: the user heard
+## a toy water gun in that).
 func _splash(n: int) -> Array:
+	var slaps := ["wet_towel_on_body-23", "wet_towel_on_body-17", "wet_towel_on_body-08", "wet_towel_on_body-15",
+		"wet_towel_on_body-18", "wet_towel_on_body-30"]
+	var wet := ["impactsplat01", "impactsplat06"]
+	var z: Array = SLOSH[sloshes % SLOSH.size()]
+	var first := sloshes * 2 + int(sloshes >= 3)
+	sloshes += 1
+	var picks: Array = []   # [file, pitch, gain, at, dies away over, highpass]: the same on both sides
+	for k in 3:   # three slaps almost on top of each other: a sheet of liquid, not one clap
+		picks.append([slaps[(first + k * 2 + int(k == 2)) % slaps.size()], rng.randf_range(0.93, 1.07) * float(z[5]), [1.0, 0.85, 0.7][k] * float(z[6]),
+			0.004 + k * rng.randf_range(0.9, 1.1) * float(z[4]), 0.05, 500.0])
+	picks.append([wet[sloshes % 2], rng.randf_range(1.05, 1.3), float(z[7]), 0.01, 0.055, 900.0])
+	var fall := float(z[3])
+	var patter: Array = []   # at most a few dry drops landing after it: ticks, no tone
+	for k in rng.randi_range(2, 4):
+		patter.append([rng.randf_range(0.24, 0.42), rng.randf_range(0.1, 0.2)])
 	var out: Array = []
 	for c in 2:
 		var o := silence(n)
-		var x := silence(int(0.75 * R))
-		var wob := 0.5
-		var to := 0.5
+		var x := silence(int(0.42 * R))   # the spray: wide hiss torn into fine grains
+		var grain := 0.0
 		for i in x.size():
 			var t := i / R
-			if i % 420 == 0:
-				to = rng.randf_range(0.25, 1.0)
-			wob += (to - wob) * 0.006
-			x[i] = (rng.randf() * 2.0 - 1.0) * wob * (minf(t / 0.05, 1.0) * exp(-maxf(t - 0.05, 0.0) / 0.15))
-		add(o, highpass(lowpass(x, 4200.0), 700.0), 1.7, 0.05)
-		var slap := silence(int(0.09 * R))
-		for i in slap.size():
-			slap[i] = (rng.randf() * 2.0 - 1.0) * exp(-i / R / 0.02)
-		add(o, highpass(lowpass(slap, 1500.0), 250.0), 1.6, 0.055)
-		for k in 60:
-			var t0 := 0.06 + pow(rng.randf(), 1.5) * 1.05
-			var big := pow(rng.randf(), 2.0)
-			var f := lerpf(2300.0, 380.0, big) * rng.randf_range(0.8, 1.2)
-			var tau := lerpf(0.008, 0.034, big)
-			var drop := silence(int(tau * 5.0 * R))
-			var ph := 0.0
-			var rise := rng.randf_range(0.5, 1.6)
-			for i in drop.size():
-				var t := i / R
-				ph += TAU * f * (1.0 + rise * t / (tau * 5.0)) / R
-				drop[i] = sin(ph) * minf(t / 0.0012, 1.0) * exp(-t / tau)
-			add(o, drop, rng.randf_range(0.12, 0.42) * exp(-(t0 - 0.06) / 0.6), t0)
-		# the real thing among it: a heavy glop, then water thrown about
-		add(o, highpass(raw("impactsplat05", c, 0.8, int(0.9 * R)), 250.0), 0.9, 0.05)
-		add(o, raw("water_splash-01", c, 0.72, int(1.2 * R)), 0.6, 0.075)
-		add(o, raw("water_splash-04", c, 0.6, int(0.6 * R)), 0.5, 0.3 + rng.randf() * 0.15)
+			if rng.randf() < 0.03:
+				grain = rng.randf_range(0.3, 1.0)
+			grain *= 0.996
+			x[i] = (rng.randf() * 2.0 - 1.0) * (0.35 + grain) * minf(t / 0.012, 1.0) * exp(-maxf(t - 0.055, 0.0) / fall)
+		add(o, highpass(lowpass(x, float(z[1])), float(z[0])), float(z[2]), 0.005)
+		for q: Array in picks:
+			var y := highpass(onset(str(q[0]), c, float(q[1]), int(0.3 * R)), float(q[5]))
+			for i in y.size():
+				y[i] *= exp(-i / R / float(q[4]))
+			add(o, y, float(q[2]), float(q[3]))
+		for q: Array in patter:
+			var tick := silence(int(0.006 * R))
+			for i in tick.size():
+				tick[i] = (rng.randf() * 2.0 - 1.0) * exp(-i / R / 0.0015)
+			add(o, highpass(tick, 2500.0), float(q[1]), float(q[0]))
 		for i in n:
-			o[i] = tanh(o[i] * 1.0)
+			o[i] = tanh(o[i] * 1.3)
 		out.append(o)
 	return out
 
@@ -295,6 +310,20 @@ func raw(file: String, channel: int, pitch: float, n: int) -> PackedFloat32Array
 		cache[file] = load("res://tools/sample_prep.gd").decode(src.path_join(file + ".wav"))
 	var d: Array = cache[file]
 	return resample(d[0][mini(channel, d[0].size() - 1)], 0.0, float(d[1]) / R * pitch, n, 1e9)
+
+
+## A recording from its first loud instant, peak 1.
+func onset(file: String, channel: int, pitch: float, n: int) -> PackedFloat32Array:
+	raw(file, 0, 1.0, 1)   # (into the cache)
+	var d: Array = cache[file]
+	var x: PackedFloat32Array = d[0][mini(channel, d[0].size() - 1)]
+	var pk := 0.0
+	for v in x:
+		pk = maxf(pk, absf(v))
+	var on := 0
+	while absf(x[on]) < pk * 0.25:
+		on += 1
+	return resample(x, maxf(on - 0.001 * float(d[1]), 0.0), float(d[1]) / R * pitch, n, 1e9)
 
 
 func hit(k: int, pitch: float) -> PackedFloat32Array:
@@ -433,6 +462,28 @@ static func stats(w: AudioStreamWAV) -> Dictionary:
 			length = (k + 1) * 0.05
 	return {"low": _db(_power(low, 0, n) / rate), "mid": _db(_power(mid, 0, n) / rate), "high": _db(_power(high, 0, n) / rate),
 		"late": _db(_power(high, int(0.12 * rate), int(0.5 * rate)) / rate), "length": length, "peak": pk}
+
+
+## How a splash sounds, dB. "spray": level of 2-8 kHz from 0.03 to 0.2 s, the slap itself. "gurgle": energy from 300 to
+## 2500 Hz after 0.3 s, where bubbles, drips and poured water go on. "lasts": until 1.5-8 kHz stays under -45 dBFS, s.
+static func splash_stats(w: AudioStreamWAV) -> Dictionary:
+	var d := w.data
+	var ch := 2 if w.stereo else 1
+	var rate := float(w.mix_rate)
+	var x := PackedFloat32Array()
+	x.resize(d.size() / (2 * ch))
+	for i in x.size():
+		x[i] = d.decode_s16(i * 2 * ch) / 32768.0
+	var water := biquad(biquad(x, 2500.0, false, rate), 300.0, true, rate)
+	var sp := biquad(biquad(x, 2000.0, true, rate), 8000.0, false, rate)
+	var h := biquad(biquad(x, 1500.0, true, rate), 8000.0, false, rate)
+	var lasts := 0.0
+	var step := int(rate * 0.02)
+	for s in range(0, h.size() - step, step):
+		if _db(_power(h, s, s + step) / step) > -45.0:
+			lasts = (s + step) / rate
+	return {"spray": _db(_power(sp, int(0.03 * rate), int(0.2 * rate)) / (0.17 * rate)),
+		"gurgle": _db(_power(water, int(0.3 * rate), water.size()) / rate), "lasts": lasts}
 
 
 static func _power(x: PackedFloat32Array, a: int, b: int) -> float:
