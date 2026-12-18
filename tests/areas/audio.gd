@@ -34,18 +34,20 @@ func tests(t, m, p) -> void:
 	var winfo := ""
 	if wok:
 		var wl := wf.data.size() / 2
-		var wh := _rms(wf, 0, 11025)
-		var wt := _rms(wf, wl - 11025, wl)
+		var wh := _rms(wf, 0, 3000)
+		var wt := _rms(wf, wl - 3000, wl)
 		var wa := _rms(wf, 0, wl, 7)
 		# a click at the seam would be a jump from the last sample to the first, bigger than any inside the loop
 		var wd := wf.data
 		var biggest := 0
+		var loud := 0   # clipped samples
 		for i in range(1, wl):
+			loud += int(absi(wd.decode_s16(i * 2)) >= 32000)
 			biggest = maxi(biggest, absi(wd.decode_s16(i * 2) - wd.decode_s16(i * 2 - 2)))
 		var seam := absi(wd.decode_s16(0) - wd.decode_s16(wl * 2 - 2))
-		winfo = "%.1f s, head %d tail %d all %d, seam step %d of max %d, %.0f ms" % [wf.get_length(), wh, wt, wa, seam, biggest, ms]
+		winfo = "%.1f s, head %d tail %d all %d, seam step %d of max %d, clipped %d, %.0f ms" % [wf.get_length(), wh, wt, wa, seam, biggest, loud, ms]
 		wok = wf.loop_mode == AudioStreamWAV.LOOP_FORWARD and wf.loop_end == wl and wf.get_length() >= 6.0 \
-			and wf.get_length() <= 12.0 and wa > 2000.0 and absf(wh - wt) < 0.6 * wa and seam <= biggest and ms < 1500.0
+			and wf.get_length() <= 12.0 and wa > 2000.0 and absf(wh - wt) < 0.25 * wa and loud < 20 and seam <= biggest and ms < 1500.0
 	t.check("waterfall_loop", wok, winfo)
 	var a = Sfx.ambience
 	t.check("amb_exists", a != null)
@@ -74,7 +76,7 @@ func tests(t, m, p) -> void:
 			ok = false
 			info += "%s %.0fs head %d tail %d all %d; " % [n, w.get_length(), head, tail, all]
 	t.check("amb_stems_long_seamless", ok and lens.size() == a.STEMS.size(), info)
-	await t.frames(10)
+	await _drawn(t, 10)
 	t.check("amb_playing", (a.players["rumble"] as AudioStreamPlayer).playing and (a.players["cicadas"] as AudioStreamPlayer).playing and a.fade > 0.0)
 	await _ducking(t, a)
 	# every start is a different day: new seed, mood and start points
@@ -86,13 +88,13 @@ func tests(t, m, p) -> void:
 	t.check("amb_restart_differs", s1 != a.seed_used and st1.rumble != a.starts.rumble and m1.wind != a.mood.wind)
 	# Balatro-style versions: outlaws about -> "fight": the bugs hush; all gone -> "play" again
 	var c = m.spawn_cowboy("gunslinger", Vector3(11.5, 0, 40.0), 1, false)
-	await t.frames(3)
+	await _drawn(t, 3)
 	var fight: bool = a.ctx == "fight"
 	for i in 40:
 		a.step(0.25)   # 10 s of crossfade
 	var hushed: bool = a.cur.cicadas < 0.3 and a.cur.whoosh > 0.9
 	t._clear(m)
-	await t.frames(3)
+	await _drawn(t, 3)
 	var back: bool = a.ctx == "play"
 	for i in 40:
 		a.step(0.25)
@@ -107,29 +109,36 @@ func tests(t, m, p) -> void:
 	var from := "" if v == null else v.stream.resource_path
 	t.check("player_death_wins_over_hurt", v != null and from.begins_with("res://audio/vo/regular_enemy/hurt/")
 			and _playing("player_hurt").is_empty(), "%d playing, %s" % [dying.size(), from.get_file()])
-	await t.frames(3)
+	await _drawn(t, 3)
 	var dead: bool = a.ctx == "over"
 	if v:   # the game is paused from the moment you die: the sound must still run to its end
 		var paused: bool = m.get_tree().paused
 		var len := v.stream.get_length() / v.pitch_scale
 		var t2 := Time.get_ticks_msec()
 		while v.playing and Time.get_ticks_msec() - t2 < 5000:
-			await t.frames(1)
+			await _drawn(t, 1)
 		var took := (Time.get_ticks_msec() - t2) / 1000.0
 		t.check("player_death_plays_while_paused", paused and m.get_tree().paused and took > len - 0.5 and took < len + 0.5,
 				"%.2f s of %.2f" % [took, len])
 	m.overlay_click()
-	await t.frames(3)
+	await _drawn(t, 3)
 	t.check("amb_checkpoint_restarts", dead and a.restarts == r0 + 1 and a.seed_used != sd)
 	# a reloaded scene (a new Main) starts a new day too
 	a.main_id = -1
-	await t.frames(2)
+	await _drawn(t, 2)
 	t.check("amb_new_game_restarts", a.restarts == r0 + 2)
 	for arg in OS.get_cmdline_user_args():   # --amb-preview=DIR: write WAVs to listen to
 		if arg.begins_with("--amb-preview="):
 			a.preview(arg.substr(14))
 			(Sfx.streams["waterfall"] as AudioStreamWAV).save_to_wav(arg.substr(14) + "/waterfall_loop.wav")
 			a.restart()
+
+
+## Waits for whole game frames. t.frames() waits for physics frames, and a busy machine runs several of those in a
+## row without a single _process in between, so the ambience would not have seen the change yet.
+func _drawn(t, n: int) -> void:
+	for i in n:
+		await t.get_tree().process_frame
 
 
 ## The Sfx players now playing a take from one of its groups.

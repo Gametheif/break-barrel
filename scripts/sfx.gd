@@ -305,6 +305,7 @@ static func waterfall(secs := 9.0, seed_ := 0) -> AudioStreamWAV:
 	var buf := PackedFloat32Array()
 	buf.resize(total)
 	var k_roar := 1.0 - exp(-TAU * 420.0 / RATE)
+	var k_deep := 1.0 - exp(-TAU * 45.0 / RATE)
 	var k_lo := 1.0 - exp(-TAU * 550.0 / RATE)
 	var k_hi := 1.0 - exp(-TAU * 1900.0 / RATE)
 	var k_sp := 1.0 - exp(-TAU * 3200.0 / RATE)
@@ -312,6 +313,7 @@ static func waterfall(secs := 9.0, seed_ := 0) -> AudioStreamWAV:
 	var brown := 0.0
 	var roar := 0.0
 	var roar2 := 0.0
+	var deep := 0.0   # what is below the roar: only makes the level lurch, so it is taken out
 	var lo := 0.0
 	var hi := 0.0
 	var sp := 0.0
@@ -324,6 +326,7 @@ static func waterfall(secs := 9.0, seed_ := 0) -> AudioStreamWAV:
 		brown = brown * 0.996 + x * 0.06
 		roar += (brown - roar) * k_roar
 		roar2 += (roar - roar2) * k_roar
+		deep += (roar2 - deep) * k_deep
 		lo += (x - lo) * k_lo
 		hi += (x - hi) * k_hi
 		sp += (x - sp) * k_sp
@@ -338,17 +341,29 @@ static func waterfall(secs := 9.0, seed_ := 0) -> AudioStreamWAV:
 		var s := lerpf(surge[k], surge[(k + 1) % 4], 0.5 - 0.5 * cos((u - floorf(u)) * PI))
 		var body := (hi - lo) * (0.65 + 0.35 * turb)
 		var spray := (x - sp) * (0.35 + 0.65 * drops)
-		buf[i] = (roar2 * 5.0 + body * 1.1 + spray * 0.3) * (0.9 + 0.1 * s)
+		buf[i] = ((roar2 - deep) * 5.0 + body * 1.1 + spray * 0.3) * (0.9 + 0.1 * s)
 	for i in xf:
 		var f := float(i) / xf
 		buf[i] = buf[i] * sin(f * PI * 0.5) + buf[len + i] * cos(f * PI * 0.5)
-	var peak := 0.0001
-	for i in len:
-		peak = maxf(peak, absf(buf[i]))
+	# Even level: falling water is steady. A gain curve (one point per block, wrapping round the loop, so it has
+	# no seam of its own) evens out most of the lurches, and every render comes out equally loud.
+	var blocks := int(secs * 16.0)
+	var rms := PackedFloat32Array()
+	rms.resize(blocks)
+	for b in blocks:
+		var e := 0.0
+		var from := b * len / blocks
+		var to := (b + 1) * len / blocks
+		for i in range(from, to):
+			e += buf[i] * buf[i]
+		rms[b] = sqrt(e / (to - from)) + 0.00001
 	var bytes := PackedByteArray()
 	bytes.resize(len * 2)
 	for i in len:
-		bytes.encode_s16(i * 2, int(buf[i] / peak * 0.9 * 32000.0))
+		var bf := float(i) / len * blocks - 0.5 + blocks   # (points sit mid-block)
+		var b0 := int(bf)
+		var level := lerpf(rms[b0 % blocks], rms[(b0 + 1) % blocks], bf - b0)
+		bytes.encode_s16(i * 2, clampi(int(buf[i] / level * 3100.0), -32000, 32000))
 	var w := AudioStreamWAV.new()
 	w.format = AudioStreamWAV.FORMAT_16_BITS
 	w.mix_rate = RATE
