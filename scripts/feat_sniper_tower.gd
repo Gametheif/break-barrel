@@ -1,12 +1,14 @@
 extends RefCounted
 ## Sniper tower set piece (features.gd): a tall wooden lookout tower beside the road in one section, with
-## splayed-free square legs, X bracing, a railed platform with a low plank wall, a shade roof, a ladder up
+## four square legs, X bracing, a small platform with a shin-high rail, a shade roof, a ladder up
 ## one face through a floor hatch, and one sniper (enemy_sniper.gd) on top.
 ##
 ## Map: the tower's 2x2 footprint is "K" (solid to the generator, so the 2-wide route goes around it; on
 ## the ground the legs stand open). It is 3-7 cells off the spine (the reserved 3-wide lane is never touched).
 
-const H := 7.6                    # top of the platform floor (m)
+const H := 6.9                    # top of the platform floor (m)
+const TOP := 7.6                  # top of the shooting box in its middle: where the sniper stands
+const P := 1.2                    # half the width of the platform
 const WOOD := Color(0.5, 0.36, 0.22)
 const DARK := Color(0.38, 0.26, 0.15)
 const PLANK := Color(0.56, 0.41, 0.26)
@@ -15,7 +17,7 @@ const FLAG := Color(0.72, 0.1, 0.08)
 
 static func place(gen: LevelGen) -> Dictionary:
 	var secs := [1, 2, 3, 0, 4]
-	for i in range(secs.size() - 2, 0, -1):   # (the tower section stays last: only if nothing else fits)   # (shuffle with the generator's rng: same seed, same map)
+	for i in range(secs.size() - 2, 0, -1):   # (the generator's rng: same seed, same map; 4 stays last)
 		var k := gen.rng.randi_range(0, i)
 		var tmp: int = secs[i]
 		secs[i] = secs[k]
@@ -102,52 +104,65 @@ static func build(lv: Level, data: Dictionary, bx: ChunkBoxes, glow: ChunkBoxes)
 			bx.add(c + Vector3(0, y, zs * 1.04), Vector3(0.08, blen, 0.04), DARK, Boxes.PLANKS, Vector3(0, 0, -a))
 		bx.add(c + Vector3(-s * 0.99, y, 0), Vector3(0.04, blen, 0.08), DARK, Boxes.PLANKS, Vector3(a, 0, 0))
 		bx.add(c + Vector3(-s * 1.04, y, 0), Vector3(0.04, blen, 0.08), DARK, Boxes.PLANKS, Vector3(-a, 0, 0))
+	# The top is kept open on purpose: the sniper looks steeply down, so whatever stands at the platform's
+	# edge hides a whole ring of ground from it. It stands on a shooting box (TOP) in the middle of a small
+	# floor, the rail is shin-high, and the roof hangs on two posts on the side away from the road; its
+	# struts start above eye level. Every board up here has collision of its own shape and nothing more
+	# (one invisible box per railing used to wall the sniper in). Tests: sniper_tower_open_view*.
 	# joists under the floor
 	for xx in [-0.85, 0.85]:
-		bx.add(c + Vector3(xx, H - 0.24, 0), Vector3(0.16, 0.2, 2.9), DARK, Boxes.PLANKS)
-	# the floor, with a hatch over the ladder (x 0.72..1.28 on the ladder side, z -0.32..0.32)
+		bx.add(c + Vector3(xx, H - 0.24, 0), Vector3(0.16, 0.2, 2.3), DARK, Boxes.PLANKS)
+	# the floor, with a notch over the ladder (the last 0.48 m on the ladder side, z -0.32..0.32)
 	var fy := H - 0.07
-	bx.add(c + Vector3(-s * 0.39, fy, 0), Vector3(2.22, 0.14, 3.0), PLANK, Boxes.PLANKS)
-	bx.add(c + Vector3(s * 1.39, fy, 0), Vector3(0.22, 0.14, 3.0), PLANK, Boxes.PLANKS)
+	_board(lv, bx, c + Vector3(-s * 0.24, fy, 0), Vector3(1.92, 0.14, P * 2.0), PLANK)
 	for zs in [-1.0, 1.0]:
-		bx.add(c + Vector3(s * 1.0, fy, zs * 0.91), Vector3(0.56, 0.14, 1.18), PLANK, Boxes.PLANKS)
-	_col(lv, c + Vector3(0, fy, 0), Vector3(3.0, 0.14, 3.0))
-	# railing: corner posts (up to the roof), middle posts, a low plank wall and a top rail
-	for cx in [-1.42, 1.42]:
-		for cz in [-1.42, 1.42]:
-			var top: float = H + 2.43 - cz * sin(0.1)   # (into the middle of the tipped roof board)
-			bx.add(c + Vector3(cx, (H - 0.1 + top) / 2.0, cz), Vector3(0.1, top - H + 0.1, 0.1), WOOD, Boxes.PLANKS)
-	for m in [Vector2(0, -1.42), Vector2(0, 1.42), Vector2(-1.42, 0), Vector2(1.42, 0)]:
-		bx.add(c + Vector3(m.x, H + 0.475, m.y), Vector3(0.09, 1.15, 0.09), WOOD, Boxes.PLANKS)
+		_board(lv, bx, c + Vector3(s * 0.96, fy, zs * 0.76), Vector3(0.48, 0.14, 0.88), PLANK)
+	# the shooting box the sniper stands on
+	_board(lv, bx, c + Vector3(0, H + (TOP - H) / 2.0, 0), Vector3(0.84, TOP - H, 0.84), WOOD)
+	# shin-high railing: short posts and one thin rail (the two directions 1.5 cm apart in height)
+	var e := P - 0.07
+	for m in [Vector2(s * e, -e), Vector2(s * e, e), Vector2(0, -e), Vector2(0, e)]:
+		_board(lv, bx, c + Vector3(m.x, H + 0.1, m.y), Vector3(0.07, 0.3, 0.07), WOOD)
+	for k in [-1.0, 1.0]:
+		_board(lv, bx, c + Vector3(0, H + 0.22, k * e), Vector3(P * 2.0 - 0.05, 0.045, 0.045), DARK)
+		_board(lv, bx, c + Vector3(k * e, H + 0.235, 0), Vector3(0.045, 0.045, P * 2.0 - 0.05), DARK)
+	# shade roof, rising towards the road, on two posts with struts
+	var tilt := 0.1
+	var ry := H + 3.05
+	var post := ry - e * sin(tilt)   # (into the middle of the tipped roof board)
+	_board(lv, bx, c + Vector3(0, ry, 0), Vector3(2.9, 0.08, 2.9), Color(0.42, 0.29, 0.18), Boxes.SHINGLES, Vector3(0, 0, s * tilt))
 	for zs in [-1.0, 1.0]:
-		bx.add(c + Vector3(0, H + 0.3, zs * 1.44), Vector3(2.72, 0.6, 0.04), PLANK, Boxes.PLANKS)
-		bx.add(c + Vector3(0, H + 1.08, zs * 1.42), Vector3(2.96, 0.06, 0.06), DARK, Boxes.PLANKS)
-		_col(lv, c + Vector3(0, H + 0.55, zs * 1.44), Vector3(3.0, 1.1, 0.1))
-	for xs in [-1.0, 1.0]:
-		bx.add(c + Vector3(xs * 1.44, H + 0.31, 0), Vector3(0.04, 0.6, 2.72), PLANK, Boxes.PLANKS)
-		bx.add(c + Vector3(xs * 1.42, H + 1.095, 0), Vector3(0.06, 0.06, 2.96), DARK, Boxes.PLANKS)
-		_col(lv, c + Vector3(xs * 1.44, H + 0.55, 0), Vector3(0.1, 1.1, 3.0))
-	# shade roof, tipped a little towards the back
-	bx.add(c + Vector3(0, H + 2.43, 0), Vector3(3.5, 0.08, 3.5), Color(0.42, 0.29, 0.18), Boxes.SHINGLES, Vector3(0.1, 0, 0))
+		_board(lv, bx, c + Vector3(-s * e, (H - 0.1 + post) / 2.0, zs * e), Vector3(0.1, post - H + 0.1, 0.1), WOOD)
+		_board(lv, bx, c + Vector3(0, ry - 0.07, zs * e), Vector3(2.7, 0.08, 0.08), DARK, Boxes.PLANKS, Vector3(0, 0, s * tilt))
+		_board(lv, bx, c + Vector3(-s * 0.63, H + 2.59, zs * e), Vector3(1.2, 0.06, 0.05), DARK, Boxes.PLANKS, Vector3(0, 0, s * 0.6))
 	# a red rag on a pole: the sniper's nest is marked from far off
-	bx.add(c + Vector3(1.42, H + 3.05, -1.42), Vector3(0.05, 1.2, 0.05), DARK, Boxes.PLANKS)
-	bx.add(c + Vector3(1.42 + 0.33, H + 3.42, -1.42), Vector3(0.6, 0.34, 0.02), FLAG, Boxes.PLAIN, Vector3(0, 0, -0.08))
-	# lantern hanging under the roof
-	bx.add(c + Vector3(-1.2, H + 2.18, 1.2), Vector3(0.015, 0.36, 0.015), Level.IRON, Boxes.METAL)
-	glow.add(c + Vector3(-1.2, H + 1.92, 1.2), Vector3(0.13, 0.17, 0.13), Color(1.0, 0.7, 0.35))
-	# ladder up the road-side face, through the hatch, ending above the floor as a handhold
-	var lh := H + 1.0
+	bx.add(c + Vector3(-s * e, H + 3.5, -e), Vector3(0.05, 1.2, 0.05), DARK, Boxes.PLANKS)
+	bx.add(c + Vector3(-s * e + 0.33, H + 3.87, -e), Vector3(0.6, 0.34, 0.02), FLAG, Boxes.PLAIN, Vector3(0, 0, -0.08))
+	# lantern hanging under the roof, over the sniper's head
+	bx.add(c + Vector3(-s * 0.8, H + 2.82, 0.85), Vector3(0.015, 0.3, 0.015), Level.IRON, Boxes.METAL)
+	glow.add(c + Vector3(-s * 0.8, H + 2.6, 0.85), Vector3(0.13, 0.17, 0.13), Color(1.0, 0.7, 0.35))
+	# ladder up the road-side face, through the notch, ending at the rail
+	var lh := H + 0.3
 	for zs in [-1.0, 1.0]:
-		bx.add(c + Vector3(s * 1.0, lh / 2.0, zs * 0.24), Vector3(0.06, lh, 0.06), WOOD, Boxes.PLANKS)
+		_board(lv, bx, c + Vector3(s * 1.0, lh / 2.0, zs * 0.24), Vector3(0.06, lh, 0.06), WOOD)
 	var y := 0.3
-	while y < H - 0.3:
+	while y < H - 0.1:
 		bx.add(c + Vector3(s * 1.0, y, 0), Vector3(0.04, 0.04, 0.42), DARK, Boxes.PLANKS)
 		y += 0.32
-	_col(lv, c + Vector3(s * 1.0, lh / 2.0, 0), Vector3(0.08, lh, 0.6))
-	lv.markers.append({"pos": c + Vector3(0, H + 0.05, 0), "type": "sniper", "sec": Level.section_of_row(cell.y + 1.0), "roof": true, "tower": c})
+	_col(lv, c + Vector3(s * 1.0, H / 2.0, 0), Vector3(0.04, H, 0.42))   # (the rungs: too close together to walk through)
+	lv.markers.append({"pos": c + Vector3(0, TOP + 0.05, 0), "type": "sniper", "sec": Level.section_of_row(cell.y + 1.0), "roof": true, "tower": c})
 
 
-static func _col(lv: Level, pos: Vector3, size: Vector3) -> void:
+## A board with collision of exactly its own shape.
+static func _board(lv: Level, bx: ChunkBoxes, pos: Vector3, size: Vector3, col: Color, mat := Boxes.PLANKS, rot := Vector3.ZERO) -> void:
+	bx.add(pos, size, col, mat, rot)
+	_col(lv, pos, size, rot)
+
+
+static func _col(lv: Level, pos: Vector3, size: Vector3, rot := Vector3.ZERO) -> void:
+	var cs := CollisionShape3D.new()
 	var bs := BoxShape3D.new()
 	bs.size = size
-	lv._shape(bs, pos)
+	cs.shape = bs
+	cs.transform = Transform3D(Boxes.rot_basis(rot), pos)
+	lv.body.add_child(cs)
