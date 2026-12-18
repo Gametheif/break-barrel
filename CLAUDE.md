@@ -111,6 +111,8 @@ Everything is created in code; `main.tscn` is just a Node3D with `scripts/main.g
 - Recorded sounds (audio area): `sounds/<folder>/` holds CC0 takes (licences in `sounds/CREDITS.txt`). `Sfx.SAMPLED`
   maps a sound name to a folder (random take, never the same twice; some keep their synth on top); anything not listed stays synthesised. `tools/sample_prep.gd` (run with
   `--script`) analyses raw WAVs and cuts/normalises takes. `Sfx.streams["waterfall"]` is a synthesised 9 s loop.
+  The player's guns and the hits/head bursts are layered offline by `tools/gun_bake.gd` and `tools/hit_bake.gd`. Some
+  sources are CC-BY: their credit lines in `sounds/CREDITS.txt` must stay (and go on a credits screen if there is one).
 
 ## Working in parallel (several agents)
 The project is a git repo (`main` branch). Several agents can work at once, each in its **own git worktree
