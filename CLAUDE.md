@@ -93,6 +93,11 @@ Everything is created in code; `main.tscn` is just a Node3D with `scripts/main.g
   types are `scripts/enemy_<type>.gd` (extends Cowboy, stats in `Cowboy.EXTRA_TYPES`); `main.spawn_cowboy` picks
   the script by type. `Cowboy.parryable = false` makes its shots unparryable. Force features in a run with
   `-- --seed=N --features=a,b`.
+- Enemy voices (the user's own recordings, the ONLY enemy voices: no synthesised or library ones):
+  `audio/vo/<character>/*.tres` (AudioStreamRandomizer pools), played through `character_voice.gd`
+  (`CharacterVoice`: one voice per enemy, priorities, cooldowns) and the autoload `ScreamLimiter` (max 3 at once).
+  The AudioStreamPlayer3D sits directly under the enemy's body, bus `Voice`, max polyphony 1.
+  `audio/vo/annoying_guy/` is for an enemy not in the game yet: keep it, don't delete it as unused.
 - `ambience.gd` (`Sfx.ambience`, audio area): synthesised desert ambience, only wind, sand and bugs (the user
   wants no animals, bells, knocks or other "weird" sounds). Balatro-style: six long stems (73-101 s, different
   lengths, rendered fresh each launch) always play, and each game state is a mix of them (`MIXES`: menu, play,
