@@ -87,6 +87,8 @@ func shots(t, m, p, path: String) -> void:
 		var n := g.global_transform.basis.z
 		if not G.ray(g.global_position + n * 0.3, g.global_position + n * 3.2 + Vector3.UP * 0.3, G.L_WORLD | G.L_PROP):
 			views.append(["world_glass", g.global_position + n * 2.6 + Vector3.UP * 0.3, Vector3(-0.1, atan2(n.x, n.z), 0)])
+			views.append(["world_glass_near", g.global_position + n * 0.8, Vector3(0, atan2(n.x, n.z), 0)])
+			views.append(["world_glass_side", g.global_position + n * 0.7 + g.global_transform.basis.x * 0.9, Vector3(0, atan2(n.x, n.z) + 0.9, 0)])
 			break
 	G.hud.visible = false   # (the pause screen comes up when the test window is not in front)
 	for v: Array in views:
@@ -164,6 +166,12 @@ func _glass_everywhere(t) -> void:
 			bare.append(b.rect)
 	t.check("world_glass_every_building", total > 5 and bare.is_empty() and panes.size() > total * 4,
 		"houses=%d panes=%d without glass=%s" % [total, panes.size(), bare])
+	var near := 9.0   # the four panes of a window, and the next windows, each show another part of the dirt texture
+	for i in mini(panes.size(), 60):
+		for j in range(i + 1, mini(i + 12, panes.size())):
+			var d: Vector2 = (panes[i].dirt_at - panes[j].dirt_at).abs()
+			near = minf(near, Vector2(minf(d.x, Glass.DIRT_SIZE - d.x), minf(d.y, Glass.DIRT_SIZE - d.y)).length())
+	t.check("world_glass_dirt_differs", near > 0.3, "closest two of neighbouring panes are %.2f m apart on the texture" % near)
 
 
 ## Every house is enterable: the only solid buildings left are town walls (1 cell thick) and ones
