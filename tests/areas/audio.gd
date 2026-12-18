@@ -13,7 +13,7 @@ func tests(t, m, p) -> void:
 	# recorded takes: every folder loaded, and the sounds that use them play a recording
 	var want := {"shotgun": 8, "outlaw_gun": 8, "glass": 7, "glass_shard": 4, "wood_break": 4, "player_hurt": 6,
 		"gun_quake": 4, "gun_coach": 4, "gun_scrap": 4, "gun_quad": 5, "gun_oil": 4, "gun_match": 4,
-		"hit": 14, "hit_big": 4, "head": 12}
+		"hit": 14, "hit_big": 4, "head": 12, "parry_ricochet": 12, "parry_hit": 10}
 	var got := {}
 	for f: String in want:
 		got[f] = (Sfx.takes.get(f, []) as Array).size()
@@ -32,7 +32,10 @@ func tests(t, m, p) -> void:
 	_different(t, "gun_oil", 4, 0.35, 1.0)   # (the same shot is under every take; plain re-rolls of one gun measure 0.4-0.6)
 	_different(t, "head", 10, 0.8)
 	_heads(t)
+	_different(t, "parry_hit", 10, 0.4, 1.5)
+	_different(t, "parry_ricochet", 12, 0.4, 1.5)
 	await _pellets(t)
+	await _parries(t)
 	await _loud_moment(t)
 	# the waterfall: a seamless 6-12 s loop, ready at startup, cheap to make
 	var wf: AudioStreamWAV = Sfx.streams.get("waterfall")
@@ -240,6 +243,101 @@ func _heads(t) -> void:
 	t.check("head_hits_at_once_with_weight", late < 0.02 and light > -24.0, "starts within %.0f ms, lightest %.1f dB below 120 Hz" % [late * 1000.0, light])
 
 
+## A parry: one ricochet first, PARRY_GAP later one pan hit, the same in slow motion, never the same one twice in a row,
+## both sharp from their first instant, and loud and clear right after an outlaw's shot.
+func _parries(t) -> void:
+	var rics: Array = Sfx.takes["parry_ricochet"]
+	var pans: Array = Sfx.takes["parry_hit"]
+	var n := Sfx.players.size()
+	# what plays: exactly one of each, started together, no repeats
+	var ok := true
+	var before := [null, null]
+	var seen := {}
+	for k in 60:
+		var first := Sfx.next
+		Sfx.play("parry", 0.001)
+		var two := [Sfx.players[first].stream, Sfx.players[(first + 1) % n].stream]
+		ok = ok and (Sfx.next - first + n) % n == 2 and rics.has(two[0]) and pans.has(two[1]) and two[0] != before[0] and two[1] != before[1]
+		before = two
+		seen[two[0]] = true
+		seen[two[1]] = true
+	t.check("parry_ricochet_then_pan", ok and seen.size() >= 18, "%d of 22 heard in 60 parries" % seen.size())
+	# when they are heard, recorded separately, at normal speed and in the parry's slow motion
+	var caps: Array[AudioEffectCapture] = []
+	for k in 2:
+		AudioServer.add_bus()
+		var bus := AudioServer.bus_count - 1
+		AudioServer.set_bus_name(bus, "ParryTest%d" % k)
+		caps.append(AudioEffectCapture.new())
+		caps[k].buffer_length = 2.0
+		AudioServer.add_bus_effect(bus, caps[k])
+	var scale := Engine.time_scale
+	var slowmo: float = G.slowmo
+	ok = true
+	var info := ""
+	for speed: float in [1.0, 0.25]:
+		for pl: AudioStreamPlayer in Sfx.players:
+			pl.stop()
+		await _drawn(t, 8)
+		G.slowmo = 0.0 if speed == 1.0 else 5.0   # (G sets time_scale from it every frame)
+		Engine.time_scale = speed
+		await _drawn(t, 3)
+		var two: Array = [Sfx.players[Sfx.next], Sfx.players[(Sfx.next + 1) % n]]
+		for k in 2:
+			two[k].bus = "ParryTest%d" % k
+			caps[k].clear_buffer()
+		Sfx.play("parry")
+		var slow := Engine.time_scale
+		await t.get_tree().create_timer(0.5, true, false, true).timeout
+		var at: Array[float] = []
+		for k in 2:
+			var b := caps[k].get_buffer(caps[k].get_frames_available())
+			var i := 0
+			while i < b.size() and absf(b[i].x) < 0.05:
+				i += 1
+			at.append(i / AudioServer.get_mix_rate())
+			two[k].bus = "Master"
+		var gap := at[1] - at[0]
+		ok = ok and is_equal_approx(slow, speed) and absf(gap - Sfx.PARRY_GAP) < 0.02
+		info += "%.0f ms at speed %.2f; " % [gap * 1000.0, slow]
+	Engine.time_scale = scale
+	G.slowmo = slowmo
+	for k in 2:
+		AudioServer.remove_bus(AudioServer.get_bus_index("ParryTest%d" % k))
+	t.check("parry_gap_also_in_slow_motion", ok, info)
+	# the files: no slow lead-in, and louder than the outlaw's shot it answers where the ear is keenest
+	var tool: Script = load("res://tools/hit_bake.gd")
+	var late := 0.0
+	var quiet := {}
+	for nm: String in ["parry_ricochet", "parry_hit"]:
+		quiet[nm] = 99.0
+		for f: String in tool.sorted_wavs("res://sounds/" + nm):
+			var w: AudioStreamWAV = tool.load_wav(f)
+			var i := 0
+			while absi(w.data.decode_s16(i * 4)) < 6000 and i < w.data.size() / 4 - 1:
+				i += 1
+			late = maxf(late, i / float(w.mix_rate))
+			quiet[nm] = minf(quiet[nm], _ring(tool, w) + linear_to_db(float(Sfx.SAMPLED[nm][1])))
+	var shot := -99.0
+	for f: String in tool.sorted_wavs("res://sounds/outlaw_gun"):
+		shot = maxf(shot, _ring(tool, tool.load_wav(f)) + linear_to_db(float(Sfx.SAMPLED["eshot"][1])))
+	t.check("parry_loud_and_sharp", late < 0.02 and quiet.parry_hit > shot + 3.0 and quiet.parry_ricochet > shot - 6.0,
+			"starts within %.0f ms; from 1 to 8 kHz the quietest hit %.1f dB, ricochet %.1f, loudest outlaw shot %.1f" % [late * 1000.0, quiet.parry_hit, quiet.parry_ricochet, shot])
+
+
+## Level from 1 to 8 kHz over the first 0.2 s, dB.
+func _ring(tool: Script, w: AudioStreamWAV) -> float:
+	var d := w.data
+	var ch := 2 if w.stereo else 1
+	var r := float(w.mix_rate)
+	var x := PackedFloat32Array()
+	x.resize(mini(int(r * 0.2), d.size() / (2 * ch)))
+	for i in x.size():
+		x[i] = d.decode_s16(i * 2 * ch) / 32768.0
+	var y: PackedFloat32Array = tool.biquad(tool.biquad(x, 1000.0, true, r), 8000.0, false, r)
+	return tool._db(tool._power(y, 0, y.size()) / (r * 0.2))
+
+
 ## Many pellets in one frame make one impact, not a rattle, and a full blast is bigger than a stray pellet.
 func _pellets(t) -> void:
 	var heard: Array = []
@@ -292,7 +390,7 @@ func _loud_moment(t) -> void:
 	await _drawn(t, 8)
 	var one: float = await _master_peak(t, ["quake"])
 	await _drawn(t, 60)
-	var all: float = await _master_peak(t, ["quake", "double", "fireball", "quad", "quad", "boom", "boom", "eshot", "gore"])
+	var all: float = await _master_peak(t, ["quake", "double", "fireball", "quad", "quad", "boom", "boom", "eshot", "gore", "parry"])
 	for p: AudioStreamPlayer in Sfx.players:
 		p.stop()
 	t.check("master_never_clips", one > -20.0 and one < -1.0 and all <= 0.0 and all > one, "one shot %.1f dB, everything %.1f dB" % [one, all])

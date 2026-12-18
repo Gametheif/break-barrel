@@ -91,26 +91,32 @@ func bake_set(name: String, take: int, out: String) -> void:
 		if name == "hit":   # the part that is heard through the player's own gun, which is mostly low
 			add(o, highpass(o, 700.0), 0.9, 0.0)
 		ch.append(highpass(o, 30.0))
-	# every take equally loud: driven into a soft ceiling until the first 0.2 s reach the target
+	var drive := level(ch, float(st[3]), int(0.2 * R))
+	save_at(out.path_join(name), "%s_%02d.wav" % [name, take + 1], ch[0], ch[1], 0.891, drive)
+
+
+## Makes every take equally loud: driven into a soft ceiling until its first m samples reach the target (dB). Returns
+## how hard that was.
+func level(ch: Array, target: float, m: int) -> float:
 	var lo := 0.2
 	var hi := 12.0
-	var m := int(0.2 * R)
 	for step in 14:
 		var d := sqrt(lo * hi)
 		var p := 0.0
 		for i in range(0, m, 3):
 			p += pow(tanh(ch[0][i] * d), 2.0) + pow(tanh(ch[1][i] * d), 2.0)
-		if _db(p / (2.0 * m / 3.0)) < float(st[3]):
+		if _db(p / (2.0 * m / 3.0)) < target:
 			lo = d
 		else:
 			hi = d
 	for c in 2:
 		var x: PackedFloat32Array = ch[c]
+		var n := x.size()
 		for i in n:
 			var f := minf(i / 24.0, 1.0) * minf((n - 1 - i) / (R * 0.06), 1.0)
 			x[i] = tanh(x[i] * lo) * f
 		ch[c] = x
-	save_at(out.path_join(name), "%s_%02d.wav" % [name, take + 1], ch[0], ch[1], 0.891, lo)
+	return lo
 
 
 ## Like save(), but at a fixed level instead of peak-normalised, so the matched loudness stays matched.
