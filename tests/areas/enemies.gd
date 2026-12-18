@@ -132,7 +132,7 @@ func tests(t, m, p) -> void:
 	var adv := int(a.advance) + int(b.advance)
 	var sup := int(a.suppress_t > 0.0) + int(b.suppress_t > 0.0)
 	t.check("squad_advance_and_suppress", adv == 1 and sup == 1 and not ((a.advance and a.suppress_t > 0.0) or (b.advance and b.suppress_t > 0.0)),
-		"advance=%d suppress=%d" % [adv, sup])
+		"advance=%d suppress=%d %s" % [adv, sup, G.cowboys().map(func(k): return [k.type, k.sec, k.global_position, k.at_cover, k.cover_t, k.cover.get("peek"), k.rag != null, k.burn_t, k.panic, k.advance, k.suppress_t, k._want()])])
 	t._clear(m)
 	await t.frames(2)
 
