@@ -6,6 +6,13 @@ shotgun/       The Free Firearm Sound Library (Ben Jaszczak, Brian Nelson, Kevin
 outlaw_gun/    https://opengameart.org/content/the-free-firearm-sound-library
                shotgun_1-2 Charles Daly pump 12 ga, 3-4 Winchester Model 12, 5-6 Mossberg 190, 7-8 Benelli Nova
                (near); outlaw_gun_1-2 Winchester 1894, 3-4 Marlin 336, 5-6 Smith & Wesson 642, 7-8 Colt 1911 (mid)
+               shotgun/ is now only the canyon sniper's shot
+gun_quake/     The player's guns, layered from the same library by tools/gun_bake.gd (which recordings, at which
+gun_coach/     pitch and level: the table at its top). Shotguns at near and mid distance (Charles Daly, Winchester
+gun_scrap/     Model 12, Mossberg 190, Benelli Nova) over bolt-action rifles (Tikka T3 .30-06, Springfield 1917
+gun_quad/      .30-06, Mosin Nagant 7.62x54, Arisaka), plus a synthesised sub thump. gun_scrap adds synthesised
+gun_oil/       ringing metal and bfh1_hit_01, 03, 04, 09-12 from "75 CC0 breaking/falling/hit sfx" (below);
+gun_match/     the oil splash (gun_oil) and the match strike (gun_match) are synthesised
 player_hurt/   "Male Grunt/Yelling sounds" by HaelDB (used under its CC0 option; one of its four voices),
                https://opengameart.org/content/male-gruntyelling-sounds
 glass/         glass_1-6, and glass_shard/, wood_break/: "75 CC0 breaking/falling/hit sfx",
