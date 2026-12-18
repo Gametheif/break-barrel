@@ -112,6 +112,7 @@ func tests(t, m, p) -> void:
 	# --- no shot without a clear line: behind a wall, a crate or a barrel it never aims, aiming stops (no
 	# parry ring) as soon as you get behind one, and a parry then catches nothing; window glass doesn't stop it
 	await _clear_line_tests(t, m, p)
+	await _jump_tests(t, m, p)
 	p.reset(Vector3(11.5, 0, 66.5))
 
 	# --- cover that no longer hides it (you walked round) is given up
@@ -455,3 +456,56 @@ func _clear_line_tests(t, m, p) -> void:
 		await t.frames(2)
 	t.check("no_shot_without_clear_line", ok, res)
 	fl.queue_free()
+
+
+## No hopping: something in the way is walked round; a jump only when stuck behind something low enough.
+func _jump_tests(t, m, p) -> void:
+	var at := Vector3(18, 90, 40)
+	var fl := _block(m, G.L_WORLD, at - Vector3(0, 0.5, 0), Vector3(60, 1, 60))
+	p.reset(at + Vector3(0, 0, 14))
+	var w := _block(m, G.L_WORLD, at + Vector3(0, 1.5, -6), Vector3(3, 3, 0.4))
+	var e: Cowboy = m.spawn_cowboy("brute", at + Vector3(0, 0, -8), 7, false)
+	e.reckless = true
+	e.keep = 0.0
+	var hops := 0
+	var far := 0.0
+	for i in 420:
+		await t.frames(1)
+		e.cd = 99.0
+		hops += int(e.velocity.y > 4.0)
+		far = maxf(far, e.global_position.z - at.z)
+	t.check("walks_round_no_hop", hops == 0 and far > -5.0, "hop frames=%d got to z %+.1f (wall at -6)" % [hops, far])
+	# stuck for 2 s: jumps a crate, doesn't jump at a tall wall
+	e.set_physics_process(false)
+	var res := []
+	for h in [1.0, 3.0]:
+		var b := _block(m, G.L_PROP, e.global_position + Vector3(0, h / 2.0, 0.9), Vector3(2, h, 0.5))
+		await t.frames(2)
+		e.velocity = Vector3.ZERO
+		e.at_cover = false
+		e.aim_t = 0.0
+		e.stuck = 1
+		e.prog_s = 1.0
+		e.prog_d = 0.0
+		e._headway(Vector3(0, 0, 1), 0.0, 0.1)
+		res.append(e.velocity.y > 4.0)
+		b.queue_free()
+		await t.frames(2)
+	t.check("jumps_only_low_things", res == [true, false], "crate, tall wall: %s" % [res])
+	e.queue_free()
+	w.queue_free()
+	fl.queue_free()
+	await t.frames(2)
+
+
+func _block(m, layer: int, pos: Vector3, size: Vector3) -> StaticBody3D:
+	var b := StaticBody3D.new()
+	b.collision_layer = layer
+	var cs := CollisionShape3D.new()
+	var bs := BoxShape3D.new()
+	bs.size = size
+	cs.shape = bs
+	b.add_child(cs)
+	m.add_child(b)
+	b.global_position = pos
+	return b

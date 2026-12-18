@@ -37,8 +37,6 @@ var side := 1.0
 var stuck_t := 0.0
 var prog_t := 0.0            # headway check (every 1.5 s)
 var prog_at := Vector3.ZERO
-var detour_t := 0.0
-var detour := Vector3.ZERO
 var plot := Rect2()          # its graveyard's plot (m), to leave by the gate
 var gate := Vector3.INF
 const VO_Z := "res://audio/vo/zombie/vo_zombie_%s.tres"
@@ -263,13 +261,14 @@ func _physics_process(delta: float) -> void:
 	velocity.z = lerpf(velocity.z, move.z * sp, a)
 	velocity.y -= 22.0 * delta
 	move_and_slide()
-	# stuck against something low (a headstone, the fence, a crate): heave itself over it
-	if is_on_wall() and is_on_floor() and move != Vector3.ZERO:
+	# really stuck (no headway for 2 s) against something low (a headstone, the fence, a crate): heave itself over it
+	if is_on_wall() and is_on_floor() and move != Vector3.ZERO and atk_t <= 0.0 and Vector2(velocity.x, velocity.z).length() < 0.35:
 		stuck_t += delta
-		if stuck_t > 0.7:
+		if stuck_t > 2.0:
 			stuck_t = 0.0
-			velocity.y = 6.2
 			side = -side
+			if _low_ahead(move.normalized()):
+				velocity.y = 6.2
 	else:
 		stuck_t = maxf(0.0, stuck_t - delta)
 	var hs := Vector2(velocity.x, velocity.z).length()

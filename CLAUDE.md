@@ -95,6 +95,8 @@ Everything is created in code; `main.tscn` is just a Node3D with `scripts/main.g
   `-- --seed=N --features=a,b`.
 - Enemies only aim and fire with a clear line to the player (`Cowboy._can_shoot()`, checked every physics frame while
   aiming; crates and barrels block, glass doesn't). Losing it cancels the aim, and with it the parry ring. No blind fire.
+- Enemies walk round things (`Cowboy._around()`) and jump only when stuck for 2 s behind something low (`_headway()`).
+  The user doesn't want them hopping: never jump just because `is_on_wall()`.
 - Enemy voices (the user's own recordings, the ONLY enemy voices: no synthesised or library ones):
   `audio/vo/<character>/*.tres` (AudioStreamRandomizer pools), played through `character_voice.gd`
   (`CharacterVoice`: one voice per enemy, priorities, cooldowns) and the autoload `ScreamLimiter` (max 3 at once).

@@ -99,9 +99,13 @@ var burn_anim := 0.0
 var burn_tick := 0.0
 var wail_t := 0.0
 var flames: CPUParticles3D
-var block_t := 0.0
-var jumps := 0
-var free_t := 0.0
+var detour := Vector3.ZERO         # the way round something in its path (_around)
+var detour_t := 0.0
+var probe_t := 0.0
+var round_side := 1.0             # which side it goes round
+var stuck := 0                     # seconds in a row without getting anywhere
+var prog_s := 0.0
+var prog_d := 0.0
 var flash := 0.0
 var flashing := false
 var blast := 0.0
@@ -754,6 +758,8 @@ func _physics_process(delta: float) -> void:
 		_squad()
 		_brain()
 		move = _run(delta, to, dist)
+		if act == null or act.name != "dodge":
+			move = _around(move, delta)
 		if run_face and move != Vector3.ZERO:
 			face = move
 			turn = 10.0
@@ -787,32 +793,89 @@ func _physics_process(delta: float) -> void:
 		_fall_check(global_position + Vector3.UP * 0.3)
 	if is_on_floor() and not was_floor and vy < -6.0:
 		G.dust.push(global_position, 1.2, 1.5, 1.0)
-	if is_on_wall() and is_on_floor() and aim_t <= 0.0 and move != Vector3.ZERO:
-		block_t += delta
-		free_t = 0.0
-		if block_t > 0.25:
-			velocity.y = 7.6
-			block_t = 0.0
-			jumps += 1
-			if jumps >= 2:
-				wander_t = 1.2
-				wander_a = randf() * TAU
-				jumps = 0
-				strafe = -strafe
-				if act != null and act.name == "goto_cover":   # can't get there: pick another spot
-					cover_bad = true
-	else:
-		block_t = 0.0
-		free_t += delta
-		if free_t > 1.5:
-			jumps = 0
 	var hs := Vector2(velocity.x, velocity.z).length()
+	if burn_t > 0.0 and is_on_wall():
+		wander_t = minf(wander_t, 0.1)   # ran into something: off another way
+	_headway(move, hs, delta)
 	walk += hs * delta * 3.4
 	if is_on_floor() and hs > 1.0 and randf() < delta * 6.0:
 		Fx.burst(global_position + Vector3.UP * 0.05, 2, Color(0.9, 0.75, 0.55, 0.35), 0.5, 0.6, 0.15, {"grow": true})
 	var aim_pitch := atan2((G.player.global_position.y + 1.3) - (global_position.y + (1.32 - CROUCH_DROP * crouch) * s), dist)
 	var target := PI / 2 + aim_pitch if aim_t > 0.0 else (0.5 if cd < 0.6 else 0.0)
 	arm_a += (target - arm_a) * minf(1.0, delta * 14.0)
+
+
+## Where it wants to go, or the way round if something solid is in its path: every now and then it feels
+## ahead at knee height, straight first, then further and further to the side (the same side as last time
+## first, so it doesn't dither). It does not jump to get past things: see _headway().
+func _around(want: Vector3, delta: float) -> Vector3:
+	var l := want.length()
+	detour_t -= delta
+	probe_t -= delta
+	if l < 0.3 or at_cover or aim_t > 0.0:
+		detour_t = 0.0
+		return want
+	if detour_t > 0.0:
+		return detour * l
+	if probe_t > 0.0:
+		return want
+	probe_t = 0.12
+	var dir := want / l
+	var reach := 0.9
+	if act != null and act.name == "goto_cover" and not cover.is_empty():   # its spot is right behind a wall: not past it
+		reach = minf(reach, _flat((cover.via if phase == 1 else cover.pos) - global_position))
+	for a in [0.0, 0.6, 1.2, 1.8]:
+		for sg in ([1.0] if a == 0.0 else [round_side, -round_side]):
+			var d := dir.rotated(Vector3.UP, a * sg)
+			if not _walkable(global_position, global_position + d * reach):
+				continue
+			if a > 0.0:
+				round_side = sg
+				detour = d
+				detour_t = 0.3
+				return d * l
+			return want
+	return want
+
+
+## Once a second: is it getting anywhere? Stuck for a second: it tries the other side. Stuck for two: it
+## jumps, but only if something low enough to clear is right in front; otherwise it goes off another way.
+func _headway(move: Vector3, hs: float, delta: float) -> void:
+	if burn_t > 0.0 or roof or at_cover or aim_t > 0.0 or move.length() < 0.5 or not is_on_floor():
+		prog_s = 0.0
+		prog_d = 0.0
+		return
+	prog_s += delta
+	prog_d += hs * delta
+	if prog_s < 1.0:
+		return
+	stuck = stuck + 1 if prog_d < 0.35 else 0
+	prog_s = 0.0
+	prog_d = 0.0
+	if stuck == 0:
+		return
+	round_side = -round_side
+	strafe = -strafe
+	if stuck < 2:
+		return
+	stuck = 0
+	if _low_ahead(move.normalized()):
+		velocity.y = 7.6
+		return
+	wander_t = 1.0
+	wander_a = randf() * TAU
+	if act != null and act.name == "goto_cover":   # can't get there: pick another spot
+		cover_bad = true
+
+
+## Something solid right in front that a jump gets it over (knee to waist high, nothing above it)?
+func _low_ahead(dir: Vector3) -> bool:
+	var p := global_position
+	var foot := false
+	for y in [0.25, 0.6]:
+		foot = foot or not G.ray(p + Vector3.UP * y, p + Vector3.UP * y + dir * 0.9, WALLS).is_empty()
+	return foot and G.ray(p + Vector3.UP * 1.2, p + Vector3.UP * 1.2 + dir * 1.4, WALLS).is_empty() \
+		and G.ray(p + Vector3.UP, p + Vector3.UP * 3.0, WALLS).is_empty()
 
 
 ## Crouching sinks the body (the legs fold forward) and shortens the collision capsule.
