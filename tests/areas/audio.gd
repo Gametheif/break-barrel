@@ -12,13 +12,14 @@ func tests(t, m, p) -> void:
 	var info2 := ""
 	# recorded takes: every folder loaded, and the sounds that use them play a recording
 	var want := {"shotgun": 8, "outlaw_gun": 8, "glass": 7, "glass_shard": 4, "wood_break": 4, "player_hurt": 6,
-		"gun_quake": 4, "gun_coach": 4, "gun_scrap": 4, "gun_quad": 5, "gun_oil": 4, "gun_match": 4}
+		"gun_quake": 4, "gun_coach": 4, "gun_scrap": 4, "gun_quad": 5, "gun_oil": 4, "gun_match": 4,
+		"hit": 14, "hit_big": 4, "head": 12}
 	var got := {}
 	for f: String in want:
 		got[f] = (Sfx.takes.get(f, []) as Array).size()
 	t.check("samples_loaded", got == want, str(got))
 	var rec_ok := true
-	for nm in ["quad", "double", "quake", "fireball", "spray", "match", "eshot", "glass", "crack", "hurt"]:
+	for nm in ["quad", "double", "quake", "fireball", "spray", "match", "eshot", "gore", "glass", "crack", "hurt"]:
 		Sfx.play(nm, 0.001)
 		var pl: AudioStreamPlayer = Sfx.players[(Sfx.next + Sfx.players.size() - 1) % Sfx.players.size()]
 		if not (Sfx.takes[Sfx.SAMPLED[nm][0]] as Array).has(pl.stream):
@@ -27,6 +28,10 @@ func tests(t, m, p) -> void:
 	t.check("samples_play", rec_ok, info2)
 	_voices(t)
 	_guns(t)
+	_different(t, "hit", 10, 0.35)
+	_different(t, "head", 10, 0.8)
+	_heads(t)
+	await _pellets(t)
 	await _loud_moment(t)
 	# the waterfall: a seamless 6-12 s loop, ready at startup, cheap to make
 	var wf: AudioStreamWAV = Sfx.streams.get("waterfall")
@@ -174,6 +179,98 @@ func _guns(t) -> void:
 				and g[nm].low > g.quad.low - 1.0 and g[nm].low > g[nm].high, "after the bang %.1f vs %.1f dB, low %.1f" % [g[nm].late, g.quad.late, g[nm].low])
 
 
+## A folder has enough takes, none clips, and no two are nearly the same sound (see fingerprint() in hit_bake.gd:
+## two bakes of one recording measured 1.3 dB apart, different ones are mostly 4 to 7).
+func _different(t, folder: String, least: int, secs: float) -> void:
+	var tool: Script = load("res://tools/hit_bake.gd")
+	var prints: Array = []
+	var worst := 0.0
+	for f: String in tool.sorted_wavs("res://sounds/" + folder):
+		var w: AudioStreamWAV = tool.load_wav(f)
+		worst = maxf(worst, tool.stats(w).peak)
+		prints.append(tool.fingerprint(w, secs))
+	var near := 99.0
+	for i in prints.size():
+		for j in i:
+			near = minf(near, tool.unlike(prints[i], prints[j]))
+	t.check("%s_takes_all_different" % folder, prints.size() >= least and near > 2.4 and worst < 0.95,
+			"%d takes, the closest two %.1f dB apart, peak %.3f" % [prints.size(), near, worst])
+
+
+## Every burst has one of the user's nine chosen recordings in front (all nine are used), at full level, and it lands
+## on the instant, with real weight: more below 120 Hz than a shot from the Quad Barrel.
+func _heads(t) -> void:
+	var tool: Script = load("res://tools/hit_bake.gd")
+	var picks := ["headshot_1", "headshot_2", "headshot_pablobd", "platzender_kopf", "platzender_kopf_nachschlag",
+		"massive_hammer_hit", "skull_split_1", "skull_split_2", "very_loud_splat"]
+	var used := {}
+	var ok := true
+	for h: Array in tool.HEADS:
+		ok = ok and picks.has(h[0][0]) and float(h[0][1]) >= 0.9
+		for l: Array in h:
+			if picks.has(l[0]):
+				used[l[0]] = true
+			else:
+				ok = ok and float(l[1]) < float(h[0][1])
+	t.check("head_users_picks_in_front", ok and used.size() == 9, "%d of 9 used" % used.size())
+	var late := 0.0
+	var light := 0.0
+	for f: String in tool.sorted_wavs("res://sounds/head"):
+		var w: AudioStreamWAV = tool.load_wav(f)
+		var d := w.data
+		var i := 0
+		while absi(d.decode_s16(i * 4)) < 6000:
+			i += 1
+		late = maxf(late, i / float(w.mix_rate))
+		light = minf(light, float(tool.stats(w).low))
+	t.check("head_hits_at_once_with_weight", late < 0.02 and light > -24.0, "starts within %.0f ms, lightest %.1f dB below 120 Hz" % [late * 1000.0, light])
+
+
+## Many pellets in one frame make one impact, not a rattle, and a full blast is bigger than a stray pellet.
+func _pellets(t) -> void:
+	var heard: Array = []
+	for n: int in [1, 12]:
+		for pl: AudioStreamPlayer in Sfx.players:
+			pl.stop()
+		await _drawn(t, 8)
+		for i in n:
+			Sfx.play("hit", 0.6, 0.05)
+		await _drawn(t, 1)
+		var small: Array = _playing("hit")
+		heard.append([small.size(), _playing("hit_big").size(), small[0].volume_db if small.size() > 0 else -99.0])
+		await t.get_tree().create_timer(0.1).timeout
+	t.check("hit_one_impact_per_blast", heard[0][0] == 1 and heard[0][1] == 0 and heard[1][0] == 1 and heard[1][1] == 1
+			and heard[1][2] > heard[0][2] + 3.0, "1 pellet %s, 12 pellets %s (hit, big, dB)" % [heard[0], heard[1]])
+	# it has to be heard through the player's own shot, fired in the same instant: from 0.5 to 6 kHz, right after
+	# the bang's crack (0.03-0.2 s), even the quietest take is level with the loudest take of the guns
+	var tool: Script = load("res://tools/hit_bake.gd")
+	var full := 0.6 * float(Sfx.SAMPLED.hit[1])
+	var hit_db := 99.0
+	for f: String in tool.sorted_wavs("res://sounds/hit"):
+		hit_db = minf(hit_db, _bite(tool, f) + linear_to_db(full))
+	var info := "quietest hit %.1f dB; " % hit_db
+	var ok := true
+	for g: String in ["quad", "double", "quake"]:
+		var gun_db := -99.0
+		for f: String in tool.sorted_wavs("res://sounds/" + str(Sfx.SAMPLED[g][0])):
+			gun_db = maxf(gun_db, _bite(tool, f) + linear_to_db(float(Sfx.SAMPLED[g][1])))
+		info += "%s %.1f; " % [g, gun_db]
+		ok = ok and hit_db > gun_db - 1.0
+	t.check("hit_cuts_through_the_guns", ok, info)
+
+
+func _bite(tool: Script, f: String) -> float:
+	var w: AudioStreamWAV = tool.load_wav(f)
+	var d := w.data
+	var r := float(w.mix_rate)
+	var x := PackedFloat32Array()
+	x.resize(int(r * 0.2))
+	for i in x.size():
+		x[i] = (d.decode_s16(i * 4) + d.decode_s16(i * 4 + 2)) / 65536.0
+	var y: PackedFloat32Array = tool.biquad(tool.biquad(x, 500.0, true, r), 6000.0, false, r)
+	return tool._db(tool._power(y, int(r * 0.03), y.size()) / (r * 0.17))
+
+
 ## Guns, an explosion and voices all at once: the Master bus stays under full scale, and a single shot isn't touched.
 func _loud_moment(t) -> void:
 	for p: AudioStreamPlayer in Sfx.players:
@@ -181,21 +278,26 @@ func _loud_moment(t) -> void:
 	await _drawn(t, 8)
 	var one: float = await _master_peak(t, ["quake"])
 	await _drawn(t, 60)
-	var all: float = await _master_peak(t, ["quake", "double", "fireball", "quad", "quad", "boom", "boom", "eshot"])
+	var all: float = await _master_peak(t, ["quake", "double", "fireball", "quad", "quad", "boom", "boom", "eshot", "gore"])
 	for p: AudioStreamPlayer in Sfx.players:
 		p.stop()
 	t.check("master_never_clips", one > -20.0 and one < -1.0 and all <= 0.0 and all > one, "one shot %.1f dB, everything %.1f dB" % [one, all])
 
 
+## The largest sample leaving the Master bus in the next 0.4 s, dB. Every sample is captured (after the limiter):
+## the bus's own level meter, read once a frame, can miss the peak.
 func _master_peak(t, names: Array) -> float:
+	var cap := AudioEffectCapture.new()
+	cap.buffer_length = 2.0
+	AudioServer.add_bus_effect(0, cap)
 	for nm: String in names:
 		Sfx.play(nm)
-	var top := -80.0
-	var t0 := Time.get_ticks_msec()
-	while Time.get_ticks_msec() - t0 < 400:
-		await _drawn(t, 1)
-		top = maxf(top, maxf(AudioServer.get_bus_peak_volume_left_db(0, 0), AudioServer.get_bus_peak_volume_right_db(0, 0)))
-	return top
+	await t.get_tree().create_timer(0.4).timeout
+	var top := 0.0
+	for v: Vector2 in cap.get_buffer(cap.get_frames_available()):
+		top = maxf(top, maxf(absf(v.x), absf(v.y)))
+	AudioServer.remove_bus_effect(0, AudioServer.get_bus_effect_count(0) - 1)
+	return linear_to_db(maxf(top, 0.0001))
 
 
 ## Waits for whole game frames. t.frames() waits for physics frames, and a busy machine runs several of those in a
