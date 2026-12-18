@@ -247,7 +247,6 @@ func build() -> void:
 	var glow := ChunkBoxes.new()   # lamp-lit windows and lanterns: drawn self-lit
 	glow.keep = true
 	Houses.build(self, bx, glow, looks, comps)
-	glow.make(self, G.level_mat, 1.5)
 	for k in 14:   # distant mesas on the horizon
 		var a := randf() * TAU
 		var r := randf_range(70, 110)
@@ -303,6 +302,7 @@ func build() -> void:
 				"R":
 					markers.append({"pos": pos + Vector3(0, 3, 0), "type": "rifleman", "sec": section_of_row(j), "roof": true})
 	Features.build_all(self, features, bx, glow)
+	glow.make(self, G.level_mat, 1.5)   # (after the set pieces: they add lamps too)
 	boxes = bx.kept + glow.kept
 	bx.make(self, G.level_mat)
 	# occlusion culling: tiles, panes, props and outlaws hidden behind the occluders (canyon rock,
