@@ -47,6 +47,7 @@ func _ready() -> void:
 	add_child(G.player)
 	G.player.reset(G.level.spawn)
 	Fx.prewarm(G.player.cam.global_position + Vector3(0, 0, -2))
+	Cowboy.warm_voices()   # load the recordings now, not when the first enemy appears
 	for i in TUMBLEWEEDS:
 		var t := Tumbleweed.new()
 		t.position = G.level.random_floor_near(G.level.spawn.z - 10.0, 14.0) + Vector3.UP * 0.5
