@@ -64,6 +64,14 @@ func tests(t, m, p) -> void:
 		alphas[hp] = [lo, hi]
 	p.hp = 100.0
 	await t.frames(2)
+	# the health bar follows the health, whatever the speed of time
+	p.hp = 40.0
+	var until2 := Time.get_ticks_msec() + 1200
+	while Time.get_ticks_msec() < until2:
+		await t.get_tree().process_frame
+	var at40: float = G.hud.hp_bar.mat.get_shader_parameter("fill")
+	p.hp = 100.0
+	t.check("health_bar_follows", absf(at40 - 0.4) < 0.01, "at 40 health it shows %.3f" % at40)
 	mm.set_god(false)
 	t.check("red_edges_at_low_health", alphas[100.0][1] == 0.0 and alphas[11.0][1] == 0.0 and alphas[10.0][0] < 0.35
 		and alphas[10.0][1] > 0.85 and alphas[4.0][1] > 0.85 and G.hud.low.modulate.a == 0.0, "low, high per health: %s" % [alphas])
@@ -81,4 +89,11 @@ func shots(t, m, p, path: String) -> void:
 	p.hp = 100.0
 	await t._snap(path, "edges_full_health", func(): pass, 3)
 	await t._snap(path, "edges_low_health", func(): p.hp = 10.0, 2)
+	p.hp = 100.0
+	# the health bar close up: full, half, low, empty
+	for hp: float in [100.0, 55.0, 12.0, 0.0]:
+		p.hp = hp
+		await t.get_tree().process_frame
+		G.hud.hp_bar.shown = hp
+		await t._snap(path, "health_%d" % int(hp), func(): pass, 2)
 	p.hp = 100.0

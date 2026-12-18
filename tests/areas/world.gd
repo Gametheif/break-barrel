@@ -30,6 +30,7 @@ func tests(t, m, p) -> void:
 	for e in zb[1]:
 		print("  ZF ", e)
 	await _explosion_glass_quieter(t, m)
+	await _bottle_heals(t, p)
 	await t.frames(1)
 
 
@@ -54,6 +55,17 @@ func shots(t, m, p, path: String) -> void:
 				views.append(["world_%s_near" % kind, bp + Vector3(1.1, 0.5, 1.6), Vector3(-0.3, atan2(1.1, 1.6), 0)])
 				views.append(["world_%s_far" % kind, bp + Vector3(3.5, 1.0, 6.0), Vector3(-0.17, atan2(3.5, 6.0), 0)])
 				break
+	# a drink bottle, close and as you see it from a few steps away
+	for b in lv.get_children():
+		if b is Jug:
+			var jp: Vector3 = b.global_position
+			views.append(["world_bottle_near", jp + Vector3(0, 0.12, 0.75), Vector3(-0.16, 0, 0)])
+			for a in 16:   # from a side with nothing in the way
+				var off := Vector3(sin(a * TAU / 16.0) * 3.2, 0.9, cos(a * TAU / 16.0) * 3.2)
+				if not G.ray(jp, jp + off * 1.1, G.L_WORLD | G.L_PROP):
+					views.append(["world_bottle_far", jp + off, Vector3(-0.22, atan2(off.x, off.z), 0)])
+					break
+			break
 	# the smallest enterable house: from outside at its door, and from inside looking out of it
 	var small: Dictionary = {}
 	for h: Dictionary in lv.houses:
@@ -76,6 +88,7 @@ func shots(t, m, p, path: String) -> void:
 		if not G.ray(g.global_position + n * 0.3, g.global_position + n * 3.2 + Vector3.UP * 0.3, G.L_WORLD | G.L_PROP):
 			views.append(["world_glass", g.global_position + n * 2.6 + Vector3.UP * 0.3, Vector3(-0.1, atan2(n.x, n.z), 0)])
 			break
+	G.hud.visible = false   # (the pause screen comes up when the test window is not in front)
 	for v: Array in views:
 		cam.global_position = v[1]
 		cam.rotation = v[2]
@@ -85,6 +98,7 @@ func shots(t, m, p, path: String) -> void:
 			RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_OBJECTS_IN_FRAME),
 			RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_DRAW_CALLS_IN_FRAME),
 			RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_PRIMITIVES_IN_FRAME)])
+	G.hud.visible = true
 	cam.queue_free()
 	p.cam.make_current()
 
@@ -249,3 +263,28 @@ func _no_solid_buildings(t) -> void:
 		lv.free()
 	Level.SECTIONS = keep_sections
 	t.check("world_every_building_enterable", bad.is_empty(), "cells taken off=%d bad=%s" % [removed, bad.slice(0, 5)])
+
+## Walking into a drink bottle gives 30 health and takes the bottle away; at full health it stays.
+func _bottle_heals(t, p) -> void:
+	var b: Jug = null
+	for c in G.level.get_children():
+		if c is Jug and (c as Jug).active:
+			b = c
+			break
+	if b == null:
+		t.check("bottle_heals", false, "no bottle on this map")
+		return
+	var at := Vector3(b.global_position.x, b.base_y - 0.6, b.global_position.z)
+	p.reset(at)
+	p.hp = 100.0
+	for i in 5:
+		await t.get_tree().process_frame
+	var kept := b.visible
+	p.hp = 50.0
+	for i in 5:   # drawn frames: the bottle looks for the player in _process
+		await t.get_tree().process_frame
+	var hp: float = p.hp
+	t.check("bottle_heals", kept and hp == 80.0 and not b.visible, "kept at full=%s, 50 -> %.0f, gone=%s, state %s, player %s, bottle %s" % [kept, hp, not b.visible, G.state, p.global_position, b.global_position])
+	p.hp = 100.0
+	b.active = true
+	b.visible = true

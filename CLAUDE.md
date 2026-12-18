@@ -61,6 +61,8 @@ Everything is created in code; `main.tscn` is just a Node3D with `scripts/main.g
   `Player.hurt`), flying (`ModMenu.fly`, in `Player._physics_process`: no gravity, Space up, Ctrl/C down) and
   Regenerate map (`ModMenu.next_seed` read by `main._pick_seed`, then straight into play). Toggles are static, so
   they survive the reload. Tests: `tests/areas/ui.gd`.
+- `health_bar.gd` (`HealthBar`, ui area): the plank, straps and star are drawn in `_draw()`; the blood and its running edge are
+  `shaders/blood_bar.gdshader`. `jug.gd` is the drink bottle (lathed meshes; back and front glass are separate materials).
 - `ragdoll.gd` + `rag_part.gd`: rigid-body ragdolls. `barrel.gd`, `breakable.gd` (crates/barricades).
 - `projectile.gd` (Cinder Burst), `shockwave.gd`, `dust.gd` (MultiMesh dust), `fx.gd` (particles/tracers).
 - `fire.gd` (`Fire`): lamp oil wet patches + fuel in 0.5 m cells, spreading fire, burn damage.

@@ -8,8 +8,7 @@ var west := SystemFont.new()
 var top: Label
 var obj: Label
 var hints: Label
-var hp_lbl: Label
-var hp_bar: ProgressBar
+var hp_bar: HealthBar
 var wname: Label
 var wdesc: Label
 var ammo: Control
@@ -52,19 +51,7 @@ func _ready() -> void:
 	obj = _label(13, Color(1, 1, 1, 0.75))
 	hints = _label(12, Color(0.75, 1.0, 1.0, 0.85))
 	hints.text = "RIGHT-CLICK  raise the pan when the ring closes\nF  kick barrels, crates & outlaws"
-	hp_lbl = _label(12, Color(1, 1, 1, 0.85))
-	hp_lbl.text = "HYDRATION"
-	hp_bar = ProgressBar.new()
-	hp_bar.show_percentage = false
-	hp_bar.size = Vector2(260, 14)
-	var bg := StyleBoxFlat.new()
-	bg.bg_color = Color(0, 0, 0, 0.45)
-	bg.border_color = Color(1, 1, 1, 0.35)
-	bg.set_border_width_all(1)
-	var fill := StyleBoxFlat.new()
-	fill.bg_color = Color(0.25, 0.65, 1.0)
-	hp_bar.add_theme_stylebox_override("background", bg)
-	hp_bar.add_theme_stylebox_override("fill", fill)
+	hp_bar = HealthBar.new(west)
 	add_child(hp_bar)
 	wname = _label(26, Color.WHITE, true)
 	wdesc = _label(12, Color(1, 1, 1, 0.75))
@@ -198,7 +185,7 @@ func _process(delta: float) -> void:
 	var real := delta / maxf(Engine.time_scale, 0.01)
 	var vs := get_viewport().get_visible_rect().size
 	var playing := G.state != "menu" and G.player != null
-	for c in [top, obj, hints, hp_lbl, hp_bar, wname, wdesc, ammo, slots, cross, low]:
+	for c in [top, obj, hints, hp_bar, wname, wdesc, ammo, slots, cross, low]:
 		c.visible = playing
 	if not playing:
 		banner.modulate.a = 0.0
@@ -216,11 +203,10 @@ func _process(delta: float) -> void:
 		status = "THE WATER IS SAFE" if k == Level.SECTIONS.size() - 1 else "CLEARED · PUSH NORTH"
 	obj.text = "%s · %s" % [String(Level.SECTIONS[k][0]).to_upper(), status]
 	_at(obj, Vector2(0, 42), vs.x, HORIZONTAL_ALIGNMENT_CENTER)
-	_at(hints, Vector2(24, vs.y - 112), 420)
-	_at(hp_lbl, Vector2(24, vs.y - 60), 260)
-	hp_bar.position = Vector2(24, vs.y - 38)
-	hp_bar.size = Vector2(260, 14)
+	_at(hints, Vector2(24, vs.y - 116), 420)
+	hp_bar.position = Vector2(20, vs.y - HealthBar.SIZE.y - 16.0)
 	hp_bar.value = p.hp
+	hp_bar.flow(real)
 	var g: Dictionary = Guns.LIST[p.cur]
 	wname.text = g.name
 	wdesc.text = g.desc
