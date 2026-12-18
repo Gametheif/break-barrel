@@ -10,7 +10,6 @@ var obj: Label
 var hints: Label
 var hp_bar: HealthBar
 var wname: Label
-var wdesc: Label
 var ammo: Control
 var slots: RichTextLabel
 var banner: Label
@@ -54,7 +53,6 @@ func _ready() -> void:
 	hp_bar = HealthBar.new(west)
 	add_child(hp_bar)
 	wname = _label(26, Color.WHITE, true)
-	wdesc = _label(12, Color(1, 1, 1, 0.75))
 	ammo = Control.new()
 	ammo.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	ammo.draw.connect(_draw_ammo)
@@ -185,7 +183,7 @@ func _process(delta: float) -> void:
 	var real := delta / maxf(Engine.time_scale, 0.01)
 	var vs := get_viewport().get_visible_rect().size
 	var playing := G.state != "menu" and G.player != null
-	for c in [top, obj, hints, hp_bar, wname, wdesc, ammo, slots, cross, low]:
+	for c in [top, obj, hints, hp_bar, wname, ammo, slots, cross, low]:
 		c.visible = playing
 	if not playing:
 		banner.modulate.a = 0.0
@@ -209,9 +207,7 @@ func _process(delta: float) -> void:
 	hp_bar.flow(real)
 	var g: Dictionary = Guns.LIST[p.cur]
 	wname.text = g.name
-	wdesc.text = g.desc
-	_at(wname, Vector2(vs.x - 426, vs.y - 128), 400, HORIZONTAL_ALIGNMENT_RIGHT)
-	_at(wdesc, Vector2(vs.x - 426, vs.y - 92), 400, HORIZONTAL_ALIGNMENT_RIGHT)
+	_at(wname, Vector2(vs.x - 426, vs.y - 108), 400, HORIZONTAL_ALIGNMENT_RIGHT)
 	ammo.position = Vector2(vs.x - 426, vs.y - 70)
 	ammo.size = Vector2(400, 26)
 	ammo.queue_redraw()
