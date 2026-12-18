@@ -77,6 +77,8 @@ Everything is created in code; `main.tscn` is just a Node3D with `scripts/main.g
 - `glass.gd` (`Glass`): a window pane. Shots go through it via `G.shot_ray()` (breaks each pane on the way);
   it cracks into radial/ring shards: physics `Glass.Shard` bodies, some stay stuck until shot. Explosions
   blow out nearby panes (`blast`).
+  Smudges, scratches and dust: `shaders/glass.gdshader` with `textures/glass_dirt.webp`, one 2.4 m tile drawn by
+  `tools/glass_bake.gd`; each pane shows its own part (`dirt_at`, in the mesh UVs, so shards keep their marks).
 - `liquid.gd` (`Liquid`): blood as a droplet sim (one MultiMesh). Drops fly with drag, merge when they
   touch, splash, stain, run down walls and gather into pools. `Fx.blood()` sprays into it;
   `Liquid.stream()` is a pulsing jet. Packed arrays are copied when put in an Array: clear each by name.

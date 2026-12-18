@@ -7,8 +7,10 @@ class_name Glass extends StaticBody3D
 
 const THICK := 0.008
 const MAX_SHARDS := 260     # flying/lying shards at once; past it small pieces only sparkle
-static var mat: StandardMaterial3D
-static var shard_mat: StandardMaterial3D
+const DIRT_SIZE := 2.4     # metres across one tile of smudges and scratches (tools/glass_bake.gd): about 50 panes' worth
+static var mat: ShaderMaterial
+static var shard_mat: ShaderMaterial
+static var made := 0
 static var live := 0
 # Per-frame budgets, so an explosion that blows out dozens of panes at once doesn't stall the game:
 # building a shard (mesh + convex shape + body) costs ~0.1 ms, and each sparkle is its own particle node.
@@ -20,6 +22,7 @@ static var sparks_left := 0
 static var crash_log = null   # tests: set to [] and each pane's crash volume factor is appended
 
 var size := Vector2(0.3, 0.38)
+var dirt_at := Vector2.ZERO   # the part of the dirt texture on this pane: where its middle lies in the tile, metres
 var broken := false
 var stuck: Array = []   # pieces still in the frame: [MeshInstance3D, CollisionShape3D, centre Vector2, polygon, area]
 var whole: MeshInstance3D
@@ -29,14 +32,12 @@ var whole_cs: CollisionShape3D
 static func _mats() -> void:
 	if mat:
 		return
-	mat = StandardMaterial3D.new()
-	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	mat.albedo_color = Color(0.58, 0.7, 0.68, 0.168)   # (was 0.3: the user wanted it 30%, then another 20% clearer)
-	mat.roughness = 0.04
-	mat.metallic_specular = 1.0
-	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	mat = ShaderMaterial.new()
+	mat.shader = load("res://shaders/glass.gdshader")
+	mat.set_shader_parameter("dirt", load("res://textures/glass_dirt.webp"))
+	mat.set_shader_parameter("tint", Color(0.58, 0.7, 0.68, 0.168))   # (was 0.3: the user wanted it 30%, then another 20% clearer)
 	shard_mat = mat.duplicate()
-	shard_mat.albedo_color = Color(0.68, 0.8, 0.78, 0.235)
+	shard_mat.set_shader_parameter("tint", Color(0.68, 0.8, 0.78, 0.235))
 
 
 func setup(sz: Vector2) -> void:
@@ -46,9 +47,10 @@ func setup(sz: Vector2) -> void:
 	collision_mask = 0
 	add_to_group("glass")
 	whole = MeshInstance3D.new()
-	var bm := BoxMesh.new()
-	bm.size = Vector3(sz.x, sz.y, THICK)
-	whole.mesh = bm
+	made += 1   # spread evenly over the tile, so panes near each other never look alike
+	dirt_at = Vector2(fmod(made * 0.7548777, 1.0), fmod(made * 0.5698403, 1.0)) * DIRT_SIZE
+	var h := sz / 2.0
+	whole.mesh = _mesh(PackedVector2Array([-h, Vector2(h.x, -h.y), h, Vector2(-h.x, h.y)]), dirt_at)
 	whole.material_override = mat
 	# every building's windows are glass now (hundreds of panes): far off, a pane is a pixel or two
 	# over the dark window behind it, so skip drawing it
@@ -164,7 +166,7 @@ func _piece(poly: PackedVector2Array, ring: int, dir: Vector3, power: float) -> 
 	for p in poly:
 		local.append(p - ctr)
 	var mi := MeshInstance3D.new()
-	mi.mesh = _mesh(local)
+	mi.mesh = _mesh(local, dirt_at + ctr)   # (with the same smudges it had in the pane)
 	mi.material_override = shard_mat
 	mi.position = Vector3(ctr.x, ctr.y, 0)
 	add_child(mi)
@@ -253,8 +255,8 @@ static func _area(p: PackedVector2Array) -> float:
 	return a * 0.5
 
 
-## A flat piece of glass: front, back and edges.
-static func _mesh(poly: PackedVector2Array) -> ArrayMesh:
+## A flat piece of glass: front, back and edges. `at`: where its middle lies in the dirt texture, metres.
+static func _mesh(poly: PackedVector2Array, at: Vector2) -> ArrayMesh:
 	var idx := Geometry2D.triangulate_polygon(poly)
 	if idx.is_empty():
 		var hull := Geometry2D.convex_hull(poly)
@@ -267,15 +269,17 @@ static func _mesh(poly: PackedVector2Array) -> ArrayMesh:
 	for t in range(0, idx.size(), 3):
 		for side in [1.0, -1.0]:
 			st.set_normal(Vector3(0, 0, side))
-			var tri := [idx[t], idx[t + 1], idx[t + 2]] if side > 0 else [idx[t], idx[t + 2], idx[t + 1]]
+			var tri := [idx[t], idx[t + 2], idx[t + 1]] if side > 0 else [idx[t], idx[t + 1], idx[t + 2]]   # (clockwise from outside: lit from the right side)
 			for i: int in tri:
+				st.set_uv(Vector2(at.x + poly[i].x, -at.y - poly[i].y) / DIRT_SIZE)
 				st.add_vertex(Vector3(poly[i].x, poly[i].y, h * side))
 	for i in poly.size():
 		var a := poly[i]
 		var b := poly[(i + 1) % poly.size()]
 		var n := Vector3(b.y - a.y, a.x - b.x, 0).normalized()
 		st.set_normal(n)
-		for v in [Vector3(a.x, a.y, h), Vector3(b.x, b.y, h), Vector3(b.x, b.y, -h), Vector3(a.x, a.y, h), Vector3(b.x, b.y, -h), Vector3(a.x, a.y, -h)]:
+		for v: Vector3 in [Vector3(a.x, a.y, h), Vector3(b.x, b.y, h), Vector3(b.x, b.y, -h), Vector3(a.x, a.y, h), Vector3(b.x, b.y, -h), Vector3(a.x, a.y, -h)]:
+			st.set_uv(Vector2(at.x + v.x, -at.y - v.y) / DIRT_SIZE)
 			st.add_vertex(v)
 	return st.commit()
 
