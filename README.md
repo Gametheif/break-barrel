@@ -28,5 +28,6 @@ working, so two computers don't change the same thing at the same time.
 ## What is in here
 
 - `scripts/`, `shaders/`, `sounds/`, `audio/`: the game. `CLAUDE.md` explains how it is built and tested.
+- `docs/PROJECT_NOTES.md`: what has been made so far, what is planned, and the wishes the game is built on.
 - `web/index.html`: the first version of the game, plays in a browser.
 - `sounds/CREDITS.txt`: where the library sounds come from.

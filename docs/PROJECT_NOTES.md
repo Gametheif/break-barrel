@@ -1,0 +1,73 @@
+# Project notes: what was built, by whom, and what the owner wants
+
+For any person or agent picking the project up on another computer or in the cloud. `CLAUDE.md` explains how the code
+works and how to test it; this file holds what the code can't tell you. **Keep it up to date:** when something is
+merged, or the owner decides or approves something, add it here in the same push. (Last update: 2026-12-18.)
+
+## Getting and opening the game
+- Repo: `https://github.com/Gametheif/break-barrel`, private, branch `main`. You need to be signed in to that account.
+- A new PC: follow `README.md` (install Godot 4.8 standard, not .NET; clone with GitHub Desktop). On Windows double-click
+  `play.bat`: it pulls, imports the first time, and starts the game. On Mac/Linux open `project.godot` in Godot, press F5.
+- By hand: `git clone https://github.com/Gametheif/break-barrel.git`, then `godot --path break-barrel --import` once, then
+  `godot --path break-barrel`.
+- A cloud agent works on Linux without a screen or speakers: it can change the game, run the headless tests
+  (`tests/run.sh`) and push, but it can't open the game on the owner's computer. To play, the owner pulls.
+- The first version of the game is `web/index.html` (open it in a browser). It stays as it is.
+
+## Who built what
+Everything is merged into `main`; the agents' own branches exist only on the first PC and hold nothing extra.
+
+| Agent (branch) | Work |
+|---|---|
+| Coordinator (`main`) | Godot port, five break-action guns with reload and ejected shells, pan facing the parried bullet, houses, glass, fire, liquids, F1 mod menu, set-piece framework, less lag on barrel blasts, merging, GitHub |
+| Weapons (`weapons-shrapnel`) | Cinder Burst fragments 40% faster |
+| World (`world-shapes`) | Winding canyons, every building enterable (others removed), real glass in all windows, tiled mesh and culling, flicker (z-fighting) fixes |
+| Enemies (`enemies-fear`) | Outlaw AI in the style of F.E.A.R. (planner, cover, squads, panic), the owner's voices on all enemies, shots only with a clear line, walking round things instead of jumping |
+| Audio (`audio-ambience`) | Ambience of wind, sand and bugs; waterfall; voice bus and limiter; guns, bullet hits, head bursts, pan parry, barrel explosion |
+| `feat-waterfall` | Waterfall set piece |
+| `feat-sniper-tower` | Sniper tower; unparryable sniper with double health; platform opened up so it can see |
+| `feat-graveyard` | Graveyard with zombie cowboys that walk at you |
+| `feat-bank` | Enterable bank; guards with armour pieces you shoot off one by one |
+
+## What the owner wants (standing rules)
+- **Levels:** it must always be possible to reach the end. Exactly 2 of the 4 set pieces per canyon, equal chances.
+- **Look:** grounded, 1870s. No glowing guns, no light beams (shots leave faint air and dust trails), mild bloom, no flicker.
+- **Guns:** every gun is a break-barrel shotgun, each with a different design and lever.
+- **Enemies:** they shoot only when they can see the player, and the parry ring shows only then. No hopping.
+- **Enemy voices:** only the owner's own recordings (`audio/vo`). Some of the death sounds are also the player's death sound.
+- **Ambience:** only wind, sand and bugs. No animals, bells, creaks or odd noises. Long, layered, never the same twice.
+- **Glass in explosions:** the first pane at 100%, then 70, 40 and 10%.
+- **Every sound:** first look up what the real thing sounds like and how games make it, then make it. Use layered real
+  recordings. Agents can't hear: say that a sound was only measured, and give a preview WAV with start times so the owner
+  can name takes to change. Let the owner choose recordings on Freesound, and ask before downloading.
+- **Testing:** fast. Frame-based runs only for things bound to time, physics or looks. Silent, off the main screen.
+- **Talking to the owner:** plain words, short. Not everyone reading is a programmer.
+
+## Where the sounds stand
+| Sound | State on 2026-12-18 |
+|---|---|
+| Enemy voices | approved ("the voices sound good") |
+| Guns, bullet hits, head bursts | approved ("its good overall") |
+| Oil gun splash | remade: a quick, harsh slap instead of bubbles. Not yet judged by the owner |
+| Pan parry | new: one of 12 ricochets, then 80 ms later (`Sfx.PARRY_GAP`) one of 10 pan hits. Not yet judged |
+| Barrel explosion | new: 5 takes each of two recordings the owner chose, plus bursting and falling wood. Not yet judged; check that breaking glass is still audible over it |
+| Waterfall | not yet judged |
+
+Rejected, don't use again: raw fruit recordings (watermelon, peppers) for heads, bubbly splashes.
+
+Gun order by weight, heaviest first: Tremor Single, Coach Gun, Splinter (scrappy, like metal scrap), Quad; the Kindling
+Coach splashes on the oil barrel and strikes a match on the other, and still sounds like a shotgun.
+
+**Raw recordings** for `tools/*_bake.gd` are on the separate branch `sound-sources` (about 90 MB, not needed to play or to
+change code). Get them with `git fetch origin sound-sources` and
+`git worktree add ../break-barrel-sounds origin/sound-sources`; that folder is the `SRC_DIR` of every bake tool.
+Keep the credits in `sounds/CREDITS.txt`: five recordings need a visible credit if the game is ever released.
+
+## Working from several computers
+Pull before you start, push when the tests pass. Never force-push. If `main` moved meanwhile, merge it and test again.
+The first PC has a coordinator session with the agents above; a cloud agent should put its work on a branch and open a pull
+request, unless the owner asks for it straight on `main`.
+
+## Ideas not started
+- `audio/vo/annoying_guy/` holds voices for an enemy that isn't in the game yet.
+- A credits screen (needed for the five credited recordings if the game is released).

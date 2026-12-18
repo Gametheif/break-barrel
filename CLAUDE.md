@@ -7,6 +7,9 @@ Godot is installed via winget:
 `%LOCALAPPDATA%\Microsoft\WinGet\Packages\GodotEngine.GodotEngine_Microsoft.Winget.Source_8wekyb3d8bbwe\Godot_v4.8-stable_win64_console.exe`
 (called `GODOT` below). This is Godot 4, never Godot 3 syntax (no `KinematicBody`, `yield`, `export var`).
 
+Read `docs/PROJECT_NOTES.md` too: what each agent built, what the owner wants and has approved, and how to get and
+open the game on another computer. Add to it when something is merged or decided.
+
 ## Run and check
 Test with the fastest check that covers the change. The user wants debugging and testing fast; only run
 the frame-based autotest (~1 min) or windowed screenshots when the change touches gameplay, physics,
@@ -16,6 +19,7 @@ effects or anything bound to time/fps.
   It also makes every run silent (`--audio-driver Dummy`) and puts the window on the user's second
   monitor (`--position 2880,544`; Godot's screen numbers are the reverse of Windows', so not `--screen`).
   The user wants debugging silent and off the main monitor: always go through run.ps1.
+- On Linux or Mac (a cloud agent): `tests/run.sh [-t SECONDS] ARGS...` does the same; its first lines say how to install Godot.
 - Compile check (~1 s; the autoloads load every game script): `-- --gentest --seeds=1`. Run it before any
   slower test, so a typo costs a second, not a hung minute.
 - Generator only (~5 s, no game, no rendering): `-- --gentest [--seeds=300] [--map=file.txt]`
