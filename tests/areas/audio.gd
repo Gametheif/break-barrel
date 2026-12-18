@@ -149,7 +149,8 @@ func tests(t, m, p) -> void:
 
 
 ## The player's guns, measured as the game plays them (file x gain; see GunBake.stats): the order of weight the user
-## asked for (one shot, coach, scrap, quad), metal in the scrap gun, a splash and a match strike over a real blast.
+## asked for (one shot, coach, scrap, quad: by low end and length; the quad may be louder in the middle, the user heard the
+## first one as "too weak and low"), metal in the scrap gun, a splash and a match strike over a real blast.
 func _guns(t) -> void:
 	var tool: Script = load("res://tools/gun_bake.gd")
 	var g := {}        # sound -> mean of its takes
@@ -174,8 +175,9 @@ func _guns(t) -> void:
 		info += "%s %.1f dB %.2f s; " % [order[i], a.low, a.length]
 		if i > 0:
 			var b: Dictionary = g[order[i - 1]]
-			ok = ok and float(b.low) > float(a.low) + 1.5 and float(b.length) > float(a.length) + 0.1 and float(b.mid) > float(a.mid)
+			ok = ok and float(b.low) > float(a.low) + 1.5 and float(b.length) > float(a.length) + 0.1 and (float(b.mid) > float(a.mid) or order[i] == "quad")
 	t.check("guns_heaviest_first", ok, info)
+	t.check("gun_quad_has_punch", g.quad.mid > -23.5 and g.quad.high > -31.5, "mid %.1f, high %.1f dB (the weak one: -27.4, -35.4)" % [g.quad.mid, g.quad.high])
 	t.check("guns_takes_no_clipping", few == "" and worst < 0.95, "peak %.3f %s" % [worst, few])
 	t.check("gun_scrap_is_metallic", g.fireball.high > g.double.high + 4.0 and g.fireball.late > g.double.late + 5.0,
 			"high %.1f vs %.1f, after the bang %.1f vs %.1f dB" % [g.fireball.high, g.double.high, g.fireball.late, g.double.late])
@@ -193,7 +195,7 @@ func _guns(t) -> void:
 		gurgle = maxf(gurgle, sp.gurgle)
 		lasts = maxf(lasts, sp.lasts)
 	var plain: float = tool.splash_stats(tool.load_wav("res://sounds/gun_quad/gun_quad_1.wav")).spray
-	t.check("gun_oil_fast_splash_no_bubbles", worst_spray > plain + 14.0 and gurgle < -42.0 and lasts < 0.5
+	t.check("gun_oil_fast_splash_no_bubbles", worst_spray > plain + 9.0 and gurgle < -42.0 and lasts < 0.5
 			and g.spray.low > g.quad.low and g.spray.low > g.spray.high - 1.0,
 			"spray %.1f dB (a plain shot %.1f), gurgle %.1f dB, over in %.2f s, low %.1f dB" % [worst_spray, plain, gurgle, lasts, g.spray.low])
 

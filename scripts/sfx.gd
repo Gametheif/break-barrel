@@ -15,7 +15,7 @@ const SAMPLED := {
 	"quake": ["gun_quake", 1.0, 1.0, 0.0],      # Tremor Single: the deepest, longest
 	"double": ["gun_coach", 0.95, 1.0, 0.0],    # Coach Gun
 	"fireball": ["gun_scrap", 0.95, 1.0, 0.0],  # Cinder Burst: a blast full of rattling scrap metal
-	"quad": ["gun_quad", 0.9, 1.0, 0.0],        # Quad Barrel: heavy but short, it fires every 0.42 s
+	"quad": ["gun_quad", 1.0, 1.0, 0.0],        # Quad Barrel: hard, dense and short, it fires every 0.42 s
 	"spray": ["gun_oil", 1.0, 1.0, 0.0],        # Kindling Coach, oil barrel: a blast and a slap of oil
 	"match": ["gun_match", 0.9, 1.0, 0.0],      # ... and the match barrel: a blast, then a match struck
 	"sniper": ["shotgun", 1.0, 0.92, 0.25],     # the sniper's shot, under "eshot"

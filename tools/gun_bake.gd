@@ -20,6 +20,8 @@ const SHOTS := {   # file -> start of each shot, seconds
 ## The guns. crack/body/rifle/tail: [file, pitch, gain]; sub: [start Hz, end Hz, seconds, gain].
 ## len: seconds. shape [bang, tail, fall]: the bang dies away with time constant `bang` s; under it a tail that
 ## starts at `tail` (1 = as loud as the bang) and falls 60 dB over `fall` s.
+## snap [Hz, s]: the crack is cut below that and dies away that fast. ceiling: how hard the peaks are pushed into the soft
+## ceiling at the end; more = denser and louder for the same peak. cut: nothing below this, Hz.
 const GUNS := {
 	"gun_quake": {"crack": ["sg_nova_near", 0.80, 1.0], "body": [["sg_nova_mid", 0.66, 0.9], ["sg_cd_mid", 0.62, 0.8, 0.018]],
 		"rifle": [["r_tikka_near", 0.55, 1.0], ["r_mosin_mid", 0.50, 0.7, 0.03]], "tail": ["r_1917_mid", 0.50, 1.3],
@@ -30,9 +32,9 @@ const GUNS := {
 	"gun_scrap": {"crack": ["sg_mos_near", 0.95, 0.9], "body": [["sg_nova_mid", 0.84, 1.0]],
 		"rifle": [["r_aris_mid", 0.74, 0.7]], "tail": ["r_aris_mid", 0.66, 0.2],
 		"sub": [[88.0, 40.0, 0.42, 0.85]], "len": 1.7, "shape": [0.13, 0.26, 1.9], "drive": 1.6, "takes": 4, "extra": "scrap", "extra_gain": 0.36},
-	"gun_quad": {"crack": ["sg_m12_near", 1.0, 1.0], "body": [["sg_m12_mid", 0.92, 1.0], ["sg_mos_mid", 0.9, 0.5]],
-		"rifle": [["r_tikka_mid", 0.82, 0.4]], "tail": [],
-		"sub": [[98.0, 46.0, 0.24, 0.75]], "len": 0.85, "shape": [0.11, 0.18, 1.1], "drive": 1.4, "takes": 5},
+	"gun_quad": {"crack": ["sg_m12_near", 0.95, 1.5], "snap": [600.0, 0.045], "body": [["sg_m12_mid", 0.90, 1.2], ["sg_nova_mid", 0.95, 0.9, 0.006]],
+		"rifle": [["r_tikka_mid", 0.80, 0.6]], "tail": [],
+		"sub": [[110.0, 54.0, 0.22, 0.56]], "len": 1.0, "shape": [0.075, 0.20, 1.2], "drive": 2.3, "ceiling": 2.0, "cut": 45.0, "takes": 5},
 	"gun_oil": {"crack": ["sg_cd_near", 1.0, 0.8], "body": [["sg_cd_mid", 0.88, 1.0]],
 		"rifle": [["r_tikka_mid", 0.80, 0.4]], "tail": [],
 		"sub": [[92.0, 42.0, 0.28, 0.8]], "len": 1.1, "shape": [0.11, 0.17, 1.2], "drive": 1.5, "takes": 4, "extra": "splash", "extra_gain": 0.54},
@@ -70,6 +72,8 @@ func bake(gun: String, take: int, out: String) -> void:
 	var n := int(float(g.len) * R)
 	var ch: Array = []
 	var extra: Array = []
+	var snap: Array = g.get("snap", [900.0, 0.03])
+	var ceiling: float = g.get("ceiling", 1.25)
 	if g.has("extra"):   # [left, right]
 		extra = call("_" + str(g.extra), n)
 	var tw := rng.randf_range(-0.035, 0.035)   # each take a little higher or lower, and other layers a touch apart
@@ -86,9 +90,9 @@ func bake(gun: String, take: int, out: String) -> void:
 			add(b, lowpass(shot(l[0], take + 1, c, float(l[1]) * (1.0 - tw), n), 4500.0), float(l[2]), (float(l[3]) if l.size() > 3 else 0.0) + shift * 0.5)
 		b = squeeze(b, 0.16, 3.0, 0.004, 0.16)
 		# the crack: only the first instant, only the highs
-		var k := highpass(shot(g.crack[0], take, c, float(g.crack[1]) * (1.0 + tw), int(0.09 * R)), 900.0)
+		var k := highpass(shot(g.crack[0], take, c, float(g.crack[1]) * (1.0 + tw), int(float(snap[1]) * 3.0 * R)), float(snap[0]))
 		for i in k.size():
-			k[i] *= exp(-i / R / 0.03)
+			k[i] *= exp(-i / R / float(snap[1]))
 		# the sweetener pushes the blast's own highs down behind it, so it is heard over the bang
 		if not extra.is_empty():
 			var low := lowpass(b, 900.0)
@@ -96,7 +100,7 @@ func bake(gun: String, take: int, out: String) -> void:
 				var d := clampf((i / R - 0.05) / 0.08, 0.0, 1.0) * 0.6
 				b[i] = lerpf(b[i], low[i], d)
 		add(b, sub, 0.62, 0.002)
-		b = highpass(b, 24.0)
+		b = highpass(b, float(g.get("cut", 24.0)))
 		var drive: float = g.drive
 		for i in n:   # saturation: density, and harmonics of the sub that small speakers can play
 			var at := i / R
@@ -113,7 +117,7 @@ func bake(gun: String, take: int, out: String) -> void:
 		if not extra.is_empty():
 			add(b, extra[c], float(g.extra_gain), 0.0)
 		for i in n:   # a soft ceiling: the peaks of the crack give way a little, the rest comes up
-			b[i] = tanh(b[i] * 1.25)
+			b[i] = tanh(b[i] * ceiling)
 		var fade := int(0.12 * R)
 		for i in fade:
 			b[n - 1 - i] *= float(i) / fade
