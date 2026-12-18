@@ -32,6 +32,7 @@ Everything is merged into `main`; the agents' own branches exist only on the fir
 ## What the owner wants (standing rules)
 - **Levels:** it must always be possible to reach the end. Exactly 2 of the 4 set pieces per canyon, equal chances.
 - **Look:** grounded, 1870s. No glowing guns, no light beams (shots leave faint air and dust trails), mild bloom, no flicker.
+  No vignette. The screen edges flash red only at 10% health or under (and briefly on each hit).
 - **Guns:** every gun is a break-barrel shotgun, each with a different design and lever.
 - **Enemies:** they shoot only when they can see the player, and the parry ring shows only then. No hopping.
 - **Enemy voices:** only the owner's own recordings (`audio/vo`). Some of the death sounds are also the player's death sound.

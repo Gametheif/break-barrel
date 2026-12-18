@@ -48,6 +48,26 @@ func tests(t, m, p) -> void:
 	ModMenu.god = false
 	ModMenu.fly = false
 
+	# the screen edges flash red at 10% health or under, and only then
+	p.reset(Vector3(11.5, 0, 66.5))
+	mm.set_god(true)
+	var alphas := {}
+	for hp: float in [100.0, 11.0, 10.0, 4.0]:
+		p.hp = hp
+		var lo := 9.0
+		var hi := 0.0
+		var until := Time.get_ticks_msec() + 750   # real time, longer than one flash
+		while Time.get_ticks_msec() < until:
+			await t.frames(1)
+			lo = minf(lo, G.hud.low.modulate.a)
+			hi = maxf(hi, G.hud.low.modulate.a)
+		alphas[hp] = [lo, hi]
+	p.hp = 100.0
+	await t.frames(2)
+	mm.set_god(false)
+	t.check("red_edges_at_low_health", alphas[100.0][1] == 0.0 and alphas[11.0][1] == 0.0 and alphas[10.0][0] < 0.35
+		and alphas[10.0][1] > 0.85 and alphas[4.0][1] > 0.85 and G.hud.low.modulate.a == 0.0, "low, high per health: %s" % [alphas])
+
 
 func shots(t, m, p, path: String) -> void:
 	var mm := _menu(m)
@@ -56,3 +76,9 @@ func shots(t, m, p, path: String) -> void:
 	await t._snap(path, "mod_menu", func(): mm.toggle(), 3)
 	mm.toggle()
 	mm.set_god(false)
+	# no vignette at full health; red edges at their brightest at 10% health
+	p.reset(Vector3(11.5, 0, 66.5))
+	p.hp = 100.0
+	await t._snap(path, "edges_full_health", func(): pass, 3)
+	await t._snap(path, "edges_low_health", func(): p.hp = 10.0, 2)
+	p.hp = 100.0

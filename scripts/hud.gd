@@ -1,6 +1,9 @@
 class_name Hud extends CanvasLayer
 ## HUD and menus, built in code. Reads the game state every frame.
 
+const LOW_HP := 10.0    # 10% of the player's 100 health
+const LOW_RATE := 1.6   # flashes per second (stay under 3: faster flashing can trigger seizures)
+
 var west := SystemFont.new()
 var top: Label
 var obj: Label
@@ -16,6 +19,7 @@ var banner_small: Label
 var parry_lbl: Label
 var cross: Control
 var hurt: TextureRect
+var low: TextureRect   # red edges that flash while the player is nearly dead
 var pflash: ColorRect
 var overlay: ColorRect
 var o_title: Label
@@ -26,15 +30,17 @@ var banner_t := 0.0
 var hit_t := 0.0
 var hit_kill := false
 var hurt_a := 0.0
+var low_t := 0.0
 var parry_a := 0.0
 
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	west.font_names = PackedStringArray(["Rockwell", "Georgia", "Times New Roman", "serif"])
-	_radial(Color(0.16, 0.06, 0.0, 0.55), 0.55)
 	hurt = _radial(Color(0.8, 0.08, 0.0, 0.75), 0.35)
 	hurt.modulate.a = 0.0
+	low = _radial(Color(0.9, 0.03, 0.0, 0.95), 0.62)
+	low.modulate.a = 0.0
 	pflash = ColorRect.new()
 	pflash.color = Color(0.75, 0.97, 1.0, 0.55)
 	_full(pflash)
@@ -192,7 +198,7 @@ func _process(delta: float) -> void:
 	var real := delta / maxf(Engine.time_scale, 0.01)
 	var vs := get_viewport().get_visible_rect().size
 	var playing := G.state != "menu" and G.player != null
-	for c in [top, obj, hints, hp_lbl, hp_bar, wname, wdesc, ammo, slots, cross]:
+	for c in [top, obj, hints, hp_lbl, hp_bar, wname, wdesc, ammo, slots, cross, low]:
 		c.visible = playing
 	if not playing:
 		banner.modulate.a = 0.0
@@ -242,6 +248,13 @@ func _process(delta: float) -> void:
 	pflash.modulate.a = maxf(0.0, pflash.modulate.a - real * 1.6)
 	hurt_a = maxf(0.0, hurt_a - real * 1.8)
 	hurt.modulate.a = hurt_a * 0.9
+	# nearly dead: the edges flash red (real time, so slow motion does not slow it), starting at full strength
+	if p.hp <= LOW_HP:
+		low.modulate.a = 0.15 + 0.85 * (0.5 + 0.5 * cos(low_t * TAU * LOW_RATE))
+		low_t += real
+	else:
+		low.modulate.a = 0.0
+		low_t = 0.0
 	hit_t -= real
 	cross.queue_redraw()
 
