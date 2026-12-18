@@ -137,7 +137,7 @@ func shoot() -> void:
 	var d := (tgt - mz).normalized()
 	recoil = 1.0
 	Sfx.play("eshot", _vol())
-	Sfx.play("double", _vol() * 0.5)
+	Sfx.play("sniper", _vol() * 0.5)
 	Fx.flash(mz, Color(1, 0.75, 0.4), 2.2, 6.0, 0.06)
 	Fx.burst(mz, 4, Color(1.2, 0.75, 0.3), 2.4, 0.08, 0.1, {"add": true, "dir": d, "spread": 15.0})
 	Fx.burst(mz, 4, Color(0.82, 0.8, 0.76, 0.22), 0.8, 1.2, 0.15, {"grow": true, "dir": d, "spread": 25.0})

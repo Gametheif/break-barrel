@@ -11,12 +11,14 @@ const TINKLE_CHANCE := 0.8   # chance that a glass shard hitting something makes
 ## from its folder instead of the synth recipe: [folder, gain, pitch, gain of the synth recipe on top].
 ## Everything not listed (explosions, parry, UI chimes, handling clicks, the ambience) stays synthesised.
 const SAMPLED := {
-	"quad": ["shotgun", 1.0, 1.04, 0.0],
-	"double": ["shotgun", 1.0, 0.92, 0.25],    # the coach gun: deeper, with a little of the old boom
-	"quake": ["shotgun", 0.9, 0.85, 0.8],      # special guns: a real blast under their own sound
-	"fireball": ["shotgun", 0.8, 0.95, 0.6],
-	"spray": ["shotgun", 0.55, 1.1, 0.8],
-	"match": ["shotgun", 0.8, 1.0, 0.5],
+	# the player's guns, built by tools/gun_bake.gd from shotguns and big rifles; the heaviest first
+	"quake": ["gun_quake", 1.0, 1.0, 0.0],      # Tremor Single: the deepest, longest
+	"double": ["gun_coach", 0.95, 1.0, 0.0],    # Coach Gun
+	"fireball": ["gun_scrap", 0.95, 1.0, 0.0],  # Cinder Burst: a blast full of rattling scrap metal
+	"quad": ["gun_quad", 0.9, 1.0, 0.0],        # Quad Barrel: heavy but short, it fires every 0.42 s
+	"spray": ["gun_oil", 0.9, 1.0, 0.0],        # Kindling Coach, oil barrel: a blast and a splash
+	"match": ["gun_match", 0.9, 1.0, 0.0],      # ... and the match barrel: a blast, then a match struck
+	"sniper": ["shotgun", 1.0, 0.92, 0.25],     # the sniper's shot, under "eshot"
 	"eshot": ["outlaw_gun", 0.8, 1.0, 0.0],    # outlaws: lever-action rifles and revolvers, mid distance
 	"glass": ["glass", 0.8, 1.0, 0.0],
 	"tinkle": ["glass_shard", 0.55, 1.0, 0.0],
@@ -34,17 +36,13 @@ const PLAYER_DEATH := [
 const RECIPES := {
 	"pump": [["n", 0.35, 2600, "lp", 1.0], ["n", 0.06, 7000, "hp", 0.4], ["t", 0.2, 150, 40, "sine", 1.0],
 		["n", 0.05, 3000, "bp", 0.5, 4, 0.3], ["n", 0.06, 2000, "bp", 0.5, 4, 0.44]],
-	# the Quad Barrel: one barrel of four, a tighter, drier crack than the coach gun
-	"quad": [["n", 0.35, 2600, "lp", 1.0], ["n", 0.06, 7000, "hp", 0.4], ["t", 0.2, 150, 40, "sine", 1.0]],
 	# break-action handling: the lever's click and the barrels dropping on the hinge; fired hulls
 	# tinkling out; a shell pushed into a chamber; the action snapping shut (hammers are drawn back with "cock")
 	"break_open": [["n", 0.025, 3400, "bp", 0.5, 6], ["n", 0.07, 900, "bp", 0.55, 2, 0.07], ["t", 0.05, 420, 300, "triangle", 0.12, 0.07]],
 	"hull": [["n", 0.02, 4200, "bp", 0.3, 6], ["t", 0.06, 2700, 2500, "sine", 0.05], ["n", 0.02, 3600, "bp", 0.25, 6, 0.08], ["t", 0.05, 2400, 2300, "sine", 0.04, 0.08]],
 	"shell_in": [["n", 0.045, 1300, "bp", 0.45, 3], ["n", 0.02, 2600, "bp", 0.22, 5, 0.035]],
 	"break_close": [["n", 0.05, 1100, "bp", 0.85, 2], ["n", 0.02, 3800, "bp", 0.5, 5], ["t", 0.06, 240, 170, "sine", 0.3]],
-	"double": [["n", 0.55, 1900, "lp", 1.3], ["n", 0.09, 6000, "hp", 0.55], ["t", 0.3, 110, 30, "sine", 1.2]],
-	"quake": [["t", 1.0, 90, 22, "sine", 1.5], ["n", 1.1, 420, "lp", 1.2], ["n", 0.18, 2600, "lp", 0.8], ["t", 0.6, 300, 60, "triangle", 0.25, 0.02]],
-	"fireball": [["n", 0.6, 1400, "lp", 1.3], ["t", 0.35, 110, 35, "sine", 1.2], ["n", 0.08, 5000, "hp", 0.45], ["n", 0.9, 500, "lp", 0.5, 0.8, 0.05]],
+	"sniper": [["n", 0.55, 1900, "lp", 1.3], ["n", 0.09, 6000, "hp", 0.55], ["t", 0.3, 110, 30, "sine", 1.2]],
 	"burst": [["n", 0.06, 5000, "hp", 0.9], ["n", 0.5, 1200, "lp", 1.2], ["t", 0.35, 120, 35, "sine", 1.1], ["n", 0.04, 2600, "bp", 0.6, 5, 0.02]],
 	"boom": [["n", 1.3, 900, "lp", 1.6], ["t", 1.0, 85, 22, "sine", 1.6], ["n", 0.2, 3000, "lp", 0.9], ["n", 0.9, 300, "lp", 0.8, 0.8, 0.1]],
 	# ricochet: a sharp metal tick, then a falling whine
@@ -72,8 +70,6 @@ const RECIPES := {
 	"kick": [["n", 0.15, 500, "lp", 0.9], ["t", 0.15, 140, 55, "sine", 0.9]],
 	"thunk": [["t", 0.12, 180, 90, "sine", 0.6], ["n", 0.08, 900, "bp", 0.4, 2]],
 	# Kindling Coach and fire
-	"spray": [["n", 0.4, 1500, "lp", 1.0], ["n", 0.5, 700, "bp", 0.7, 0.9, 0.04], ["t", 0.22, 120, 40, "sine", 0.8], ["n", 0.25, 3000, "bp", 0.25, 1.5, 0.1]],
-	"match": [["n", 0.45, 1700, "lp", 1.0], ["t", 0.25, 130, 40, "sine", 0.9], ["n", 0.12, 5000, "hp", 0.45], ["n", 0.3, 2400, "bp", 0.3, 2, 0.06]],
 	# catching fire: a soft low whoomp that swells in (staggered layers) rather than a hard hit
 	"ignite": [["n", 0.9, 180, "lp", 0.35], ["n", 0.85, 260, "lp", 0.45, 0.8, 0.06], ["n", 0.75, 380, "lp", 0.4, 0.8, 0.13],
 		["n", 0.6, 700, "bp", 0.12, 0.7, 0.2], ["t", 0.6, 55, 40, "sine", 0.25, 0.05]],
@@ -119,6 +115,7 @@ func _ready() -> void:
 		ambience = preload("res://scripts/ambience.gd").new()
 		add_child(ambience)
 	_voice_bus()   # after the ambience buses: see there
+	_master_limiter()
 
 
 func play(name: String, vol := 1.0, gap := 0.0, pitch := 1.0) -> void:
@@ -251,6 +248,18 @@ func _voice_bus() -> void:
 	AudioServer.set_bus_name(b, VOICE_BUS)
 	AudioServer.set_bus_send(b, "Master")
 	AudioServer.set_bus_volume_db(b, VOICE_DB)
+
+
+## Catches the peaks when several guns, an explosion and voices land together, so they never clip. It does
+## nothing to a single shot (those peak at about -5 dB).
+func _master_limiter() -> void:
+	for i in AudioServer.get_bus_effect_count(0):
+		if AudioServer.get_bus_effect(0, i) is AudioEffectHardLimiter:
+			return
+	var lim := AudioEffectHardLimiter.new()
+	lim.ceiling_db = -0.5
+	lim.release = 0.15
+	AudioServer.add_bus_effect(0, lim)
 
 
 func _exit_tree() -> void:

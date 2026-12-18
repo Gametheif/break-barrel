@@ -11,20 +11,23 @@ func tests(t, m, p) -> void:
 	t.check("shard_sound_80pct", share > 0.75 and share < 0.85, "%.3f" % share)
 	var info2 := ""
 	# recorded takes: every folder loaded, and the sounds that use them play a recording
-	var want := {"shotgun": 8, "outlaw_gun": 8, "glass": 7, "glass_shard": 4, "wood_break": 4, "player_hurt": 6}
+	var want := {"shotgun": 8, "outlaw_gun": 8, "glass": 7, "glass_shard": 4, "wood_break": 4, "player_hurt": 6,
+		"gun_quake": 4, "gun_coach": 4, "gun_scrap": 4, "gun_quad": 5, "gun_oil": 4, "gun_match": 4}
 	var got := {}
 	for f: String in want:
 		got[f] = (Sfx.takes.get(f, []) as Array).size()
 	t.check("samples_loaded", got == want, str(got))
 	var rec_ok := true
-	for nm in ["quad", "double", "eshot", "glass", "crack", "hurt"]:
+	for nm in ["quad", "double", "quake", "fireball", "spray", "match", "eshot", "glass", "crack", "hurt"]:
 		Sfx.play(nm, 0.001)
-		var pl: AudioStreamPlayer = Sfx.players[(Sfx.next + Sfx.players.size() - (2 if nm == "double" else 1)) % Sfx.players.size()]
+		var pl: AudioStreamPlayer = Sfx.players[(Sfx.next + Sfx.players.size() - 1) % Sfx.players.size()]
 		if not (Sfx.takes[Sfx.SAMPLED[nm][0]] as Array).has(pl.stream):
 			rec_ok = false
 			info2 += nm + " "
 	t.check("samples_play", rec_ok, info2)
 	_voices(t)
+	_guns(t)
+	await _loud_moment(t)
 	# the waterfall: a seamless 6-12 s loop, ready at startup, cheap to make
 	var wf: AudioStreamWAV = Sfx.streams.get("waterfall")
 	var t1 := Time.get_ticks_usec()
@@ -132,6 +135,67 @@ func tests(t, m, p) -> void:
 			a.preview(arg.substr(14))
 			(Sfx.streams["waterfall"] as AudioStreamWAV).save_to_wav(arg.substr(14) + "/waterfall_loop.wav")
 			a.restart()
+
+
+## The player's guns, measured as the game plays them (file x gain; see GunBake.stats): the order of weight the user
+## asked for (one shot, coach, scrap, quad), metal in the scrap gun, a splash and a match strike over a real blast.
+func _guns(t) -> void:
+	var tool: Script = load("res://tools/gun_bake.gd")
+	var g := {}        # sound -> mean of its takes
+	var worst := 0.0   # loudest sample of any take
+	var few := ""
+	for nm: String in ["quake", "double", "fireball", "quad", "spray", "match"]:
+		var files: Array = tool.sorted_wavs("res://sounds/" + str(Sfx.SAMPLED[nm][0]))
+		if files.size() < 3:
+			few += nm + " "
+		var m := {"low": 0.0, "mid": 0.0, "high": 0.0, "late": 0.0, "length": 0.0}
+		for f: String in files:
+			var s: Dictionary = tool.stats(tool.load_wav(f))
+			worst = maxf(worst, s.peak)
+			for k: String in m:
+				m[k] += (float(s[k]) + (0.0 if k == "length" else linear_to_db(float(Sfx.SAMPLED[nm][1])))) / files.size()
+		g[nm] = m
+	var order := ["quake", "double", "fireball", "quad"]
+	var ok := true
+	var info := ""
+	for i in order.size():
+		var a: Dictionary = g[order[i]]
+		info += "%s %.1f dB %.2f s; " % [order[i], a.low, a.length]
+		if i > 0:
+			var b: Dictionary = g[order[i - 1]]
+			ok = ok and float(b.low) > float(a.low) + 1.5 and float(b.length) > float(a.length) + 0.1 and float(b.mid) > float(a.mid)
+	t.check("guns_heaviest_first", ok, info)
+	t.check("guns_takes_no_clipping", few == "" and worst < 0.95, "peak %.3f %s" % [worst, few])
+	t.check("gun_scrap_is_metallic", g.fireball.high > g.double.high + 4.0 and g.fireball.late > g.double.late + 5.0,
+			"high %.1f vs %.1f, after the bang %.1f vs %.1f dB" % [g.fireball.high, g.double.high, g.fireball.late, g.double.late])
+	# the splash and the strike come after the bang, far above what a plain shot has left there; and it is still a shot
+	for nm: String in ["spray", "match"]:
+		t.check("gun_%s_over_a_blast" % ("splash" if nm == "spray" else "strike"), g[nm].late > g.quad.late + 10.0
+				and g[nm].low > g.quad.low - 1.0 and g[nm].low > g[nm].high, "after the bang %.1f vs %.1f dB, low %.1f" % [g[nm].late, g.quad.late, g[nm].low])
+
+
+## Guns, an explosion and voices all at once: the Master bus stays under full scale, and a single shot isn't touched.
+func _loud_moment(t) -> void:
+	for p: AudioStreamPlayer in Sfx.players:
+		p.stop()
+	await _drawn(t, 8)
+	var one: float = await _master_peak(t, ["quake"])
+	await _drawn(t, 60)
+	var all: float = await _master_peak(t, ["quake", "double", "fireball", "quad", "quad", "boom", "boom", "eshot"])
+	for p: AudioStreamPlayer in Sfx.players:
+		p.stop()
+	t.check("master_never_clips", one > -20.0 and one < -1.0 and all <= 0.0 and all > one, "one shot %.1f dB, everything %.1f dB" % [one, all])
+
+
+func _master_peak(t, names: Array) -> float:
+	for nm: String in names:
+		Sfx.play(nm)
+	var top := -80.0
+	var t0 := Time.get_ticks_msec()
+	while Time.get_ticks_msec() - t0 < 400:
+		await _drawn(t, 1)
+		top = maxf(top, maxf(AudioServer.get_bus_peak_volume_left_db(0, 0), AudioServer.get_bus_peak_volume_right_db(0, 0)))
+	return top
 
 
 ## Waits for whole game frames. t.frames() waits for physics frames, and a busy machine runs several of those in a
