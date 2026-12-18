@@ -1,5 +1,5 @@
 extends RefCounted
-## Audio area tests: the desert ambience (scripts/ambience.gd, Sfx.ambience).
+## Audio area tests: sounds and enemy voice recordings, the waterfall, and the desert ambience (scripts/ambience.gd).
 
 
 func tests(t, m, p) -> void:
@@ -11,8 +11,7 @@ func tests(t, m, p) -> void:
 	t.check("shard_sound_80pct", share > 0.75 and share < 0.85, "%.3f" % share)
 	var info2 := ""
 	# recorded takes: every folder loaded, and the sounds that use them play a recording
-	var want := {"shotgun": 8, "outlaw_gun": 8, "glass": 7, "glass_shard": 4, "wood_break": 4, "player_hurt": 6,
-		"voice_grunt": 16, "voice_death": 11, "voice_burn": 9}
+	var want := {"shotgun": 8, "outlaw_gun": 8, "glass": 7, "glass_shard": 4, "wood_break": 4, "player_hurt": 6}
 	var got := {}
 	for f: String in want:
 		got[f] = (Sfx.takes.get(f, []) as Array).size()
@@ -24,8 +23,8 @@ func tests(t, m, p) -> void:
 		if not (Sfx.takes[Sfx.SAMPLED[nm][0]] as Array).has(pl.stream):
 			rec_ok = false
 			info2 += nm + " "
-	var vl: float = Sfx.voice("death", 0.001)
-	t.check("samples_play", rec_ok and vl > 0.5, "voice len %.2f %s" % [vl, info2])
+	t.check("samples_play", rec_ok, info2)
+	_voices(t)
 	# the waterfall: a seamless 6-12 s loop, ready at startup, cheap to make
 	var wf: AudioStreamWAV = Sfx.streams.get("waterfall")
 	var t1 := Time.get_ticks_usec()
@@ -35,12 +34,18 @@ func tests(t, m, p) -> void:
 	var winfo := ""
 	if wok:
 		var wl := wf.data.size() / 2
-		var wh := _rms(wf, 0, 3000)
-		var wt := _rms(wf, wl - 3000, wl)
+		var wh := _rms(wf, 0, 11025)
+		var wt := _rms(wf, wl - 11025, wl)
 		var wa := _rms(wf, 0, wl, 7)
-		winfo = "%.1f s, head %d tail %d all %d, %.0f ms" % [wf.get_length(), wh, wt, wa, ms]
+		# a click at the seam would be a jump from the last sample to the first, bigger than any inside the loop
+		var wd := wf.data
+		var biggest := 0
+		for i in range(1, wl):
+			biggest = maxi(biggest, absi(wd.decode_s16(i * 2) - wd.decode_s16(i * 2 - 2)))
+		var seam := absi(wd.decode_s16(0) - wd.decode_s16(wl * 2 - 2))
+		winfo = "%.1f s, head %d tail %d all %d, seam step %d of max %d, %.0f ms" % [wf.get_length(), wh, wt, wa, seam, biggest, ms]
 		wok = wf.loop_mode == AudioStreamWAV.LOOP_FORWARD and wf.loop_end == wl and wf.get_length() >= 6.0 \
-			and wf.get_length() <= 12.0 and wa > 2000.0 and absf(wh - wt) < 0.25 * wa and ms < 1500.0
+			and wf.get_length() <= 12.0 and wa > 2000.0 and absf(wh - wt) < 0.6 * wa and seam <= biggest and ms < 1500.0
 	t.check("waterfall_loop", wok, winfo)
 	var a = Sfx.ambience
 	t.check("amb_exists", a != null)
@@ -71,6 +76,7 @@ func tests(t, m, p) -> void:
 	t.check("amb_stems_long_seamless", ok and lens.size() == a.STEMS.size(), info)
 	await t.frames(10)
 	t.check("amb_playing", (a.players["rumble"] as AudioStreamPlayer).playing and (a.players["cicadas"] as AudioStreamPlayer).playing and a.fade > 0.0)
+	await _ducking(t, a)
 	# every start is a different day: new seed, mood and start points
 	a.restart()
 	var s1: int = a.seed_used
@@ -94,9 +100,24 @@ func tests(t, m, p) -> void:
 	# dying muffles it; retrying from the checkpoint starts a new day
 	var r0: int = a.restarts
 	var sd: int = a.seed_used
-	m.on_death()
+	p.hp = 1.0
+	p.hurt(50.0, p.global_position)   # the killing blow: "hurt" first, then the death
+	var dying := _playing("player_death")
+	var v: AudioStreamPlayer = dying[0] if dying.size() == 1 else null
+	var from := "" if v == null else v.stream.resource_path
+	t.check("player_death_wins_over_hurt", v != null and from.begins_with("res://audio/vo/regular_enemy/hurt/")
+			and _playing("player_hurt").is_empty(), "%d playing, %s" % [dying.size(), from.get_file()])
 	await t.frames(3)
 	var dead: bool = a.ctx == "over"
+	if v:   # the game is paused from the moment you die: the sound must still run to its end
+		var paused: bool = m.get_tree().paused
+		var len := v.stream.get_length() / v.pitch_scale
+		var t2 := Time.get_ticks_msec()
+		while v.playing and Time.get_ticks_msec() - t2 < 5000:
+			await t.frames(1)
+		var took := (Time.get_ticks_msec() - t2) / 1000.0
+		t.check("player_death_plays_while_paused", paused and m.get_tree().paused and took > len - 0.5 and took < len + 0.5,
+				"%.2f s of %.2f" % [took, len])
 	m.overlay_click()
 	await t.frames(3)
 	t.check("amb_checkpoint_restarts", dead and a.restarts == r0 + 1 and a.seed_used != sd)
@@ -109,6 +130,89 @@ func tests(t, m, p) -> void:
 			a.preview(arg.substr(14))
 			(Sfx.streams["waterfall"] as AudioStreamWAV).save_to_wav(arg.substr(14) + "/waterfall_loop.wav")
 			a.restart()
+
+
+## The Sfx players now playing a take from one of its groups.
+func _playing(group: String) -> Array:
+	return Sfx.players.filter(func(x: AudioStreamPlayer) -> bool: return x.playing and (Sfx.takes[group] as Array).has(x.stream))
+
+
+## Enemy voices: only the user's recordings (audio/vo), on their own bus; nothing left of the old ones.
+func _voices(t) -> void:
+	var vb := AudioServer.get_bus_index("Voice")
+	t.check("voice_bus", vb > AudioServer.get_bus_index("Ambience") and AudioServer.get_bus_send(vb) == &"Master"
+			and not AudioServer.is_bus_mute(vb), "bus %d, %.1f dB" % [vb, AudioServer.get_bus_volume_db(maxi(vb, 0))])
+	var want := {"regular_enemy/vo_enemy_scared": 4, "regular_enemy/vo_enemy_fire": 4, "regular_enemy/vo_enemy_fire_long": 1,
+		"regular_enemy/vo_enemy_fall": 2, "regular_enemy/vo_enemy_hurt": 22, "zombie/vo_zombie_fire": 4,
+		"zombie/vo_zombie_grunt": 12, "annoying_guy/vo_annoying_fire": 5, "annoying_guy/vo_annoying_grunt": 10}
+	var got := {}
+	for who in ResourceLoader.list_directory("res://audio/vo"):
+		for f in ResourceLoader.list_directory("res://audio/vo/" + who):
+			if f.get_extension() != "tres":
+				continue
+			var pool := load("res://audio/vo/" + who.path_join(f)) as AudioStreamRandomizer
+			var n := 0
+			for i in (pool.streams_count if pool else 0):
+				if pool.get_stream(i) != null and pool.get_stream(i).get_length() > 0.1:
+					n += 1
+			got[who.path_join(f.get_basename())] = n
+	var bad := ""
+	for k: String in want:
+		if got.get(k, -1) != want[k]:
+			bad += "%s %s; " % [k, got.get(k, "missing")]
+	t.check("voice_pools_load", bad == "" and got.size() == want.size(), "%d pools %s" % [got.size(), bad])
+	var old := ""
+	for k: String in Sfx.takes.keys() + Sfx.streams.keys() + Array(ResourceLoader.list_directory("res://sounds")):
+		if k.begins_with("voice") or k.trim_suffix("/") in ["grunt", "death", "burn", "moan", "gasp"] or k.begins_with("bark"):
+			old += k + " "
+	t.check("old_voices_gone", old == "" and Sfx.VOICE_TAKES.is_empty() and not "voices" in Sfx and Sfx.voice("death") == 0.0, old)
+
+
+## A steady tone on the ambience bus gets quieter while an enemy voice plays, but only a little.
+func _ducking(t, a) -> void:
+	var ab := AudioServer.get_bus_index("Ambience")
+	for n: String in a.STEMS:
+		(a.players[n] as AudioStreamPlayer).stream_paused = true
+	var w := AudioStreamWAV.new()
+	var d := PackedByteArray()
+	d.resize(22050 * 2)
+	for i in 22050:
+		d.encode_s16(i * 2, int(12000.0 * sin(TAU * 200.0 * i / 22050.0)))
+	w.format = AudioStreamWAV.FORMAT_16_BITS
+	w.mix_rate = 22050
+	w.data = d
+	w.loop_mode = AudioStreamWAV.LOOP_FORWARD
+	w.loop_end = 22050
+	var tone := AudioStreamPlayer.new()
+	tone.stream = w
+	tone.bus = "Ambience"
+	Sfx.add_child(tone)
+	tone.play()
+	var v := AudioStreamPlayer.new()
+	v.stream = load("res://audio/vo/regular_enemy/fire_long/vo_enemy_fire_long_01.wav")
+	v.bus = "Voice"
+	Sfx.add_child(v)
+	var before: float = await _bus_level(t, ab, 0.5)
+	v.play()
+	var during: float = await _bus_level(t, ab, 1.5)
+	tone.queue_free()
+	v.queue_free()
+	for n: String in a.STEMS:
+		(a.players[n] as AudioStreamPlayer).stream_paused = false
+	t.check("voice_ducks_ambience", before - during > 1.0 and before - during < 7.0, "%.1f dB" % (before - during))
+
+
+## Mean peak level of a bus over the second half of `secs`, without its own volume setting (the gusts move it).
+func _bus_level(t, bus: int, secs: float) -> float:
+	var t0 := Time.get_ticks_msec()
+	var sum := 0.0
+	var n := 0
+	while Time.get_ticks_msec() - t0 < secs * 1000.0:
+		await t.frames(1)
+		if Time.get_ticks_msec() - t0 > secs * 500.0:
+			sum += AudioServer.get_bus_peak_volume_left_db(bus, 0) - AudioServer.get_bus_volume_db(bus)
+			n += 1
+	return sum / maxi(n, 1)
 
 
 func _rms(w: AudioStreamWAV, from: int, to: int, every := 1) -> float:

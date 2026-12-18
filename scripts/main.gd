@@ -152,6 +152,7 @@ func overlay_click() -> void:
 
 func on_death() -> void:
 	G.state = "over"
+	Sfx.play("player_death")
 	get_tree().paused = true
 	Engine.time_scale = 1.0
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
