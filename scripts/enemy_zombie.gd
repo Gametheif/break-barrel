@@ -3,7 +3,7 @@ extends Cowboy
 ## near it bursts out of its grave (dirt, coffin splinters) and climbs up, then shambles at you with its
 ## arms out and claws you at arm's length. No gun: no glint, nothing to parry. Headshots count extra
 ## (body shots less); bullets, kicks, blasts and fire all work on it as on any outlaw.
-## Sounds: only existing voices, pitched low (moan as its groan, grunt / death from Cowboy).
+## Voice: the user's zombie recordings only (audio/vo/zombie: fire and grunt; it has no others).
 
 const STATS := {"s": 1.0, "hp": 60.0, "speed": 1.25, "range": Vector2(0, 1.5), "cd": Vector2(1.1, 1.6), "dmg": 14.0,
 	"acc": 1.0, "bounty": 60, "gun": "revolver"}   # (gun: Cowboy builds a muzzle node from it; the zombie draws none)
@@ -41,6 +41,7 @@ var detour_t := 0.0
 var detour := Vector3.ZERO
 var plot := Rect2()          # its graveyard's plot (m), to leave by the gate
 var gate := Vector3.INF
+const VO_Z := "res://audio/vo/zombie/vo_zombie_%s.tres"
 static var groan_next := 0.0  # one groan at a time across all the dead
 
 
@@ -99,7 +100,7 @@ func _rise() -> void:
 	G.dust.push(grave, 1.4, 2.5, 2.0)
 	Sfx.play("land", _vol(), 0.0, 0.6)
 	Sfx.play("spawn", _vol() * 0.5, 0.0, 0.55)
-	_groan(0.55, true)
+	_groan(true)
 
 
 func _finish_rise() -> void:
@@ -118,16 +119,20 @@ func _dirt(k: float) -> void:
 	Fx.burst(grave + Vector3.UP * 0.2, int(4 * k) + 1, Color(0.78, 0.62, 0.45, 0.3), 1.2, 1.4, 0.3, {"grow": true, "radius": 0.3})
 
 
-func _groan(vol: float, force := false) -> void:
+func _groan(force := false) -> void:
 	var t := _now()
 	if not force and t < groan_next:
 		return
 	groan_next = t + 1.4
-	Sfx.voice("moan", _vol() * vol, _voice())
+	_say("grunt")
 
 
-func _voice() -> float:
-	return 0.68 + 0.08 * keep   # low and slack: every voice (moan, grunt, death) a rotted register
+func _voice_pools() -> Dictionary:
+	return {"fire": _vo(VO_Z % "fire"), "grunt": _vo(VO_Z % "grunt"), "death": _vo(VO_Z % "grunt")}
+
+
+func _say_hurt() -> void:
+	_say("grunt")
 
 
 # ---------------------------------------------------------------- damage: only once it is up
@@ -196,7 +201,6 @@ func stand_up(pos: Vector3) -> void:
 func _physics_process(delta: float) -> void:
 	if dead:
 		return
-	grunt_cd -= delta
 	if state == BURIED:
 		buried_t += delta
 		if wake_in >= 0.0:
@@ -248,7 +252,7 @@ func _physics_process(delta: float) -> void:
 			_swipe(to, dist)
 	elif dist < REACH and atk_cd <= 0.0 and G.state == "play":
 		atk_t = WIND
-		_groan(0.5, true)
+		_groan(true)
 	var face := Vector3(to.x, 0, to.z) if tgt == pp else move
 	if face.length() > 0.01:
 		yaw = lerp_angle(yaw, atan2(-face.x, -face.z), minf(1.0, delta * (5.0 if atk_t > 0.0 else 2.6)))
@@ -276,7 +280,7 @@ func _physics_process(delta: float) -> void:
 	if groan_t <= 0.0:
 		groan_t = randf_range(3.5, 7.5)
 		if dist < 22.0:
-			_groan(0.4)
+			_groan()
 
 
 func _swipe(to: Vector3, dist: float) -> void:

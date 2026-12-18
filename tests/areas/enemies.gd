@@ -210,6 +210,163 @@ func tests(t, m, p) -> void:
 	_unwall()
 	_unpark(parked)
 	await t.frames(2)
+	await _voices(t, m, p)
+
+
+## What v is playing, as "pool" (its file name without vo_), or "" when silent.
+func _saying(v: CharacterVoice) -> String:
+	return v.player.stream.resource_path.get_file().get_basename() if v.is_playing() else ""
+
+
+## --- voices: only the user's recordings (audio/vo), the right ones per enemy, at the right moments
+func _voices(t, m, p) -> void:
+	Cowboy.PANIC_CHANCE = 0.0
+	p.reset(Vector3(11.5, 0, 66.5))
+	Cowboy.vo_cache.clear()
+	Cowboy.warm_voices()
+	var warm := Cowboy.vo_cache.size()
+	var reg := {"scared": "vo_enemy_scared", "fire": "vo_enemy_fire", "fire_long": "vo_enemy_fire_long",
+		"fall": "vo_enemy_fall", "hurt": "vo_enemy_hurt", "death": "vo_enemy_hurt"}
+	var zom := {"fire": "vo_zombie_fire", "grunt": "vo_zombie_grunt", "death": "vo_zombie_grunt"}
+	var bad := []
+	for type in ["gunslinger", "rifleman", "brute", "guard", "sniper", "zombie"]:
+		var c: Cowboy = m.spawn_cowboy(type, Vector3(11.5, 0, 58.0), 1, false)
+		var got := {}
+		for k in c.vox.pools:
+			got[k] = c.vox.pools[k].resource_path.get_file().get_basename()
+		if got != (zom if type == "zombie" else reg):
+			bad.append("%s pools %s" % [type, got])
+		if c.vox_p.get_parent() != c or c.vox_p.max_polyphony != 1 or c.vox.player != c.vox_p:
+			bad.append("%s player setup" % type)
+		if AudioServer.get_bus_index("Voice") >= 0 and c.vox_p.bus != &"Voice":
+			bad.append("%s bus %s" % [type, c.vox_p.bus])
+		t._clear(m)
+		await t.frames(2)
+	t.check("voice_pools", bad.is_empty() and warm == 7 and Cowboy.vo_cache.size() == 7, "%s warmed=%d" % [bad, warm])
+
+	# no enemy script uses the old voices
+	var old := []
+	for f in DirAccess.get_files_at("res://scripts"):
+		if f.ends_with(".gd") and (f.begins_with("enemy_") or f in ["cowboy.gd", "ragdoll.gd", "rag_part.gd"]):
+			if FileAccess.get_file_as_string("res://scripts/" + f).contains("Sfx.voice"):
+				old.append(f)
+	t.check("voice_no_old_lines", old.is_empty(), str(old))
+
+	# each trigger, regular enemy
+	var said := {}
+	var c: Cowboy = await _quiet(t, m, "gunslinger", Vector3(11.5, 0, 58.0))
+	c.hurt(5.0, Vector3.BACK, 0.0)
+	said.hurt = _saying(c.vox)
+	c.start_panic()
+	said.panic = _saying(c.vox)
+	c.hurt(1.0, Vector3.BACK, 0.0)
+	said.panic_hit = _saying(c.vox)      # a hit doesn't cut the scream off
+	c.panic = false
+	var fires := {}
+	for i in 60:
+		c.vox.stop_voice()
+		c.burn_t = 0.0
+		c.ignite()
+		fires[_saying(c.vox)] = true
+	said.fire = fires.keys()
+	said.fire.sort()
+	t._clear(m)
+	await t.frames(2)
+	t.check("voice_triggers", said == {"hurt": "vo_enemy_hurt", "panic": "vo_enemy_scared", "panic_hit": "vo_enemy_scared",
+		"fire": ["vo_enemy_fire", "vo_enemy_fire_long"]}, str(said))
+
+	# zombie: its own voice only
+	var z: Cowboy = await _quiet(t, m, "zombie", Vector3(11.5, 0, 50.0))
+	z._finish_rise()
+	z.vis.visible = true
+	z.hurt(5.0, Vector3.BACK, 0.0)
+	var zs := [_saying(z.vox)]
+	z.vox.stop_voice()
+	z.vox._last_hurt_time = -1000.0
+	z.groan_t = 0.0                      # walking about
+	z.groan_next = 0.0
+	await t.frames(3)
+	zs.append(_saying(z.vox))
+	z.ignite()
+	zs.append(_saying(z.vox))
+	t._clear(m)
+	await t.frames(2)
+	t.check("voice_zombie", zs == ["vo_zombie_grunt", "vo_zombie_grunt", "vo_zombie_fire"], str(zs))
+
+	# knocked off a 3 m roof: the fall scream; knocked down on flat ground: not
+	_wall(Vector3(11.5, 1.5, 58.0), Vector3(3.0, 3.0, 3.0))
+	await t.frames(2)
+	var r: Cowboy = await _quiet(t, m, "rifleman", Vector3(11.5, 3.05, 58.0), true)
+	var g: Cowboy = await _quiet(t, m, "gunslinger", Vector3(11.5, 0, 50.0))
+	await t.frames(20)
+	var stood := r.global_position.y
+	r.ragdoll(Vector3(0, 3, 7))
+	g.ragdoll(Vector3(0, 3, -7))
+	var rs := ""
+	var gs := ""
+	for i in 60:
+		await t.frames(1)
+		rs = _saying(r.vox) if rs == "" else rs
+		gs = _saying(g.vox) if gs == "" else gs
+	t.check("voice_fall", rs == "vo_enemy_fall" and gs == "", "roof='%s' ground='%s' stood=%.2f" % [rs, gs, stood])
+	t._clear(m)
+	_unwall()
+	await t.frames(2)
+
+	# death: goes on from the corpse after the body is freed; none if the head was blown off
+	var res := []
+	for type in ["gunslinger", "zombie", "guard"]:
+		var d: Cowboy = await _quiet(t, m, type, Vector3(11.5, 0, 58.0))
+		if type == "zombie":
+			d._finish_rise()
+		d.ignite()   # (and it takes over from a burning scream)
+		var v := d.vox
+		d.hurt(999.0, Vector3.BACK, 1.0)
+		var torso = d.rag.torso
+		var at0: float = v.player.get_playback_position()
+		await t.frames(8)
+		var want := "vo_zombie_grunt" if type == "zombie" else "vo_enemy_hurt"
+		var ok: bool = not is_instance_valid(d) and is_instance_valid(v) and v.player.get_parent() == torso and _saying(v) == want
+		if not ok:
+			res.append("%s freed=%s voice=%s at=%.2f" % [type, not is_instance_valid(d), _saying(v) if is_instance_valid(v) else "gone", at0])
+		torso.rag.queue_free()
+		for b in p.get_tree().get_nodes_in_group("armour_plates"):   # the guard's helmet: later tests count plates
+			b.queue_free()
+		await t.frames(2)
+	t.check("voice_death_outlives_body", res.is_empty(), str(res))
+	var hs: Cowboy = await _quiet(t, m, "gunslinger", Vector3(11.5, 0, 58.0))
+	var hv := hs.vox
+	hs.hurt(5.0, Vector3.BACK, 0.0)
+	hs.hurt(999.0, Vector3.BACK, 1.0, true)
+	t.check("voice_headshot_silent", not hv.is_playing(), _saying(hv))
+	hv.get_parent().rag.queue_free()
+	await t.frames(2)
+
+	# six of them on fire: three scream at once, no more
+	for i in 6:
+		(await _quiet(t, m, "gunslinger", Vector3(8.5 + i * 1.2, 0, 56.0)) as Cowboy).cd = 99.0
+	for c6 in G.cowboys():
+		c6.ignite()
+	var most := 0
+	for i in 60:
+		await t.frames(1)
+		var n := 0
+		for v in G.cowboys():
+			n += int(v.vox.is_playing())
+		most = maxi(most, n)
+	t.check("voice_max_three", most == 3, "most at once: %d" % most)
+	t._clear(m)
+	Cowboy.PANIC_CHANCE = 0.1
+	await t.frames(2)
+
+
+## An outlaw that won't shoot and always cries out when hit (no 60% roll), so each check is certain.
+func _quiet(t, m, type: String, pos: Vector3, roof := false) -> Cowboy:
+	var c: Cowboy = m.spawn_cowboy(type, pos, 1, roof)
+	c.cd = 99.0
+	c.vox.light_hit_chance = 1.0
+	await t.frames(2)
+	return c
 
 
 func check_plan(t, p1: String, p2: String, p3: String) -> void:
