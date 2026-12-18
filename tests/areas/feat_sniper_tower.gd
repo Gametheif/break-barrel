@@ -5,6 +5,7 @@ extends RefCounted
 
 const FT := preload("res://scripts/feat_sniper_tower.gd")
 const ES := preload("res://scripts/enemy_sniper.gd")
+const REACH := 58   # the sniper opens fire within range.y + 6 m
 
 
 func _spawn(m, pos: Vector3) -> Cowboy:
@@ -59,19 +60,25 @@ func tests(t, m, p) -> void:
 		t.check("sniper_tower_marker", mk != null and mk.roof and mk.pos.y > 7.0, str(mk))
 		if mk != null:
 			var top := G.ray(mk.pos + Vector3.UP * 1.5, mk.pos + Vector3.DOWN * 3.0, G.L_WORLD)
-			t.check("sniper_tower_platform", not top.is_empty() and absf(top.position.y - FT.H) < 0.05, str(top.get("position", "none")))
+			t.check("sniper_tower_platform", not top.is_empty() and absf(top.position.y - FT.TOP) < 0.05, str(top.get("position", "none")))
 			var sn := _spawn(m, mk.pos)
 			await t.frames(40)
-			t.check("sniper_holds_platform", is_instance_valid(sn) and sn.global_position.y > FT.H - 0.2 and sn.global_position.distance_to(mk.pos) < 0.5,
+			t.check("sniper_holds_platform", is_instance_valid(sn) and sn.global_position.y > FT.TOP - 0.2 and sn.global_position.distance_to(mk.pos) < 0.5,
 				"at %s" % sn.global_position)
 			# under the platform: the legs stand open (you can walk under it)
 			var c: Vector3 = mk.tower
 			var under := G.ray(Vector3(c.x - 0.5, 1.0, c.z), Vector3(c.x + 0.5, 1.0, c.z), G.L_WORLD)
 			t.check("sniper_tower_open_legs", under.is_empty() or absf(under.position.x - c.x) > 0.4)
+			var near := _report("canyon <6m", _sight_lines(c, _ground(lv, c, 0.0).filter(func(q): return Vector2(q.x - c.x, q.z - c.z).length() < 6.0), _boards(lv.boxes, c)))
+			var own := _report("canyon", _sight_lines(c, _ground(lv, c, 6.0), _boards(lv.boxes, c)))
+			t.check("sniper_tower_open_view", own < 5.0, "the tower stops %.1f%% of the open lines from 6 m out (%.0f%% nearer)" % [own, near])
 			t._clear(m)
 			await t.frames(2)
 	else:
 		print("  (no sniper tower on this map: add --seed=N --features=sniper_tower for the tower checks)")
+
+	# --- what the sniper can see and hit, from a tower built on open ground (runs on any map)
+	await _open_tests(t, m, p)
 
 	# --- the sniper itself, on a test floor high above the map (open on any canyon)
 	var fl := _floor()
@@ -174,6 +181,8 @@ func shots(t, m, p, path: String) -> void:
 	await t._snap(path, "tower_lock", func(): pass, 3)
 	sn2.snipe_t = 0.0
 	sn2.cd = 99.0
+	await _view(t, path, "sniper_view", mk.pos + Vector3.UP * 1.5, Vector3(lv.path_x(c.z + 12.0), 1.6, c.z + 12.5), sn2, p)
+	await _view(t, path, "player_view", Vector3(lv.path_x(c.z + 12.0), 1.6, c.z + 12.5), mk.pos + Vector3.UP * 1.0, null, p, 22.0)
 	# close up of the sniper (from the platform's height, beside it, flying so you stay up there)
 	ModMenu.fly = true
 	p.reset(mk.pos + Vector3(0, 0, 0))
@@ -186,15 +195,185 @@ func shots(t, m, p, path: String) -> void:
 	ModMenu.fly = false
 
 
-## A 40 x 40 m floor at y=60, above any canyon rock, so the sniper tests have open ground on any map.
-func _floor() -> StaticBody3D:
+## A floor (40 x 40 m unless told otherwise) at y=60, above any canyon rock, so the sniper tests have open ground on any map.
+func _floor(size := 40.0) -> StaticBody3D:
 	var b := StaticBody3D.new()
 	b.collision_layer = G.L_WORLD
 	var cs := CollisionShape3D.new()
 	var bs := BoxShape3D.new()
-	bs.size = Vector3(40, 1, 40)
+	bs.size = Vector3(size, 1, size)
 	cs.shape = bs
 	b.add_child(cs)
 	G.main.add_child(b)
 	b.global_position = Vector3(G.level.mw / 2.0, 59.5, G.level.mh / 2.0)
 	return b
+
+
+# ---------------------------------------------------------------- what the sniper can see
+
+## Ground points (player's feet) round a tower on this canyon: every open cell from r0 out to its range.
+func _ground(lv: Level, c: Vector3, r0: float) -> Array:
+	var out := []
+	for q: Vector2i in lv.floor_cells:
+		var at := Vector3(q.x + 0.5, 0, q.y + 0.5)
+		var d := Vector2(at.x - c.x, at.z - c.z).length()
+		if d >= r0 and d <= REACH and lv.ch(q.x, q.y) in LevelGen.WALK:
+			out.append(at)
+	return out
+
+
+## Casts the sight lines between the sniper on tower c and a player standing at each point:
+##   sight  its line-of-sight check (Cowboy._has_los: eye 1.5 m up -> your eyes)
+##   shot   its bullet (from the shoulder along the rifle -> your chest)
+##   aim    yours (your eyes -> its chest)
+## Counts those the canyon alone leaves open, and of them the ones the tower's collision or its visible
+## boards (`boards`: box transforms) stop. "parts" says which size of piece it was.
+func _sight_lines(c: Vector3, pts: Array, boards: Array) -> Dictionary:
+	var out := {"n": pts.size()}
+	for kind in ["sight", "shot", "aim"]:
+		var r := {"open": 0, "col": 0, "mesh": 0, "parts": {}}
+		for at: Vector3 in pts:
+			var up := {"sight": [1.5, Player.EYE], "shot": [1.32, 1.3], "aim": [1.1, Player.EYE]}
+			var from := c + Vector3.UP * (FT.TOP + float(up[kind][0]))
+			var to := at + Vector3.UP * float(up[kind][1])
+			var d := to - from
+			# past the tower's outline: whatever stops the line from there on is the canyon
+			var edge := from + d * minf(1.0, 2.0 / Vector2(d.x, d.z).length())
+			if not G.ray(edge, to, G.L_WORLD).is_empty():
+				continue
+			r.open += 1
+			var h := G.ray(from, edge, G.L_WORLD)
+			if h:
+				r.col += 1
+				var cs: CollisionShape3D = h.collider.shape_owner_get_owner(h.collider.shape_find_owner(h.shape))
+				var part := "col %s" % (cs.shape as BoxShape3D).size.snappedf(0.01)
+				r.parts[part] = int(r.parts.get(part, 0)) + 1
+			var seen := false
+			for xf: Transform3D in boards:
+				var inv := xf.affine_inverse()
+				if AABB(Vector3.ONE * -0.5, Vector3.ONE).intersects_segment(inv * from, inv * edge) != null:
+					seen = true
+					var part := "mesh %s" % xf.basis.get_scale().snappedf(0.01)
+					r.parts[part] = int(r.parts.get(part, 0)) + 1
+			if seen:
+				r.mesh += 1
+		out[kind] = r
+	return out
+
+
+## Print it, and return the worst share (%) of open lines that the tower itself stops.
+func _report(tag: String, s: Dictionary) -> float:
+	var worst := 0.0
+	for kind in ["sight", "shot", "aim"]:
+		var r: Dictionary = s[kind]
+		var n := maxf(1.0, r.open)
+		worst = maxf(worst, 100.0 * maxi(r.col, r.mesh) / n)
+		print("  SIGHT %s %s: samples=%d open=%d tower_col=%d (%.1f%%) tower_mesh=%d (%.1f%%) %s" % [tag, kind, s.n, r.open, r.col, 100.0 * r.col / n, r.mesh, 100.0 * r.mesh / n, r.parts])
+	return worst
+
+
+## The tower's own boards out of a level's box list.
+func _boards(all: Array, c: Vector3) -> Array:
+	return all.filter(func(x: Transform3D) -> bool:
+		var o := x.origin - c
+		return absf(o.x) < 2.0 and absf(o.z) < 2.0 and o.y > FT.H - 0.6 and o.y < FT.TOP + 4.0 and x.basis.get_scale().x < 6.0)
+
+
+## A picture through a camera of its own (hide: the node whose eyes it looks through).
+func _view(t, path: String, tag: String, from: Vector3, at: Vector3, hide: Node3D, p: Player, fov := 75.0) -> void:
+	var cam := Camera3D.new()
+	G.main.add_child(cam)
+	cam.fov = fov
+	cam.look_at_from_position(from, at)
+	if hide:
+		hide.visible = false
+	p.visible = false
+	cam.make_current()
+	await t._snap(path, tag, func(): pass, 5)
+	p.cam.make_current()
+	p.visible = true
+	if hide:
+		hide.visible = true
+	cam.queue_free()
+
+
+## A tower of its own on a wide empty floor high over the map: every direction and distance is open, so
+## whatever stops a line is the tower.
+func _open_tests(t, m, p: Player) -> void:
+	var lv: Level = G.level
+	var fl := _floor(140.0)
+	var up := fl.position + Vector3(0, 0.5, 0)
+	# build() puts its collision in lv.body and reads/writes the level's lists: lend it a body up here
+	var body := lv.body
+	var cells := lv.floor_cells.duplicate()
+	var marks := lv.markers.duplicate()
+	var rig := StaticBody3D.new()
+	rig.collision_layer = G.L_WORLD
+	rig.collision_mask = 0
+	m.add_child(rig)
+	rig.global_position = Vector3(0, up.y, 0)
+	lv.body = rig
+	var bx := ChunkBoxes.new()
+	bx.keep = true
+	var glow := ChunkBoxes.new()
+	var cell := Vector2i(int(up.x), int(up.z))
+	FT.build(lv, {"cell": cell, "side": 1}, bx, glow)
+	lv.body = body
+	lv.floor_cells = cells
+	lv.markers = marks
+	await t.frames(3)
+	var c := Vector3(cell.x + 1, up.y, cell.y + 1)
+	var pts := []
+	for i in range(-REACH, REACH + 1):
+		for j in range(-REACH, REACH + 1):
+			var d := Vector2(i, j).length()
+			if d >= 6.0 and d <= REACH:
+				pts.append(c + Vector3(i + 0.31, 0, j + 0.17))
+	var boards := _boards(bx.kept.map(func(x: Transform3D): return Transform3D(x.basis, x.origin + Vector3.UP * up.y)), c)
+	var s := _sight_lines(c, pts, boards)
+	var own := _report("open ground", s)
+	t.check("sniper_tower_open_view_all_round", own < 5.0 and s.sight.open == pts.size() and boards.size() > 10, "the tower stops %.1f%% of %d lines from 6 m out" % [own, pts.size()])
+
+	# it aims and fires by itself at a player standing in the open, and you can hit it from there
+	var info := ""
+	var good := true
+	var gun0: int = p.cur
+	p.select(0)
+	for at: Vector3 in [Vector3(6, 0, 9), Vector3(-19, 0, 8), Vector3(5, 0, -34)]:
+		p.reset(c + at)
+		p.switch_t = 0.0
+		var sn := _spawn(m, c + Vector3.UP * (FT.TOP + 0.05))
+		await t.frames(20)
+		var hp0: float = sn.hp
+		# your line of fire to its chest is clear, and (near enough for the spread) your shots do hurt it
+		var ex: Array[RID] = [p.get_rid()]
+		var h := G.ray(p.cam.global_position, sn.center(), G.SHOT_MASK, ex)
+		var clear: bool = not h.is_empty() and h.collider == sn
+		for k in (12 if at.length() < 15.0 else 0):
+			_aim(p, sn.center())
+			await t.frames(1)
+			p.guns[0].ammo = Guns.LIST[0].mag
+			p.guns[0].cool = 0.0
+			p.guns[0].reload = 0.0
+			p.fire()
+			if sn.hp < hp0:
+				break
+		var hurt: bool = clear and (sn.hp < hp0 or at.length() >= 15.0)
+		p.hp = 100.0
+		sn.cd = 0.0
+		var aimed := false
+		for k in 200:
+			await t.frames(1)
+			aimed = aimed or sn.snipe_t > 0.0
+			if p.hp < 100.0:
+				break
+		info += "%.0f m: aimed=%s hit_you=%s you_hit_it=%s  " % [Vector2(at.x, at.z).length(), aimed, p.hp < 100.0, hurt]
+		good = good and aimed and p.hp < 100.0 and hurt
+		t._clear(m)
+		await t.frames(2)
+	t.check("sniper_fires_from_tower", good, info)
+	p.select(gun0)
+	p.switch_t = 0.0
+	rig.queue_free()
+	fl.queue_free()
+	await t.frames(2)
