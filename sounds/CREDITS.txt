@@ -1,15 +1,13 @@
 Recorded sounds in this folder. All are CC0 (public domain): free for any use, no credit required.
 They were cut, trimmed, peak-normalised and (96 kHz sources) halved to 48 kHz with tools/sample_prep.gd.
+The enemy voices are not here: they are the game owner's own recordings, in audio/vo/.
 
 shotgun/       The Free Firearm Sound Library (Ben Jaszczak, Brian Nelson, Kevin Heras, Matthew Nanney),
 outlaw_gun/    https://opengameart.org/content/the-free-firearm-sound-library
                shotgun_1-2 Charles Daly pump 12 ga, 3-4 Winchester Model 12, 5-6 Mossberg 190, 7-8 Benelli Nova
                (near); outlaw_gun_1-2 Winchester 1894, 3-4 Marlin 336, 5-6 Smith & Wesson 642, 7-8 Colt 1911 (mid)
-voice_death/   "grunts of male death and pain" by thebardofblasphemy,
-               https://opengameart.org/content/grunts-male-death-and-pain
-voice_grunt/   "Male Grunt/Yelling sounds" by HaelDB (used under its CC0 option),
-voice_burn/    https://opengameart.org/content/male-gruntyelling-sounds
-player_hurt/   (player_hurt is one of its four voices only; the outlaws use the other three)
+player_hurt/   "Male Grunt/Yelling sounds" by HaelDB (used under its CC0 option; one of its four voices),
+               https://opengameart.org/content/male-gruntyelling-sounds
 glass/         glass_1-6, and glass_shard/, wood_break/: "75 CC0 breaking/falling/hit sfx",
 glass_shard/   https://opengameart.org/content/75-cc0-breaking-falling-hit-sfx
 wood_break/    glass_7: "Glass Break", https://opengameart.org/content/glass-break

@@ -98,6 +98,7 @@ func _buses() -> void:
 		AudioServer.set_bus_name(b, BUS)
 		AudioServer.set_bus_send(b, "Master")
 		AudioServer.add_bus_effect(b, AudioEffectLowPassFilter.new())
+		AudioServer.add_bus_effect(b, _ducker())
 	if AudioServer.get_bus_index(WIND_BUS) < 0:
 		AudioServer.add_bus()
 		var w := AudioServer.bus_count - 1
@@ -109,8 +110,22 @@ func _buses() -> void:
 	AudioServer.set_bus_volume_db(AudioServer.get_bus_index(BUS), -60.0)
 
 
+## Dips the ambience a few dB while an enemy voice sounds (keyed by the "Voice" bus, which Sfx makes).
+## The gentle ratio keeps it subtle: a scream takes about 3-4 dB off, a far grunt next to nothing.
+static func _ducker() -> AudioEffectCompressor:
+	var c := AudioEffectCompressor.new()
+	c.sidechain = "Voice"
+	c.threshold = -30.0
+	c.ratio = 1.2
+	c.attack_us = 30000.0
+	c.release_ms = 400.0
+	return c
+
+
 func _exit_tree() -> void:
 	stop = true
+	for n: String in players:   # quitting: or the audio thread still holds the stems (see Sfx._notification)
+		(players[n] as AudioStreamPlayer).stop()
 	for t: int in tasks:
 		WorkerThreadPool.wait_for_task_completion(t)
 
