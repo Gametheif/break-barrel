@@ -174,7 +174,7 @@ func _voices(t) -> void:
 	for k: String in Sfx.takes.keys() + Sfx.streams.keys() + Array(ResourceLoader.list_directory("res://sounds")):
 		if k.begins_with("voice") or k.trim_suffix("/") in ["grunt", "death", "burn", "moan", "gasp"] or k.begins_with("bark"):
 			old += k + " "
-	t.check("old_voices_gone", old == "" and Sfx.VOICE_TAKES.is_empty() and not "voices" in Sfx and Sfx.voice("death") == 0.0, old)
+	t.check("old_voices_gone", old == "" and not "voices" in Sfx and not Sfx.has_method("voice"), old)
 
 
 ## A steady tone on the ambience bus gets quieter while an enemy voice plays, but only a little.

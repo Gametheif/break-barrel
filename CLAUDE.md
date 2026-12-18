@@ -105,8 +105,7 @@ Everything is created in code; `main.tscn` is just a Node3D with `scripts/main.g
   random "day" by itself on every new Main and on each checkpoint retry (state over -> play). Listen outside the
   game: `--autotest --area=audio --amb-preview=C:/dir` (no spaces in the path) writes `ambience_mix.wav` and the stems.
 - Recorded sounds (audio area): `sounds/<folder>/` holds CC0 takes (licences in `sounds/CREDITS.txt`). `Sfx.SAMPLED`
-  maps a sound name to a folder (random take, never the same twice; some keep their synth on top), `Sfx.SAMPLED_VOICES`
-  does the same for outlaw voices; anything not listed stays synthesised. `tools/sample_prep.gd` (run with
+  maps a sound name to a folder (random take, never the same twice; some keep their synth on top); anything not listed stays synthesised. `tools/sample_prep.gd` (run with
   `--script`) analyses raw WAVs and cuts/normalises takes. `Sfx.streams["waterfall"]` is a synthesised 9 s loop.
 
 ## Working in parallel (several agents)
@@ -133,7 +132,7 @@ sound recipe in `sfx.gd` from another area, a new line here in CLAUDE.md) at the
 never change or move existing lines, and say so in your report so the coordinator expects it.
 
 **Interfaces between areas stay as they are**: don't change the signature or meaning of functions other
-areas call (`hit(dmg, dir, pos, force)`, `G.shot_ray`, `G.ray`, `G.explode`, `Fx.*`, `Sfx.play`, `Sfx.voice`,
+areas call (`hit(dmg, dir, pos, force)`, `G.shot_ray`, `G.ray`, `G.explode`, `Fx.*`, `Sfx.play`,
 `Cowboy.ignite`, `Liquid.spray`, `Fire.sim()`, `Boxes.mesh`, physics layers). Add a new function instead.
 
 **Tests for your area** go in `tests/areas/<area>.gd` (copy `tests/areas/_example.gd`), never in

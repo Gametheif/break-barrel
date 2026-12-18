@@ -279,7 +279,7 @@ func _ready() -> void:
 		cw.cd = 99.0
 		crowd.append(cw)
 	await frames(240)
-	crowd = crowd.filter(func(c: Cowboy) -> bool: return is_instance_valid(c))
+	crowd = crowd.filter(func(c) -> bool: return is_instance_valid(c))
 	var closest := 99.0
 	for ia in crowd.size():
 		for ib in range(ia + 1, crowd.size()):

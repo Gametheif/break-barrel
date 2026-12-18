@@ -94,7 +94,6 @@ const RECIPES := {
 ## and even close up its peaks stay under a gun blast's.
 const VOICE_BUS := "Voice"
 const VOICE_DB := -6.0
-const VOICE_TAKES := {}   # no voices are made here any more (kept, empty, while cowboy.gd still reads it)
 
 var streams := {}
 var players: Array[AudioStreamPlayer] = []
@@ -252,11 +251,6 @@ func _voice_bus() -> void:
 	AudioServer.set_bus_name(b, VOICE_BUS)
 	AudioServer.set_bus_send(b, "Master")
 	AudioServer.set_bus_volume_db(b, VOICE_DB)
-
-
-## Does nothing: the old enemy voices are gone (see VOICE_BUS). Only here until no enemy script calls it.
-func voice(_kind: String, _vol := 1.0, _pitch := 1.0) -> float:
-	return 0.0
 
 
 func _exit_tree() -> void:
