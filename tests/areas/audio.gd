@@ -13,13 +13,13 @@ func tests(t, m, p) -> void:
 	# recorded takes: every folder loaded, and the sounds that use them play a recording
 	var want := {"shotgun": 8, "outlaw_gun": 8, "glass": 7, "glass_shard": 4, "wood_break": 4, "player_hurt": 6,
 		"gun_quake": 4, "gun_coach": 4, "gun_scrap": 4, "gun_quad": 5, "gun_oil": 4, "gun_match": 4,
-		"hit": 14, "hit_big": 4, "head": 12, "parry_ricochet": 12, "parry_hit": 10}
+		"hit": 14, "hit_big": 4, "head": 12, "parry_ricochet": 12, "parry_hit": 10, "barrel_boom": 10}
 	var got := {}
 	for f: String in want:
 		got[f] = (Sfx.takes.get(f, []) as Array).size()
 	t.check("samples_loaded", got == want, str(got))
 	var rec_ok := true
-	for nm in ["quad", "double", "quake", "fireball", "spray", "match", "eshot", "gore", "glass", "crack", "hurt"]:
+	for nm in ["quad", "double", "quake", "fireball", "spray", "match", "eshot", "gore", "boom", "glass", "crack", "hurt"]:
 		Sfx.play(nm, 0.001)
 		var pl: AudioStreamPlayer = Sfx.players[(Sfx.next + Sfx.players.size() - 1) % Sfx.players.size()]
 		if not (Sfx.takes[Sfx.SAMPLED[nm][0]] as Array).has(pl.stream):
@@ -36,6 +36,8 @@ func tests(t, m, p) -> void:
 	_different(t, "parry_ricochet", 12, 0.4, 1.5)
 	await _pellets(t)
 	await _parries(t)
+	_different(t, "barrel_boom", 10, 1.5)
+	await _barrels(t)
 	await _loud_moment(t)
 	# the waterfall: a seamless 6-12 s loop, ready at startup, cheap to make
 	var wf: AudioStreamWAV = Sfx.streams.get("waterfall")
@@ -336,6 +338,77 @@ func _ring(tool: Script, w: AudioStreamWAV) -> float:
 		x[i] = d.decode_s16(i * 2 * ch) / 32768.0
 	var y: PackedFloat32Array = tool.biquad(tool.biquad(x, 1000.0, true, r), 8000.0, false, r)
 	return tool._db(tool._power(y, 0, y.size()) / (r * 0.2))
+
+
+## Exploding barrels: five of each blast, wood heard bursting and landing after it, heavier than any gun, glass still
+## audible over it, and a chain of them stays clean: the older ones step back, nothing clips.
+func _barrels(t) -> void:
+	var tool: Script = load("res://tools/barrel_bake.gd")
+	var gain := linear_to_db(float(Sfx.SAMPLED["boom"][1]))
+	var files: Array = tool.sorted_wavs("res://sounds/barrel_boom")
+	var wood := 99
+	var low := 99.0
+	var highs := -99.0
+	for f: String in files:
+		var w: AudioStreamWAV = tool.load_wav(f)
+		wood = mini(wood, tool.knocks(w))
+		low = minf(low, float(tool.stats(w).low) + gain)
+		highs = maxf(highs, _crash(tool, w) + gain)
+	var of := [0, 0]
+	for f: String in files:
+		of[int(f.contains("_16"))] += 1
+	t.check("barrel_wood_after_the_blast", of == [5, 5] and wood >= 4, "%s takes, at least %d pieces of wood heard in each" % [of, wood])
+	var gun := -99.0
+	for f: String in tool.sorted_wavs("res://sounds/gun_quake"):
+		gun = maxf(gun, float(tool.stats(tool.load_wav(f)).low) + linear_to_db(float(Sfx.SAMPLED["quake"][1])))
+	t.check("barrel_heavier_than_guns", low > gun, "lightest barrel %.1f dB below 120 Hz, heaviest gun %.1f" % [low, gun])
+	var glass := 0.0
+	var panes: Array = Sfx.takes["glass"]   # (some are OGG: decoded by _after)
+	for st: AudioStream in panes:
+		glass += (_crash(tool, Sfx._after(st, 0.0)) + linear_to_db(float(Sfx.SAMPLED["glass"][1]))) / panes.size()
+	t.check("barrel_leaves_room_for_glass", glass > highs, "6-14 kHz after the blast: a pane %.1f dB, the brightest barrel %.1f" % [glass, highs])
+	# four in half a second, no take twice in a row
+	for pl: AudioStreamPlayer in Sfx.players:
+		pl.stop()
+	await _drawn(t, 8)
+	var cap := AudioEffectCapture.new()
+	cap.buffer_length = 4.0
+	AudioServer.add_bus_effect(0, cap)
+	var before := AudioEffectCapture.new()   # ahead of the limiter, to see how much it has to hold back
+	before.buffer_length = 4.0
+	AudioServer.add_bus_effect(0, before, 0)
+	var repeats := 0
+	var shots: Array = []
+	for k in 4:
+		Sfx.play("boom")
+		shots.append(Sfx.players[(Sfx.next + Sfx.players.size() - 1) % Sfx.players.size()])
+		repeats += int(k > 0 and shots[k].stream == shots[k - 1].stream)
+		await t.get_tree().create_timer(0.15, true, false, true).timeout
+	var steps: Array = shots.map(func(x: AudioStreamPlayer) -> float: return snappedf(x.volume_db - shots[3].volume_db, 0.1))
+	await t.get_tree().create_timer(0.5, true, false, true).timeout
+	var top := 0.0
+	for v: Vector2 in cap.get_buffer(cap.get_frames_available()):
+		top = maxf(top, maxf(absf(v.x), absf(v.y)))
+	var want := 0.0
+	for v: Vector2 in before.get_buffer(before.get_frames_available()):
+		want = maxf(want, maxf(absf(v.x), absf(v.y)))
+	AudioServer.remove_bus_effect(0, AudioServer.get_bus_effect_count(0) - 1)
+	AudioServer.remove_bus_effect(0, 0)
+	t.check("barrel_chain_clean", repeats == 0 and top > 0.3 and top < 0.96 and want < 1.6 and steps[0] < -20.0 and steps[1] < -13.0 and steps[2] < -7.0,
+			"peak %.1f dB (%.1f before the limiter), the four at %s dB" % [linear_to_db(maxf(top, 0.0001)), linear_to_db(maxf(want, 0.0001)), steps])
+
+
+## Level from 6 to 14 kHz, where breaking glass is heard, right after a blast (0.1-0.6 s), dB.
+func _crash(tool: Script, w: AudioStreamWAV) -> float:
+	var d := w.data
+	var ch := 2 if w.stereo else 1
+	var r := float(w.mix_rate)
+	var x := PackedFloat32Array()
+	x.resize(mini(int(r * 0.6), d.size() / (2 * ch)))
+	for i in x.size():
+		x[i] = d.decode_s16(i * 2 * ch) / 32768.0
+	var y: PackedFloat32Array = tool.biquad(tool.biquad(x, 6000.0, true, r), 14000.0, false, r)
+	return tool._db(tool._power(y, int(r * 0.1), y.size()) / (r * 0.5))
 
 
 ## Many pellets in one frame make one impact, not a rattle, and a full blast is bigger than a stray pellet.
