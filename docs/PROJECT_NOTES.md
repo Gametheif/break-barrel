@@ -50,6 +50,7 @@ Everything is merged into `main`; the agents' own branches exist only on the fir
 |---|---|
 | Enemy voices | approved ("the voices sound good") |
 | Guns, bullet hits, head bursts | approved ("its good overall") |
+| Quad Barrel shot | remade after "too weak and low": about 5 dB more middle and 6 dB more crack, a little longer, bass about as before. Only measured; not yet judged by the owner |
 | Oil gun splash | remade: a quick, harsh slap instead of bubbles. Not yet judged by the owner |
 | Pan parry | new: one of 12 ricochets, then 80 ms later (`Sfx.PARRY_GAP`) one of 10 pan hits. Not yet judged |
 | Barrel explosion | new: 5 takes each of two recordings the owner chose, plus bursting and falling wood. Not yet judged; check that breaking glass is still audible over it |
