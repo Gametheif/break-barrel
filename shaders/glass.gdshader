@@ -6,9 +6,9 @@ render_mode blend_mix, cull_disabled, depth_draw_opaque;
 
 uniform vec4 tint : source_color = vec4(0.58, 0.7, 0.68, 0.168);
 uniform sampler2D dirt : hint_default_black, repeat_enable, filter_linear_mipmap_anisotropic;
-uniform float smudge = 0.24;    // how much each kind of mark covers what is behind it, at its strongest
-uniform float scratch = 0.62;
-uniform float dust = 0.28;
+uniform float smudge = 0.12;    // how much each kind of mark covers what is behind it, at its strongest
+uniform float scratch = 0.31;
+uniform float dust = 0.14;
 
 void fragment() {
 	vec3 d = texture(dirt, UV).rgb;
