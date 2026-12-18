@@ -1,14 +1,15 @@
 shader_type spatial;
-render_mode blend_mix, cull_disabled, depth_draw_opaque;
+render_mode blend_mix, cull_back, depth_draw_opaque;
 // Window glass: clear, with smudges, hairline scratches and dust from one big tile (see tools/glass_bake.gd). Every
 // pane shows its own part of it (UV, set in glass.gd). The marks are light: they mostly show by dulling the shine
 // and catching the light.
+// Only the side facing you is drawn (cull_back): with both, every pane was laid over the view twice.
 
-uniform vec4 tint : source_color = vec4(0.58, 0.7, 0.68, 0.168);
+uniform vec4 tint : source_color = vec4(0.58, 0.7, 0.68, 0.11);
 uniform sampler2D dirt : hint_default_black, repeat_enable, filter_linear_mipmap_anisotropic;
-uniform float smudge = 0.12;    // how much each kind of mark covers what is behind it, at its strongest
-uniform float scratch = 0.31;
-uniform float dust = 0.14;
+uniform float smudge = 0.14;    // how much each kind of mark covers what is behind it, at its strongest
+uniform float scratch = 0.4;
+uniform float dust = 0.16;
 
 void fragment() {
 	vec3 d = texture(dirt, UV).rgb;

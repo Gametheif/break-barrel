@@ -35,9 +35,9 @@ static func _mats() -> void:
 	mat = ShaderMaterial.new()
 	mat.shader = load("res://shaders/glass.gdshader")
 	mat.set_shader_parameter("dirt", load("res://textures/glass_dirt.webp"))
-	mat.set_shader_parameter("tint", Color(0.58, 0.7, 0.68, 0.168))   # (was 0.3: the user wanted it 30%, then another 20% clearer)
+	mat.set_shader_parameter("tint", Color(0.58, 0.7, 0.68, 0.11))   # (the user wanted it clearer several times: was 0.3, and drawn twice)
 	shard_mat = mat.duplicate()
-	shard_mat.set_shader_parameter("tint", Color(0.68, 0.8, 0.78, 0.235))
+	shard_mat.set_shader_parameter("tint", Color(0.68, 0.8, 0.78, 0.18))
 
 
 func setup(sz: Vector2) -> void:
