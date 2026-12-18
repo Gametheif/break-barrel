@@ -562,11 +562,11 @@ func _procgen_tour(m, p: Player) -> void:
 		var k: int = m.section
 		if k >= 0 and not (k in hit):
 			hit.append(k)
-			for i in 300:
+			var n := lv.markers.filter(func(mk): return mk.sec == k).size()
+			for i in 180 + n * 30:   # they appear 0.35 s (21 frames) apart: a busy section needs longer
 				await frames(1)
 				if m.pending.is_empty() and i > 20:
 					break
-			var n := lv.markers.filter(func(mk): return mk.sec == k).size()
 			check("procgen_section_%d" % k, G.cowboys().size() == n, "%s outlaws=%d/%d" % [Level.SECTIONS[k][0], G.cowboys().size(), n])
 			if shot != "":
 				for c in G.cowboys():

@@ -368,10 +368,9 @@ static func build(lv: Level, data: Dictionary, bx: ChunkBoxes, glow: ChunkBoxes)
 	var behind := (dC + 0.54 + dI1) / 2.0
 	var spots := [Vector2(-1.0, -0.45), Vector2(1.0, -0.45), Vector2(-gs * 1.4, behind - 0.1),
 			Vector2(-gs * 1.6, dI0 + lob * 0.45), Vector2(gs * 0.5, behind)]
-	# 3-5, fewer when the section is already crowded (its outlaws appear one by one, 0.35 s apart)
+	# always 3-5, however busy the section is
 	var sec := Level.section_of_row(fr.c.z)
-	var crowd := lv.markers.filter(func(mk: Dictionary) -> bool: return mk.sec == sec).size()
-	var ng := clampi(rng.randi_range(3, 5), 3, maxi(3, 12 - crowd))
+	var ng := rng.randi_range(3, 5)
 	for k in ng:
 		var sp: Vector2 = spots[k]
 		var pos := _p(fr, sp.x, 0, sp.y)
