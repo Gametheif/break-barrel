@@ -107,7 +107,7 @@ static func sized_quad(size: float) -> QuadMesh:
 static func burst(pos: Vector3, n: int, col: Color, speed: float, life: float, size: float, o := {}) -> void:
 	_init_mats()
 	var p := CPUParticles3D.new()
-	p.amount = maxi(n, 1)
+	p.amount = maxi(int(n * Gfx.fx), 1)
 	p.one_shot = true
 	p.explosiveness = 1.0
 	p.lifetime = life
@@ -171,7 +171,7 @@ static func streaks(pos: Vector3, dir: Vector3, n: int, col: Color, speed: float
 		streak_mat_top = streak_mat.duplicate()
 		streak_mat_top.no_depth_test = true
 	var p := CPUParticles3D.new()
-	p.amount = maxi(n, 1)
+	p.amount = maxi(int(n * Gfx.fx), 1)
 	p.one_shot = true
 	p.explosiveness = 1.0
 	p.lifetime = life
@@ -256,7 +256,7 @@ static func swirl(pos: Vector3) -> void:
 
 ## Physical wood splinters (small rigid bodies that bounce and settle).
 static func splinters(pos: Vector3, n: int, col: Color, speed := 5.0, flat := false) -> void:
-	for i in n:
+	for i in ceili(n * Gfx.fx):
 		var size := Vector3(0.5, 0.04, 0.5) if flat else Vector3(randf_range(0.15, 0.5), randf_range(0.03, 0.06), randf_range(0.06, 0.14))
 		var b := RigidBody3D.new()
 		b.collision_layer = G.L_DEBRIS
@@ -317,7 +317,7 @@ static func air_trail(a: Vector3, b: Vector3, strength := 1.0) -> void:
 		if strength < 0.05:
 			return
 	var p := CPUParticles3D.new()
-	p.amount = clampi(int(len * 9.0 * strength), 4, 240)
+	p.amount = clampi(int(len * 9.0 * strength * Gfx.fx), 4, 240)
 	p.one_shot = true
 	p.explosiveness = 1.0
 	p.lifetime = 1.1 + 0.4 * strength
@@ -395,7 +395,7 @@ static func blood(pos: Vector3, dir: Vector3, n: int, speed: float, spread := 35
 	_init_blood()
 	var d := dir.normalized() if dir.length() > 0.01 else Vector3.UP
 	if col.a > 0.0:
-		Liquid.spray(pos, d, int(n * 1.6) + 1, speed * 1.3, spread)
+		Liquid.spray(pos, d, int(n * 1.6 * Gfx.fx) + 1, speed * 1.3, spread)
 	if mist > 0.0:
 		burst(pos, int(3 * mist) + 1, Color(0.5, 0.04, 0.03, 0.25), maxf(speed * 0.2, 0.3), 0.35, 0.06 * mist, {"grow": true, "dir": d, "spread": 45.0, "damp": 4.0})
 
@@ -432,7 +432,7 @@ static func splat(pos: Vector3, nrm: Vector3, size: float, along := Vector3.ZERO
 	G.main.add_child(dc)
 	splats.append(dc)
 	# splats can hold freed stains (a scene reload frees them all), so never assign one to a typed var
-	while splats.size() > MAX_SPLATS:
+	while splats.size() > mini(MAX_SPLATS, Gfx.stains):
 		var old = splats.pop_front()
 		if is_instance_valid(old):
 			old.queue_free()

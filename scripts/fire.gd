@@ -150,7 +150,7 @@ func _light(c: Dictionary) -> void:
 	p.global_position = c.pos
 	p.emitting = true
 	c.fx = p
-	if lights < MAX_LIGHTS:
+	if lights < mini(MAX_LIGHTS, Gfx.fire_lights):
 		var l := OmniLight3D.new()
 		l.light_color = Color(1.0, 0.6, 0.25)
 		l.light_energy = 1.6
@@ -319,7 +319,7 @@ func _wet_decal(p: Vector3, n: Vector3, size: float, along: Vector3) -> Decal:
 	add_child(dc)
 	dc.global_transform = Transform3D(Basis(x, y, x.cross(y)), p)
 	wet.append(dc)
-	while wet.size() > MAX_WET:
+	while wet.size() > mini(MAX_WET, Gfx.wet):
 		var old = wet.pop_front()
 		if is_instance_valid(old):
 			old.queue_free()

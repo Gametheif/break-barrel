@@ -141,6 +141,7 @@ func _build_overlay() -> void:
 	keys.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	keys.custom_minimum_size.x = 640
 	o_go = _label(16, Color(1.0, 0.81, 0.5), false, vb)
+	vb.add_child(Gfx.Picker.new())   # graphics mode
 	for l in [o_title, o_msg, keys, o_go]:
 		l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 

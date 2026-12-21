@@ -5,3 +5,5 @@ voice_preview/
 *.tmp# the parallel agents' worktrees (each is its own checkout)
 .claude/
 Godot_v*.exe
+# which renderer this computer uses (written by the game, scripts/gfx.gd)
+/override.cfg

@@ -50,6 +50,19 @@ Everything is merged into `main`; the agents' own branches exist only on the fir
 - **Testing:** fast. Frame-based runs only for things bound to time, physics or looks. Silent, off the main screen.
 - **Talking to the owner:** plain words, short. Not everyone reading is a programmer.
 
+## Graphics modes
+The owner plays on an old laptop (8 GB RAM, GeForce 930MX) and asked for an ultra low mode and a way to switch.
+Measured there on 2026-12-21, 1280x720, canyon 6, once the ambience had finished rendering or after 60 s:
+
+| Mode | Walking about | Big fight (8 outlaws, a blast a second) | Memory at most | Video memory |
+|---|---|---|---|---|
+| High | 25 fps | 23 fps | 723 MB | 422 MB |
+| Low | 99 fps | 45 fps | 440 MB | 60 MB |
+| Ultra low | 127 fps | 90 fps | 360 MB | 57 MB |
+
+Low loses soft corner shading and bloom. Ultra low also loses shadows, lamp light, wood grain and the bent-air rings, draws
+480 lines, and has about a third of the particles. In Low and Ultra low the ambience is rendered on one core instead of all.
+
 ## Where the sounds stand
 | Sound | State on 2026-12-18 |
 |---|---|

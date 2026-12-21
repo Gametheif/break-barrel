@@ -58,6 +58,11 @@ func build(lv: Level) -> void:
 		mat.shader = load("res://shaders/grass.gdshader")
 	for tk: Vector2i in tiles:
 		var list: Array = tiles[tk]
+		for i in range(list.size() - 1, 0, -1):   # mixed, so drawing only the first part thins the tile evenly
+			var j := rng.randi_range(0, i)
+			var x: Array = list[i]
+			list[i] = list[j]
+			list[j] = x
 		var mid := Vector3((tk.x + 0.5) * TILE, 0, (tk.y + 0.5) * TILE)   # (view distance is measured from here)
 		mid.y = lv.ground_at(mid.x, mid.z)
 		var mm := MultiMesh.new()
@@ -77,6 +82,14 @@ func build(lv: Level) -> void:
 		mi.visibility_range_end_margin = 6.0
 		mi.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF
 		add_child(mi)
+
+
+## Graphics modes: the share of tufts drawn, how far, and whether they fade out (or just stop).
+func set_detail(share: float, far: float, fade: bool) -> void:
+	for mi: MultiMeshInstance3D in find_children("*", "MultiMeshInstance3D", false, false):
+		mi.multimesh.visible_instance_count = ceili(mi.multimesh.instance_count * share)
+		mi.visibility_range_end = far
+		mi.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF if fade else GeometryInstance3D.VISIBILITY_RANGE_FADE_DISABLED
 
 
 ## A tuft: thin blades leaning out from one spot, each bent once. UV.y runs from the root (0) to the tip (1).

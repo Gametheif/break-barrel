@@ -10,6 +10,8 @@ var cleared := []
 var cp_bounty := 0
 var pending := []      # outlaws about to appear: {"t", "type", "pos", "sec", "roof", "swirl"}
 var win_t := 0.0
+var env: Environment            # (Gfx turns their costly parts on and off)
+var sun: DirectionalLight3D
 
 
 func _ready() -> void:
@@ -18,6 +20,7 @@ func _ready() -> void:
 		add_child(load("res://tests/gentest.gd").new())
 		return
 	G.main = self
+	Gfx.start()
 	Fx.splats.clear()    # static: would otherwise still list the stains the last scene freed
 	G.state = "menu"
 	G.bounty = 0
@@ -56,6 +59,7 @@ func _ready() -> void:
 	add_child(G.hud)
 	G.hud.show_overlay("BREAK BARREL", "Outlaws hold the canyon road to the town's last water tower. Fight your way north through five sections.%s" % ("" if G.level.map_seed == 0 else "\n\nCanyon #%d" % G.level.map_seed), "CLICK TO DRAW")
 	add_child(ModMenu.new())   # F1
+	Gfx.apply()
 	if ModMenu.autostart:   # "Regenerate map" from the mod menu: straight into the new canyon
 		ModMenu.autostart = false
 		start_game.call_deferred()
@@ -64,7 +68,7 @@ func _ready() -> void:
 
 
 func _environment() -> void:
-	var env := Environment.new()
+	env = Environment.new()
 	var sky := Sky.new()
 	var sm := ProceduralSkyMaterial.new()
 	sm.sky_top_color = Color(0.2, 0.25, 0.5)
@@ -93,7 +97,7 @@ func _environment() -> void:
 	var we := WorldEnvironment.new()
 	we.environment = env
 	add_child(we)
-	var sun := DirectionalLight3D.new()
+	sun = DirectionalLight3D.new()
 	var to_sun := Vector3(0.55, 0.62, -0.56).normalized()
 	sun.transform = Transform3D(Basis.looking_at(-to_sun, Vector3.UP), Vector3.ZERO)
 	sun.light_color = Color(1.0, 0.82, 0.6)
@@ -109,6 +113,10 @@ func _pick_seed() -> int:
 	if ModMenu.next_seed != 0:   # chosen by the mod menu's "Regenerate map"
 		var s := ModMenu.next_seed
 		ModMenu.next_seed = 0
+		return s
+	if Gfx.resume_seed != 0:     # the game restarted to change its graphics mode: the same canyon
+		var s := Gfx.resume_seed
+		Gfx.resume_seed = 0
 		return s
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--seed="):

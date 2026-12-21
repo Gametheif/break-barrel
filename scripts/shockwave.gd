@@ -107,6 +107,7 @@ func _part(m: Mesh, is_wall: bool, tint: Color) -> MeshInstance3D:
 	sm.set_shader_parameter("tint", tint)
 	sm.set_shader_parameter("strength", 0.03 if is_wall else 0.045)
 	mi.material_override = sm
+	mi.visible = Gfx.waves
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(mi)
 	return mi

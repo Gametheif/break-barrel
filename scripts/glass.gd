@@ -140,7 +140,7 @@ static func _budget() -> void:
 	var f := Engine.get_process_frames()
 	if f != budget_frame:
 		budget_frame = f
-		pieces_left = FRAME_PIECES
+		pieces_left = mini(FRAME_PIECES, Gfx.pieces)
 		sparks_left = FRAME_SPARKS
 
 
@@ -155,7 +155,7 @@ func _piece(poly: PackedVector2Array, ring: int, dir: Vector3, power: float) -> 
 	if area < 0.0002:
 		return   # dust: the sparkle burst covers it
 	_budget()
-	if pieces_left <= 0 or (power > 1.5 and live + FRAME_PIECES - pieces_left >= MAX_SHARDS):
+	if pieces_left <= 0 or (power > 1.5 and live + mini(FRAME_PIECES, Gfx.pieces) - pieces_left >= mini(MAX_SHARDS, Gfx.shards)):
 		return   # over this frame's budget (or a blast with the shard cap full): no piece
 	pieces_left -= 1
 	var ctr := Vector2.ZERO
@@ -215,7 +215,7 @@ func _release(e: Array, vel: Vector3) -> void:
 	var cs: CollisionShape3D = e[1]
 	var xf := global_transform * mi.transform
 	cs.queue_free()
-	if live >= MAX_SHARDS:
+	if live >= mini(MAX_SHARDS, Gfx.shards):
 		if _spark():
 			Fx.burst(xf.origin, 3, Color(0.85, 0.95, 1.0, 0.8), 1.0, 0.4, 0.012, {"grav": 9.8, "add": true})
 		mi.queue_free()

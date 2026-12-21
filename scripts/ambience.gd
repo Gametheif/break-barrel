@@ -86,10 +86,16 @@ func _ready() -> void:
 		cur[n] = 0.0
 	rng.randomize()
 	_roll(rng.randi())
-	for n: String in STEMS:   # one render per stem, in parallel
+	Gfx.start()
+	if Gfx.mode == Gfx.HIGH:
+		for n: String in STEMS:   # one render per stem, in parallel
+			var s := rng.randi()
+			tasks.append(WorkerThreadPool.add_task(func() -> void: _render(n, s)))
+	else:   # slow computers: one after another, or they take every core for the first minute of play
 		var s := rng.randi()
-		tasks.append(WorkerThreadPool.add_task(func() -> void: _render(n, s)))
-
+		tasks.append(WorkerThreadPool.add_task(func() -> void:
+			for n: String in STEMS:
+				_render(n, s + hash(n))))
 
 func _buses() -> void:
 	if AudioServer.get_bus_index(BUS) < 0:
@@ -337,6 +343,8 @@ static func _pcm(w: AudioStreamWAV) -> PackedFloat32Array:
 static func _stem(n: String, r: RandomNumberGenerator) -> AudioStreamWAV:
 	var rate: int = STEMS[n].rate
 	var secs := float(STEMS[n].secs)
+	if Gfx.mode == Gfx.ULTRA:   # shorter loops: a third of the work and the memory
+		secs = float({"rumble": 31, "whoosh": 29, "air": 27, "sand": 25, "cicadas": 37, "chorus": 23}[n])
 	var len := int(secs * rate)
 	var buf := _cicadas(r, len, rate) if n == "cicadas" else _noise_stem(n, r, len, rate)
 	if buf.is_empty():

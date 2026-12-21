@@ -132,6 +132,12 @@ Everything is created in code; `main.tscn` is just a Node3D with `scripts/main.g
   The player's guns and the hits/head bursts are layered offline by `tools/gun_bake.gd` and `tools/hit_bake.gd`. Some
   sources are CC-BY: their credit lines in `sounds/CREDITS.txt` must stay (and go on a credits screen if there is one).
 
+- Graphics modes (`gfx.gd`, `Gfx`): High (Forward+), Low and Ultra low (both the Compatibility/OpenGL renderer), picked on the
+  title/pause screen or in the F1 menu (`Gfx.Picker`). Saved in `user://graphics.cfg`; going to or from High restarts the
+  game (`override.cfg` next to project.godot, not in git) on the same canyon. Tests always run in High unless given
+  `--gfx=1|2`. New effects with many nodes, particles or lights: scale them by `Gfx.fx` or a limit in `Gfx._limits()`,
+  and check they show in Compatibility too. Speed test: `--area=graphics --bench`, alone on the machine (see `tests/areas/graphics.gd`).
+
 ## Working in parallel (several agents)
 The project is a git repo (`main` branch). Several agents can work at once, each in its **own git worktree
 and branch** (the desktop app gives every new session one; on the CLI `claude --worktree`). One session is

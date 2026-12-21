@@ -4,6 +4,7 @@ class_name Dust extends MultiMeshInstance3D
 ## Only moving motes are simulated, so resting dust costs almost nothing.
 
 const N := 2600
+var n := N           # how many of them are in use (graphics modes)
 const LIFT := 0.55   # scales every upward kick; lower = dust stays closer to the ground
 const GRAV := 10.0
 
@@ -48,13 +49,18 @@ func setup() -> void:
 		i += 1
 
 
+func set_count(k: int) -> void:
+	n = clampi(k, 1, N)
+	multimesh.visible_instance_count = n
+
+
 func _put(i: int) -> void:
 	multimesh.set_instance_transform(i, Transform3D(Basis.from_scale(Vector3.ONE * sz[i]), p[i] + Vector3(0, sz[i] * 0.35, 0)))
 
 
 func push(c: Vector3, radius: float, strength: float, up: float) -> void:
 	var r2 := radius * radius
-	for i in N:
+	for i in n:
 		var dx := p[i].x - c.x
 		var dz := p[i].z - c.z
 		var q := dx * dx + dz * dz
@@ -81,8 +87,8 @@ func _physics_process(dt: float) -> void:
 		return
 	var wx := cos(G.wind)
 	var wz := sin(G.wind)
-	for n in 4:   # gusts
-		var j := randi() % N
+	for g in 4:   # gusts
+		var j := randi() % n
 		v[j] += Vector3(wx * randf_range(0.3, 1.0), randf_range(0.3, 1.0) * LIFT, wz * randf_range(0.3, 1.0))
 		awake[j] = 1
 	var tol := 1.5 if lv.terrain == null else 2.6     # (a ring runs up and down slopes)
@@ -92,7 +98,7 @@ func _physics_process(dt: float) -> void:
 		var r0: float = s[1] - 0.25
 		var r1: float = s[2]
 		var k: float = s[3]
-		for i in N:
+		for i in n:
 			if absf(p[i].y - c.y) > tol:
 				continue
 			var dx := p[i].x - c.x
@@ -110,7 +116,7 @@ func _physics_process(dt: float) -> void:
 		var d0: float = s[3] - 0.3
 		var d1: float = s[4]
 		var k: float = s[5]
-		for i in N:
+		for i in n:
 			var w := p[i] - a
 			var along := w.dot(cd)
 			if along < d0 or along >= d1 or w.length() < 0.01 or w.normalized().dot(cd) < ch:
@@ -125,7 +131,7 @@ func _physics_process(dt: float) -> void:
 	var hs := lv.heights
 	var ty := lv.terrain.y if lv.terrain else PackedFloat32Array()   # (Terrain.at, written out below: this runs for every moving mote)
 	var tn := lv.terrain.w + 1 if lv.terrain else 0
-	for i in N:
+	for i in n:
 		if awake[i] == 0:
 			continue
 		var pi := p[i]

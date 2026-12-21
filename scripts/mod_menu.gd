@@ -46,6 +46,7 @@ func _ready() -> void:
 	fly_btn = _button(box, func(): set_fly(not fly))
 	var regen := _button(box, regenerate)
 	regen.text = "Regenerate map"
+	box.add_child(Gfx.Picker.new())
 	var close := _button(box, func(): toggle())
 	close.text = "Close  (F1)"
 	panel.visible = false

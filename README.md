@@ -16,6 +16,9 @@ A western first-person shooter with break-action shotguns, made in Godot 4.8. Ev
 - **Mac or Linux (or if play.bat can't find Godot):** open Godot, press **Import**, choose `project.godot`
   in the project folder, then press F5.
 
+**Slow computer?** On the title screen (or press Esc while playing) pick **Low** or **Ultra low** next to GRAPHICS. The game
+restarts by itself when you change to or from High, and remembers your choice.
+
 ## Get the newest version
 
 In GitHub Desktop press **Fetch origin**, then **Pull origin**.

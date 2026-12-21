@@ -1,0 +1,254 @@
+class_name Gfx
+## Graphics modes (title and pause screen, F1 menu): how much the game asks of the computer.
+##   HIGH   everything, Godot's Forward+ renderer
+##   LOW    the light "Compatibility" (OpenGL) renderer: shadows, lamps and wood grain stay, the costly extras go
+##   ULTRA  for very old laptops: flat colours, no shadows or lamps, a third of the particles, 480 lines
+## Measured on a GeForce 930MX at 1280x720 (tests/areas/graphics.gd, --bench): see docs/PROJECT_NOTES.md.
+##
+## The choice is kept in user://graphics.cfg. A renderer can only be picked when the program starts, so going to or
+## from HIGH restarts the game: the renderer is written to override.cfg next to project.godot (Godot reads it at
+## startup; not in git), and the new run opens on the same canyon.
+##
+## Tests always run in HIGH's settings, whatever the player chose; `--gfx=0|1|2` picks another. (For its renderer too:
+## GODOT --rendering-method gl_compatibility --rendering-driver opengl3 ...)
+
+enum {HIGH, LOW, ULTRA}
+const NAMES := ["High", "Low", "Ultra low"]
+const FILE := "user://graphics.cfg"
+const LIGHT_RENDERER := "gl_compatibility"
+
+static var mode := HIGH
+static var started := false
+static var resume_seed := 0      # after a restart: the canyon you were in
+
+# what other scripts ask for (set by _limits)
+static var fx := 1.0             # share of particles and blood drops
+static var drops := 2500         # liquid drops in flight
+static var shards := 260         # glass shards at once
+static var pieces := 60          # new glass shards per frame
+static var stains := 1000        # blood stains kept
+static var wet := 500            # oil stains kept
+static var fire_lights := 6
+static var waves := true         # the bent-air rings are drawn
+
+static var full_code := ""       # world.gdshader as written
+
+
+## Which mode this run is in. Called by whoever needs it first (the ambience, before main); once per launch.
+static func start() -> void:
+	if started:
+		return
+	started = true
+	mode = HIGH
+	resume_seed = 0
+	var args := OS.get_cmdline_user_args()
+	if not testing():
+		var c := ConfigFile.new()
+		if c.load(FILE) == OK:
+			mode = clampi(int(c.get_value("graphics", "mode", HIGH)), HIGH, ULTRA)
+			resume_seed = int(c.get_value("graphics", "resume_seed", 0))
+			if resume_seed != 0:   # (only for this one start)
+				c.set_value("graphics", "resume_seed", 0)
+				c.save(FILE)
+	for a in args:
+		if a.begins_with("--gfx="):
+			mode = clampi(a.substr(6).to_int(), HIGH, ULTRA)
+	_limits()
+
+
+static func testing() -> bool:
+	var args := OS.get_cmdline_user_args()
+	return "--autotest" in args or "--gentest" in args
+
+
+static func is_light() -> bool:
+	return RenderingServer.get_current_rendering_method() == LIGHT_RENDERER
+
+
+## Would this mode need the other renderer, so a restart?
+static func needs_restart(m: int) -> bool:
+	return (m != HIGH) != is_light() and DisplayServer.get_name() != "headless"
+
+
+static func choose(m: int) -> void:
+	var again := needs_restart(m)
+	mode = m
+	var c := ConfigFile.new()
+	c.set_value("graphics", "mode", m)
+	c.set_value("graphics", "resume_seed", G.level.map_seed if again and G.level else 0)
+	c.save(FILE)
+	_limits()
+	if again:
+		_write_renderer(m)
+		_restart(m)
+	else:
+		apply()
+
+
+# ------------------------------------------------------------------------------------- the settings
+
+static func _limits() -> void:
+	var u := mode == ULTRA
+	fx = 0.35 if u else 1.0
+	drops = 500 if u else 2500
+	shards = 50 if u else 260
+	pieces = 14 if u else 60
+	stains = 120 if u else (400 if mode == LOW else 1000)
+	wet = 100 if u else 500
+	fire_lights = 1 if u else 6
+	waves = not u
+	Engine.max_physics_steps_per_frame = 3 if u else 8   # too slow a computer: slow motion, not a slideshow
+
+
+## Everything that can change while the game runs.
+static func apply() -> void:
+	var m = G.main
+	var light := is_light()
+	var env: Environment = m.env
+	env.ssao_enabled = mode == HIGH
+	env.glow_enabled = mode == HIGH
+	env.tonemap_exposure = 0.95 if light else 1.1       # (the light renderer comes out brighter)
+	var sun: DirectionalLight3D = m.sun
+	sun.light_energy = 1.2 if light else 1.5
+	sun.shadow_enabled = mode != ULTRA
+	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS if mode == HIGH else DirectionalLight3D.SHADOW_ORTHOGONAL
+	sun.directional_shadow_max_distance = 60.0 if mode == HIGH else 32.0
+	RenderingServer.directional_shadow_atlas_set_size(4096 if mode == HIGH else 2048, true)
+	var vp: Viewport = m.get_viewport()
+	vp.msaa_3d = Viewport.MSAA_4X if mode == HIGH else Viewport.MSAA_DISABLED
+	if not vp.size_changed.is_connected(_scale):
+		vp.size_changed.connect(_scale)
+	_scale()
+	_shader()
+	for l: OmniLight3D in G.level.find_children("*", "OmniLight3D", true, false):
+		if not l.has_meta("fade"):
+			l.set_meta("fade", [l.distance_fade_enabled, l.distance_fade_begin, l.distance_fade_length])
+		var was: Array = l.get_meta("fade")
+		l.visible = mode != ULTRA
+		l.distance_fade_enabled = was[0] or mode != HIGH
+		l.distance_fade_begin = was[1] if mode == HIGH else 16.0
+		l.distance_fade_length = was[2] if mode == HIGH else 4.0
+	G.dust.set_count(Dust.N if mode == HIGH else (1400 if mode == LOW else 350))
+	(G.level.get_node("Grass") as Grass).set_detail([1.0, 0.7, 0.35][mode], [Grass.FAR, 30.0, 18.0][mode], mode == HIGH)
+
+
+## Fewer pixels: the 3D picture is drawn at 480 lines at most and stretched (the text on top stays sharp).
+static func _scale() -> void:
+	var vp: Viewport = G.main.get_viewport()
+	var lines: float = maxf(1.0, vp.get_visible_rect().size.y)
+	if vp is Window:
+		lines = maxf(1.0, (vp as Window).size.y)
+	vp.scaling_3d_mode = Viewport.SCALING_3D_MODE_BILINEAR
+	vp.scaling_3d_scale = clampf((480.0 if mode == ULTRA else 900.0) / lines, 0.25, 1.0) if mode != HIGH else 1.0
+
+
+## ULTRA draws every box in its plain colour, lit per corner, without the wood grain, planks and rock layers.
+static func _shader() -> void:
+	var sh: Shader = G.mat.shader
+	if full_code == "":
+		full_code = sh.code
+	var code := full_code
+	if mode == ULTRA:
+		code = full_code.substr(0, full_code.find("void fragment()")).replace("render_mode diffuse_burley, specular_schlick_ggx;",
+			"render_mode diffuse_lambert, specular_disabled, vertex_lighting;") + """void fragment() {
+	vec3 base = lin(COLOR.rgb) * 0.9;
+	ALBEDO = mix(base, tint.rgb, tint.a);
+	EMISSION = base * glow + tint.rgb * tint.a * 0.5;
+	ROUGHNESS = 0.9;
+}
+"""
+	if sh.code != code:
+		sh.code = code
+
+
+# ------------------------------------------------------------------------------------- restarting
+
+static func _folder() -> String:
+	return OS.get_executable_path().get_base_dir() if OS.has_feature("template") else ProjectSettings.globalize_path("res://").trim_suffix("/")
+
+
+## Which renderer the next start uses. Only our own line in override.cfg is touched.
+static func _write_renderer(m: int, path := _folder() + "/override.cfg") -> void:
+	var c := ConfigFile.new()
+	c.load(path)
+	if m == HIGH:
+		if c.has_section_key("rendering", "renderer/rendering_method"):
+			c.erase_section_key("rendering", "renderer/rendering_method")
+	else:
+		c.set_value("rendering", "renderer/rendering_method", LIGHT_RENDERER)
+	if c.get_sections().is_empty():
+		if FileAccess.file_exists(path):
+			DirAccess.remove_absolute(path)
+	elif c.save(path) != OK:
+		push_warning("Could not write %s: this mode keeps the old renderer" % path)
+
+
+static func _restart(m: int) -> void:
+	var args := PackedStringArray()
+	if not OS.has_feature("template"):
+		args.append_array(["--path", _folder()])
+	args.append_array(["--rendering-method", "forward_plus" if m == HIGH else LIGHT_RENDERER])
+	OS.set_restart_on_exit(true, args)
+	G.main.get_tree().quit()
+
+
+# ------------------------------------------------------------------------------------- the buttons
+
+## "GRAPHICS  [High] [Low] [Ultra low]". Used on the title and pause screen and in the F1 menu.
+class Picker extends VBoxContainer:
+	var btns: Array[Button] = []
+	var note: Label
+	var asked := -1      # a restart in the middle of a game asks first
+
+	func _ready() -> void:
+		process_mode = Node.PROCESS_MODE_ALWAYS
+		add_theme_constant_override("separation", 4)
+		var row := HBoxContainer.new()
+		row.alignment = BoxContainer.ALIGNMENT_CENTER
+		row.add_theme_constant_override("separation", 8)
+		row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+		add_child(row)
+		var l := Label.new()
+		l.text = "GRAPHICS"
+		l.add_theme_font_size_override("font_size", 15)
+		l.add_theme_color_override("font_color", Color(1.0, 0.81, 0.5))
+		row.add_child(l)
+		for m in Gfx.NAMES.size():
+			var b := Button.new()
+			b.custom_minimum_size = Vector2(96, 32)
+			b.focus_mode = Control.FOCUS_NONE
+			b.add_theme_font_size_override("font_size", 15)
+			b.pressed.connect(press.bind(m))
+			row.add_child(b)
+			btns.append(b)
+		note = Label.new()
+		note.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		note.add_theme_font_size_override("font_size", 12)
+		note.add_theme_color_override("font_color", Color(0.98, 0.93, 0.82, 0.8))
+		note.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		add_child(note)
+		visibility_changed.connect(func() -> void:
+			asked = -1
+			refresh())
+		refresh()
+
+	func press(m: int) -> void:
+		if m == Gfx.mode:
+			asked = -1
+		elif Gfx.needs_restart(m) and G.state != "menu" and asked != m:
+			asked = m
+		else:
+			asked = -1
+			Gfx.choose(m)
+		get_tree().call_group("gfx_pickers", "refresh")
+
+	func _enter_tree() -> void:
+		add_to_group("gfx_pickers")
+
+	func refresh() -> void:
+		for m in btns.size():
+			btns[m].text = "Restart?" if asked == m else Gfx.NAMES[m]
+			btns[m].add_theme_color_override("font_color", Color(0.6, 1.0, 0.6) if m == Gfx.mode else Color(0.9, 0.85, 0.8))
+		if note:
+			note.text = "Click again: the game restarts at the beginning of this canyon." if asked >= 0 else "For slow computers: Low or Ultra low. Changing to or from High restarts the game."

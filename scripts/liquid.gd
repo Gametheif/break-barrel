@@ -90,7 +90,7 @@ func clear() -> void:
 
 
 func add(p: Vector3, v: Vector3, r: float, kind := 0) -> void:
-	if P.size() >= MAX:
+	if P.size() >= mini(MAX, Gfx.drops):
 		return
 	P.append(p)
 	V.append(v)
@@ -295,7 +295,7 @@ func _impact(i: int, at: Vector3, n: Vector3) -> bool:
 			return true
 		return n.y <= 0.7 and n.y >= -0.5 and r > 0.0055 and _start_run(i, p, n, r)
 	# a fast drop splashes: a crown of smaller drops thrown out along the surface
-	if s > 3.0 and r > 0.0035 and P.size() < MAX - 8:
+	if s > 3.0 and r > 0.0035 and P.size() < mini(MAX, Gfx.drops) - 8:
 		var m := clampi(int(s * 0.9), 2, 6)
 		var rc := r * 0.45
 		var left := r * r * r - m * rc * rc * rc
