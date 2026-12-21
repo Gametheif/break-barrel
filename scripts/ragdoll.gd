@@ -1,5 +1,5 @@
 class_name Ragdoll extends Node3D
-## Physics ragdoll: torso + 4 limbs as rigid bodies pinned at hips and shoulders.
+## Physics ragdoll: 11 rigid bodies (Skel.BONES, the feet fixed to the shins) pinned at the joints.
 ## Built from the cowboy's current pose. A living cowboy gets back up after ~1.7 s once it settles;
 ## a dead one becomes a corpse that sinks into the sand.
 
@@ -13,58 +13,83 @@ var corpse := false
 var s := 1.0
 
 
+## name -> [centre (body space), size, mass kg]
+const SHAPES := {
+	"pelvis": [Vector3(0, 0.92, 0), Vector3(0.36, 0.18, 0.2), 10.0],
+	"chest": [Vector3(0, 1.18, 0), Vector3(0.4, 0.36, 0.24), 14.0],
+	"head": [Vector3(0, 1.52, 0), Vector3(0.22, 0.24, 0.22), 4.0],
+	"arm_l": [Vector3(-0.26, 1.2, 0), Vector3(0.12, 0.25, 0.13), 2.5], "fore_l": [Vector3(-0.26, 0.92, 0), Vector3(0.1, 0.3, 0.1), 2.0],
+	"arm_r": [Vector3(0.26, 1.2, 0), Vector3(0.12, 0.25, 0.13), 2.5], "fore_r": [Vector3(0.26, 0.92, 0), Vector3(0.1, 0.3, 0.1), 2.0],
+	"leg_l": [Vector3(-0.1, 0.65, 0), Vector3(0.14, 0.34, 0.15), 6.0], "shin_l": [Vector3(-0.1, 0.235, -0.01), Vector3(0.13, 0.45, 0.19), 4.0],
+	"leg_r": [Vector3(0.1, 0.65, 0), Vector3(0.14, 0.34, 0.15), 6.0], "shin_r": [Vector3(0.1, 0.235, -0.01), Vector3(0.13, 0.45, 0.19), 4.0],
+}
+
+var part := {}                # name -> RagPart
+
+
 func setup(c: Cowboy, imp: Vector3) -> void:
 	cb = c
 	s = c.s
-	torso = _part(c.vis.global_transform, c.meshes.body, Vector3(0, 1.2, 0), Vector3(0.42, 0.95, 0.26), 8.0)
+	for n: String in SHAPES:
+		_part(n, c)
+	torso = part.chest
+	head_mi = (part.head as RagPart).get_child(0)
 	hat_mi = MeshInstance3D.new()
 	hat_mi.mesh = c.meshes.hat
 	hat_mi.material_override = G.mat
 	hat_mi.position = Vector3(0, 1.695, 0)
-	torso.get_child(0).add_child(hat_mi)
-	head_mi = MeshInstance3D.new()
-	head_mi.mesh = c.meshes.head
-	head_mi.material_override = G.mat
-	head_mi.layers = 2
-	torso.get_child(0).add_child(head_mi)
-	for l in [[c.leg_l, c.meshes.leg, 0.42, Vector3(0.15, 0.84, 0.18)], [c.leg_r, c.meshes.leg, 0.42, Vector3(0.15, 0.84, 0.18)],
-			[c.arm_l, c.meshes.arm_l, 0.26, Vector3(0.13, 0.55, 0.13)], [c.arm_r, c.meshes.arm_r, 0.26, Vector3(0.13, 0.55, 0.13)]]:
-		var pivot: Node3D = l[0]
-		var p := _part(pivot.global_transform, l[1], Vector3(0, -l[2], 0), l[3], 3.0)
+	hat_mi.layers = 2
+	head_mi.add_child(hat_mi)
+	for n: String in part:
+		var up: String = Skel.BONES[n][0]
+		for o: String in part:
+			if o != n:
+				(part[n] as RagPart).add_collision_exception_with(part[o])
+		if up == "":
+			continue
 		var j := PinJoint3D.new()
 		add_child(j)
-		j.global_position = pivot.global_position
-		j.node_a = j.get_path_to(torso)
-		j.node_b = j.get_path_to(p)
+		j.global_position = (c.bones[n] as Node3D).global_position
+		j.node_a = j.get_path_to(part[up])
+		j.node_b = j.get_path_to(part[n])
 	for p in parts:
 		p.linear_velocity = imp * randf_range(0.8, 1.2) + c.velocity * 0.5
 	torso.angular_velocity = Vector3(randf_range(-3, 3), randf_range(-2, 2), randf_range(-3, 3))
 
 
-## ref: the pose transform (with the cowboy's scale). c: part centre in mesh space.
-func _part(ref: Transform3D, mesh: Mesh, c: Vector3, size: Vector3, m: float) -> RagPart:
+## One body part, posed like the bone it takes over. Its first child is the bone's mesh, which keeps its own space.
+func _part(n: String, c: Cowboy) -> void:
 	var b := RagPart.new()
 	b.rag = self
-	b.mass = m
+	b.bone = n
+	b.mass = SHAPES[n][2]
 	b.collision_layer = G.L_RAG
 	b.collision_mask = G.L_WORLD | G.L_PROP | G.L_RAG
 	b.angular_damp = 2.0
+	var ctr: Vector3 = (SHAPES[n][0] as Vector3) - (Skel.BONES[n][1] as Vector3)   # in the bone's space
 	var mi := MeshInstance3D.new()
-	mi.mesh = mesh
+	mi.mesh = c.meshes[Skel.mesh_key(n)]
 	mi.material_override = G.mat
 	mi.layers = 2
-	mi.transform = Transform3D(Basis.from_scale(Vector3.ONE * s), -c * s)
+	mi.transform = Transform3D(Basis.from_scale(Vector3.ONE * s), (Skel.mesh_at(n) - ctr) * s)
 	b.add_child(mi)
+	var extra: Mesh = c.meshes.foot if n.begins_with("shin") else (c.meshes.gun if n == "fore_r" else null)
+	if extra:
+		var e := MeshInstance3D.new()
+		e.mesh = extra
+		e.material_override = G.mat
+		e.layers = 2
+		mi.add_child(e)
 	var cs := CollisionShape3D.new()
 	var bs := BoxShape3D.new()
-	bs.size = size * s
+	bs.size = (SHAPES[n][1] as Vector3) * s
 	cs.shape = bs
 	b.add_child(cs)
 	add_child(b)
-	b.global_transform = Transform3D(ref.basis.orthonormalized(), ref * c)
+	var ref: Transform3D = (c.bones[n] as Node3D).global_transform
+	b.global_transform = Transform3D(ref.basis.orthonormalized(), ref * ctr)
 	parts.append(b)
-	return b
-
+	part[n] = b
 
 func push(v: Vector3) -> void:
 	for p in parts:
@@ -76,8 +101,7 @@ func push(v: Vector3) -> void:
 func burst_head(imp: Vector3) -> void:
 	if head_mi == null or not head_mi.visible:
 		return
-	var body_mi: Node3D = torso.get_child(0)
-	var hp := body_mi.global_transform * Vector3(0, 1.5, 0)
+	var hp := head_mi.global_transform * Vector3(0, 1.5, 0)
 	var d := imp.normalized() if imp.length() > 0.1 else Vector3.UP
 	head_mi.visible = false
 	Sfx.play("gore")

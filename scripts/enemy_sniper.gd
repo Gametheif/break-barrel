@@ -35,10 +35,10 @@ func _init() -> void:
 
 func _ready() -> void:
 	super._ready()
-	muzzle.position = Vector3(0, -1.37, -0.03)
+	muzzle.position = Vector3(0, -1.37 + Skel.ELBOW, -0.03)
 	scope = Node3D.new()
-	scope.position = Vector3(0, -0.8, -0.075)
-	arm_r.add_child(scope)
+	scope.position = Vector3(0, -0.8 + Skel.ELBOW, -0.075)
+	bones.fore_r.add_child(scope)
 	if glint_red == null:
 		glint_red = Fx.glow_mat(Color(2.6, 0.35, 0.22), false, true)
 		line_mat = Fx.glow_mat(Color(2.0, 0.15, 0.1, 0.5))
@@ -253,4 +253,4 @@ func _build_meshes() -> Dictionary:
 	var torso := []
 	for b in body:
 		(head if float(b[1]) >= 1.39 else torso).append(b)
-	return {"body": Boxes.mesh(torso), "head": Boxes.mesh(head), "hat": Boxes.mesh(hat_l), "leg": Boxes.mesh(leg), "arm_l": Boxes.mesh(arm), "arm_r": Boxes.mesh(arm_gun)}
+	return {"body": torso, "head": head, "hat": hat_l, "leg": leg, "arm_l": arm, "arm_r": arm_gun}

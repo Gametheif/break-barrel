@@ -434,4 +434,4 @@ func _build_meshes() -> Dictionary:
 	var torso := []
 	for b in body:
 		(head if float(b[1]) >= 1.39 else torso).append(b)
-	return {"body": Boxes.mesh(torso), "head": Boxes.mesh(head), "hat": Boxes.mesh(hat_l), "leg": Boxes.mesh(leg), "arm_l": Boxes.mesh(arm), "arm_r": Boxes.mesh(arm)}
+	return {"body": torso, "head": head, "hat": hat_l, "leg": leg, "arm_l": arm, "arm_r": arm}

@@ -67,6 +67,9 @@ var leg_l: Node3D
 var leg_r: Node3D
 var arm_l: Node3D
 var arm_r: Node3D
+var bones := {}           # bone name (Skel.BONES) -> Node3D; the limbs above are some of them
+var gun_mi: MeshInstance3D      # in the right hand (null: bare hands)
+var hat_mi: MeshInstance3D
 var muzzle: Node3D
 var glint: Node3D
 var mis: Array[MeshInstance3D] = []
@@ -202,16 +205,10 @@ func _ready() -> void:
 	vis = Node3D.new()
 	vis.scale = Vector3.ONE * s
 	add_child(vis)
-	_mi(vis, meshes.body, Vector3.ZERO)
-	head_mi = _mi(vis, meshes.head, Vector3.ZERO)
-	_mi(vis, meshes.hat, Vector3(0, 1.695, 0))
-	leg_l = _limb(Vector3(-0.1, 0.84, 0), meshes.leg)
-	leg_r = _limb(Vector3(0.1, 0.84, 0), meshes.leg)
-	arm_l = _limb(Vector3(-0.26, 1.32, 0), meshes.arm_l)
-	arm_r = _limb(Vector3(0.26, 1.32, 0), meshes.arm_r)
+	_make_bones()
 	muzzle = Node3D.new()
-	muzzle.position = Vector3(0, EGUNS[T.gun].muzzle, -0.03)
-	arm_r.add_child(muzzle)
+	muzzle.position = Vector3(0, float(EGUNS[T.gun].muzzle) + Skel.ELBOW, -0.03)
+	bones.fore_r.add_child(muzzle)
 	glint = _make_glint()
 	cd = randf_range(1.2, 2.6)
 	rotation.y = yaw
@@ -274,23 +271,37 @@ func _mi(parent: Node3D, mesh: Mesh, pos: Vector3) -> MeshInstance3D:
 	return m
 
 
-func _limb(pivot: Vector3, mesh: Mesh) -> Node3D:
-	var n := Node3D.new()
-	n.position = pivot
-	vis.add_child(n)
-	_mi(n, mesh, Vector3.ZERO)
-	return n
+## One Node3D per bone, each under its parent bone and turning about its joint.
+func _make_bones() -> void:
+	for b: String in Skel.BONES:
+		var up: String = Skel.BONES[b][0]
+		var at: Vector3 = Skel.BONES[b][1]
+		var n := Node3D.new()
+		n.position = at - (Skel.BONES[up][1] as Vector3) if up != "" else at
+		((bones[up] as Node3D) if up != "" else vis).add_child(n)
+		bones[b] = n
+		var mi := _mi(n, meshes[Skel.mesh_key(b)], Skel.mesh_at(b))
+		if b == "head":
+			head_mi = mi
+	hat_mi = _mi(bones.head, meshes.hat, Vector3(0, 1.695, 0) + Skel.mesh_at("head"))
+	if meshes.gun:
+		gun_mi = _mi(bones.fore_r, meshes.gun, Skel.mesh_at("fore_r"))
+	leg_l = bones.leg_l
+	leg_r = bones.leg_r
+	arm_l = bones.arm_l
+	arm_r = bones.arm_r
 
 
 func _variant() -> Dictionary:
 	if not variants.has(type):
 		var list := []
 		for k in 4:
-			list.append(_build_meshes())
+			list.append(Skel.cut(_build_meshes()))
 		variants[type] = list
 	return variants[type].pick_random()
 
 
+## Box lists of one outfit: a torso, a head, a hat and straight limbs (Skel.cut makes the joints).
 func _build_meshes() -> Dictionary:
 	var shirt: Color = SHIRTS.pick_random()
 	var vest: Color = VESTS.pick_random()
@@ -333,7 +344,7 @@ func _build_meshes() -> Dictionary:
 	var torso := []
 	for b in body:
 		(head if float(b[1]) >= 1.39 else torso).append(b)
-	return {"body": Boxes.mesh(torso), "head": Boxes.mesh(head), "hat": Boxes.mesh(hat_l), "leg": Boxes.mesh(leg), "arm_l": Boxes.mesh(arm), "arm_r": Boxes.mesh(arm_gun)}
+	return {"body": torso, "head": head, "hat": hat_l, "leg": leg, "arm_l": arm, "arm_r": arm_gun}
 
 
 func _make_glint() -> Node3D:
