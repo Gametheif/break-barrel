@@ -16,9 +16,8 @@ the frame-based autotest (~1 min) or windowed screenshots when the change touche
 effects or anything bound to time/fps.
 - `tests/run.ps1 -GodotArgs ... -Timeout 30` runs GODOT with a hard timeout. Use it: a GDScript error
   makes Godot hang instead of exiting.
-  It also makes every run silent (`--audio-driver Dummy`) and puts the window on the user's second
-  monitor (`--position 2880,544`; Godot's screen numbers are the reverse of Windows', so not `--screen`).
-  The user wants debugging silent and off the main monitor: always go through run.ps1.
+  It also makes every run silent (`--audio-driver Dummy`). The window opens in the middle of the screen, as the user
+  wants: never pass `--position`. Always go through run.ps1.
 - On Linux or Mac (a cloud agent): `tests/run.sh [-t SECONDS] ARGS...` does the same; its first lines say how to install Godot.
 - Compile check (~1 s; the autoloads load every game script): `-- --gentest --seeds=1`. Run it before any
   slower test, so a typo costs a second, not a hung minute.
@@ -137,6 +136,10 @@ Everything is created in code; `main.tscn` is just a Node3D with `scripts/main.g
   game (`override.cfg` next to project.godot, not in git) on the same canyon. Tests always run in High unless given
   `--gfx=1|2`. New effects with many nodes, particles or lights: scale them by `Gfx.fx` or a limit in `Gfx._limits()`,
   and check they show in Compatibility too. Speed test: `--area=graphics --bench`, alone on the machine (see `tests/areas/graphics.gd`).
+
+- Round and curved gun parts: a box list may also hold `Boxes.loft()` entries (a cross-section swept along a path: barrels,
+  stocks, hammers). Gun materials 13 (`CASEHARD`, mottled steel) and 14 (`CHECKER`, cut wood) are in `world.gdshader`.
+  The Coach Gun is built this way (`Guns._coach()`); its pictures: `--area=coach_gun --shot=...`
 
 ## Working in parallel (several agents)
 The project is a git repo (`main` branch). Several agents can work at once, each in its **own git worktree

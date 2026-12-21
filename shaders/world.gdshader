@@ -1,7 +1,8 @@
 // Shared material for every box mesh built by Boxes.gd.
 // Colours come from vertex COLOR (written in sRGB). The material id is packed into UV.x (mat * 10 + u):
 // 0 plain, 1 wood siding, 2 adobe, 3 sand, 4 crate, 5 gun wood, 6 planks/barrels,
-// 7 cactus, 8 roof shingles, 9 metal, 10 canyon rock; 11/12 = siding/adobe without painted doors and windows.
+// 7 cactus, 8 roof shingles, 9 metal, 10 canyon rock; 11/12 = siding/adobe without painted doors and windows;
+// 13 colour case-hardened steel, 14 checkered gun wood.
 shader_type spatial;
 render_mode diffuse_burley, specular_schlick_ggx;
 
@@ -41,7 +42,7 @@ void vertex() {
 void fragment() {
 	float mat = floor(UV.x / 10.0 + 0.001);
 	vec2 uv = vec2(UV.x - mat * 10.0, UV.y);
-	bool plainwall = mat > 10.5;
+	bool plainwall = mat > 10.5 && mat < 12.5;
 	if (plainwall) mat -= 10.0;
 	vec3 n = normalize(vnrm);
 	vec3 p = vloc * pat;
@@ -111,6 +112,20 @@ void fragment() {
 		base *= 0.86 + 0.14 * mix(noise(vec2(p.z * 30.0, p.y * 3.0 + p.x * 3.0)), 0.5, fz(px, 30.0));
 		rough = 0.4;
 		metal = 0.35;
+	} else if (mat > 13.5) {         // checkering cut into the grip: small diamonds
+		float q = abs(n.x) > abs(n.y) ? p.y : p.x;
+		float fc = fz(px, 17.0);
+		float d1 = aaband(fract((p.z + q * 0.7) * 17.0), 0.35, px * 17.0);
+		float d2 = aaband(fract((p.z - q * 0.7) * 17.0), 0.35, px * 17.0);
+		base *= mix(0.42 + 0.68 * d1 * d2, 0.75, fc);
+		rough = 0.75;
+	} else if (mat > 12.5) {         // colour case-hardened steel: smoky blue, straw and brown clouds
+		float a = noise(vec2(p.z * 3.0 + p.y * 2.0, p.y * 4.0 - p.x * 3.0) + 3.0);
+		float b = noise(vec2(p.z * 6.0 - p.y * 5.0, p.x * 5.0 + p.y * 3.0) + 11.0);
+		vec3 c = mix(vec3(0.66, 0.74, 0.88), vec3(1.0, 0.88, 0.7), smoothstep(0.15, 0.85, a));
+		base *= mix(c, vec3(0.6, 0.53, 0.5), smoothstep(0.45, 0.95, b) * 0.7) * (0.85 + 0.3 * b);
+		rough = 0.38;
+		metal = 0.4;
 	} else {                         // canyon rock strata
 		float strata = sin(p.y * 3.2 + noise(vec2(hc * 0.4, p.y * 0.5)) * 3.0) * 0.5 + 0.5;
 		base *= 0.78 + 0.12 * mix(strata, 0.5, fz(px, 1.0)) + 0.12 * mix(noise(vec2(hc * 1.5, p.y * 7.0)), 0.5, fz(px, 7.0))

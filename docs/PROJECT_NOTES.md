@@ -47,7 +47,7 @@ Everything is merged into `main`; the agents' own branches exist only on the fir
 - **Every sound:** first look up what the real thing sounds like and how games make it, then make it. Use layered real
   recordings. Agents can't hear: say that a sound was only measured, and give a preview WAV with start times so the owner
   can name takes to change. Let the owner choose recordings on Freesound, and ask before downloading.
-- **Testing:** fast. Frame-based runs only for things bound to time, physics or looks. Silent, off the main screen.
+- **Testing:** fast. Frame-based runs only for things bound to time, physics or looks. Silent, the window in the middle of the screen (not in a corner).
 - **Talking to the owner:** plain words, short. Not everyone reading is a programmer.
 
 ## Graphics modes

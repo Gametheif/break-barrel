@@ -355,14 +355,9 @@ func _throw_hull(i: int, n: int) -> void:
 	cs.shape = bs
 	cs.position = Vector3(0, 0, -sl * 0.5 * sc)
 	h.add_child(cs)
-	var l := []
-	for b: Array in Guns.shell(sl, bore, a.hulls[i]):
-		var c := b.duplicate()
-		for j in 6:
-			c[j] = float(c[j]) * sc
-		l.append(c)
 	var mi := MeshInstance3D.new()
-	mi.mesh = Boxes.mesh(l)
+	mi.mesh = Boxes.mesh(Guns.shell(sl, bore, a.hulls[i]))
+	mi.scale = Vector3.ONE * sc
 	mi.material_override = G.mat
 	h.add_child(mi)
 	G.main.add_child(h)

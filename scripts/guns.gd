@@ -72,37 +72,7 @@ static var LIST := [
 		"name": "Coach Gun", "desc": "Two shells · huge spread · kicks you back", "pellets": 16, "spread": 0.12, "dmg": 10.0,
 		"cooldown": 0.28, "mag": 2, "kick": 0.09, "recoil": 1.6, "shake": 0.45, "knock": 5.0, "push": 7.5,
 		"sound": "double", "muzzle": Vector3(0, 0.012, -0.5),
-		"action": {
-			# a Jones-pattern rotary underlever: it curls round the front of the trigger guard and swings sideways
-			"lever": {"pivot": Vector3(0, -0.052, -0.07), "axis": Vector3.UP, "angle": 1.15, "boxes": [
-				[0, -0.056, -0.07, 0.014, 0.008, 0.014, BLUED, MT], [0, -0.062, -0.046, 0.011, 0.009, 0.05, BLUED, MT],
-				[0.004, -0.066, -0.016, 0.02, 0.012, 0.016, BLUED, MT]]},
-			"hinge": Vector3(0, -0.022, -0.168), "open": 0.72,
-			"chambers": [Vector3(0.019, 0.012, ZB), Vector3(-0.019, 0.012, ZB)],
-			"trips": [[0, 1]], "bore": 0.027, "shell": 0.092, "hulls": [RED_HULL, RED_HULL],
-			"eject": false,
-			"hammers": [
-				{"pivot": Vector3(0.026, 0.026, 0.02), "chamber": 0, "boxes": [
-					[0.026, 0.045, 0.025, 0.011, 0.045, 0.018, BLUED, MT, -0.45, 0, 0], [0.026, 0.066, 0.042, 0.013, 0.01, 0.022, BLUED, MT]]},
-				{"pivot": Vector3(-0.026, 0.026, 0.02), "chamber": 1, "boxes": [
-					[-0.026, 0.045, 0.025, 0.011, 0.045, 0.018, BLUED, MT, -0.45, 0, 0], [-0.026, 0.066, 0.042, 0.013, 0.01, 0.022, BLUED, MT]]}],
-			"frame": [
-				[0, -0.005, -0.04, 0.08, 0.072, 0.12, CASE, MT], [0, 0.034, -0.02, 0.022, 0.006, 0.06, CASE, MT],
-				[0, -0.022, -0.1375, 0.074, 0.026, 0.075, CASE, MT],
-				[0.036, 0.022, 0.03, 0.004, 0.03, 0.07, CASE, MT], [-0.036, 0.022, 0.03, 0.004, 0.03, 0.07, CASE, MT],
-				[0, -0.062, 0.006, 0.012, 0.012, 0.07, BLUED, MT], [0, -0.052, -0.006, 0.006, 0.028, 0.006, DBLUED, 0],
-				[0, -0.052, 0.016, 0.006, 0.028, 0.006, DBLUED, 0],
-				[0, -0.03, 0.08, 0.048, 0.06, 0.08, WALNUT, W], [0, -0.052, 0.18, 0.058, 0.095, 0.16, WALNUT, W, 0.1, 0, 0],
-				[0, -0.062, 0.262, 0.06, 0.106, 0.012, DBLUED, MT, 0.1, 0, 0]],
-			"barrels": [
-				[-0.019, 0.012, -0.3, 0.036, 0.036, 0.4, BLUED, MT], [0.019, 0.012, -0.3, 0.036, 0.036, 0.4, BLUED, MT],
-				[-0.019, 0.012, -0.501, 0.026, 0.026, 0.003, BORE], [0.019, 0.012, -0.501, 0.026, 0.026, 0.003, BORE],
-				[-0.019, 0.012, -0.099, 0.026, 0.026, 0.002, BORE], [0.019, 0.012, -0.099, 0.026, 0.026, 0.002, BORE],
-				[0, 0.0335, -0.3, 0.01, 0.008, 0.38, DBLUED, MT], [0, 0.04, -0.485, 0.007, 0.007, 0.007, BRASS, MT],
-				[0, -0.018, -0.134, 0.026, 0.022, 0.062, BLUED, MT],
-				[0, -0.024, -0.19, 0.07, 0.03, 0.02, CASE, MT], [0, -0.022, -0.27, 0.068, 0.03, 0.14, WALNUT, W],
-				[0, -0.036, -0.27, 0.012, 0.004, 0.04, DBLUED, MT]],
-		},
+		"action": _coach(),
 	},
 	{
 		"name": "Tremor Single", "desc": "One heavy shell · slams a shockwave from the muzzle", "pellets": 9, "spread": 0.05, "dmg": 11.0,
@@ -215,15 +185,101 @@ static var LIST := [
 ]
 
 
+## The Coach Gun: a short side-by-side hammer gun of the 1870s. Round tapering barrels with a sunk rib, domed fences behind
+## the chambers, curled hammers on side locks, mottled case-hardened steel, checkered walnut, and a Jones-pattern rotary
+## underlever that curls round the trigger guard and swings sideways.
+static func _coach() -> Dictionary:
+	var ch := Boxes.CASEHARD
+	# (lighter than the other guns' colours: rounded parts catch less light than their flat tops)
+	var steel := Color(0.66, 0.63, 0.6)
+	var wood := Color(0.5, 0.33, 0.18)
+	var cut := Color(0.47, 0.31, 0.17)
+	var blue := Color(0.2, 0.22, 0.27)
+	var brass := Color(0.86, 0.67, 0.33)
+	var frame := [
+		# the action body, thinning into the wrist, and the flat bar the barrels lie on
+		Boxes.loft([[0, -0.003, -0.1, 0.074, 0.064], [0, -0.003, -0.07, 0.074, 0.066], [0, -0.004, -0.02, 0.066, 0.062], [0, -0.007, 0.03, 0.052, 0.054],
+			[0, -0.01, 0.056, 0.045, 0.048]], steel, ch, 4.0, 20),
+		Boxes.loft([[0, -0.0235, -0.099, 0.066, 0.025], [0, -0.0235, -0.16, 0.064, 0.025]], steel, ch, 6.0, 16),
+		Boxes.loft([[-0.0325, -0.022, -0.168, 0.027, 0.027], [0.0325, -0.022, -0.168, 0.027, 0.027]], steel, ch),   # hinge knuckle
+		Boxes.loft([[-0.034, -0.022, -0.168, 0.011, 0.011], [0.034, -0.022, -0.168, 0.011, 0.011]], DBLUED, MT),
+		# top tang let into the wrist, with its screws
+		Boxes.loft([[0, 0.026, -0.03, 0.02, 0.006], [0, 0.0225, 0.02, 0.016, 0.006], [0, 0.0145, 0.06, 0.012, 0.006], [0, 0.0065, 0.095, 0.009, 0.005]], steel, ch, 4.0, 12),
+		Boxes.loft([[0, 0.0145, 0.055, 0.007, 0.007], [0, 0.0185, 0.056, 0.0065, 0.0065]], DBLUED, MT, 2.0, 10),
+		# trigger guard and two triggers
+		Boxes.loft([[0, -0.034, -0.038, 0.013, 0.005], [0, -0.05, -0.036, 0.011, 0.004], [0, -0.062, -0.026, 0.01, 0.004], [0, -0.0665, -0.008, 0.011, 0.004],
+			[0, -0.0665, 0.014, 0.012, 0.004], [0, -0.06, 0.032, 0.011, 0.004], [0, -0.046, 0.046, 0.01, 0.004], [0, -0.038, 0.066, 0.01, 0.004], [0, -0.041, 0.1, 0.008, 0.004]], blue, MT, 4.0, 10),
+		Boxes.loft([[0.004, -0.03, -0.012, 0.005, 0.008], [0.004, -0.044, -0.011, 0.005, 0.006], [0.004, -0.056, -0.017, 0.005, 0.004]], DBLUED, MT, 3.0, 8),
+		Boxes.loft([[-0.004, -0.03, 0.012, 0.005, 0.008], [-0.004, -0.044, 0.013, 0.005, 0.006], [-0.004, -0.056, 0.007, 0.005, 0.004]], DBLUED, MT, 3.0, 8),
+		# the stock: wrist, comb, belly, and a curved steel butt plate
+		Boxes.loft([[0, -0.01, 0.05, 0.043, 0.046], [0, -0.0135, 0.075, 0.04, 0.043], [0, -0.0205, 0.105, 0.0385, 0.042], [0, -0.029, 0.13, 0.041, 0.05],
+			[0, -0.0375, 0.16, 0.045, 0.066], [0, -0.047, 0.2, 0.049, 0.084], [0, -0.0565, 0.262, 0.051, 0.106]], wood, W, 2.5, 22),
+		Boxes.loft([[0, -0.0565, 0.2615, 0.053, 0.109], [0, -0.057, 0.267, 0.0525, 0.109], [0, -0.058, 0.271, 0.045, 0.1]], DBLUED, MT, 2.6, 20),
+		# checkered grip panels between two plain borders
+		Boxes.loft([[0, -0.0147, 0.079, 0.0412, 0.0432], [0, -0.0217, 0.105, 0.0402, 0.0428], [0, -0.0287, 0.126, 0.0418, 0.0492]], cut, Boxes.CHECKER, 2.5, 22),
+		# little brass oval on the wrist
+		Boxes.loft([[0, 0.0, 0.113, 0.008, 0.006], [0, -0.0013, 0.119, 0.011, 0.0065], [0, -0.0028, 0.125, 0.008, 0.006]], brass, MT, 2.0, 12),
+	]
+	var barrels := [
+		Boxes.loft([[0, 0.0315, -0.102, 0.013, 0.008], [0, 0.03, -0.17, 0.011, 0.008], [0, 0.0265, -0.3, 0.0095, 0.007], [0, 0.0255, -0.498, 0.008, 0.006]], DBLUED, MT, 5.0, 12),
+		Boxes.loft([[0, -0.006, -0.12, 0.014, 0.012], [0, -0.003, -0.497, 0.01, 0.008]], DBLUED, MT, 5.0, 12),
+		Boxes.loft([[0, 0.0275, -0.486, 0.005, 0.005], [0, 0.0315, -0.486, 0.0062, 0.0062], [0, 0.0345, -0.486, 0.004, 0.004]], brass, MT, 2.0, 12),   # bead
+		[0, -0.018, -0.134, 0.026, 0.022, 0.062, blue, MT],   # the lump under the barrels
+		# forend: iron, then a walnut handful with a checkered panel and a lip
+		Boxes.loft([[0, -0.0145, -0.183, 0.069, 0.038], [0, -0.0145, -0.198, 0.0665, 0.0365]], steel, ch, 3.0, 20),
+		Boxes.loft([[0, -0.0145, -0.197, 0.067, 0.037], [0, -0.0165, -0.24, 0.071, 0.041], [0, -0.0145, -0.3, 0.064, 0.036], [0, -0.012, -0.328, 0.057, 0.03],
+			[0, -0.0115, -0.338, 0.06, 0.031], [0, -0.0105, -0.345, 0.052, 0.025]], wood, W, 2.7, 22),
+		Boxes.loft([[0, -0.0156, -0.21, 0.07, 0.0393], [0, -0.0166, -0.24, 0.0725, 0.0424], [0, -0.0148, -0.296, 0.0662, 0.038]], cut, Boxes.CHECKER, 2.7, 22),
+	]
+	var hammers := []
+	for sx: float in [1.0, -1.0]:
+		var bx := 0.019 * sx
+		# the barrel: thick at the chamber, a gentle taper, a slight swell at the muzzle
+		barrels.append(Boxes.loft([[bx, 0.012, ZB, 0.0405, 0.0405], [bx, 0.012, -0.15, 0.0395, 0.0395], [bx, 0.012, -0.21, 0.0365, 0.0365], [bx, 0.012, -0.33, 0.0345, 0.0345],
+			[bx, 0.012, -0.484, 0.033, 0.033], [bx, 0.012, -0.491, 0.0345, 0.0345], [bx, 0.012, -0.5, 0.0342, 0.0342]], blue, MT, 2.0, 24))
+		barrels.append(Boxes.loft([[bx, 0.012, -0.498, 0.027, 0.027], [bx, 0.012, -0.5008, 0.027, 0.027]], BORE, 0, 2.0, 18))
+		barrels.append(Boxes.loft([[bx, 0.012, -0.102, 0.027, 0.027], [bx, 0.012, -0.0992, 0.027, 0.027]], BORE, 0, 2.0, 18))
+		barrels.append(Boxes.loft([[bx, 0.012, -0.112, 0.0412, 0.0412], [bx, 0.012, -0.1155, 0.0412, 0.0412]], brass, MT, 2.0, 24))   # inlaid band
+		# the fence: a dome behind each chamber, with the firing pin the hammer strikes
+		frame.append(Boxes.loft([[bx, 0.012, -0.0995, 0.041, 0.041], [bx, 0.012, -0.086, 0.041, 0.041], [bx, 0.012, -0.072, 0.036, 0.036], [bx, 0.012, -0.061, 0.026, 0.026],
+			[bx, 0.012, -0.055, 0.012, 0.012]], steel, ch, 2.0, 20))
+		frame.append(Boxes.loft([[bx * 1.25, 0.021, -0.076, 0.012, 0.012], [bx * 1.32, 0.0285, -0.066, 0.0105, 0.0105]], steel, ch, 2.0, 12))
+		frame.append(Boxes.loft([[bx * 1.32, 0.0285, -0.066, 0.0055, 0.0055], [bx * 1.36, 0.0325, -0.0605, 0.005, 0.005]], TIN, MT, 2.0, 10))
+		frame.append(Boxes.loft([[bx, 0.012, -0.099, 0.005, 0.005], [bx, 0.012, -0.1003, 0.005, 0.005]], BORE, 0, 2.0, 10))
+		# side lock plate, tapering back over the wrist, with its screws
+		frame.append(Boxes.loft([[sx * 0.0355, -0.004, -0.074, 0.006, 0.018], [sx * 0.036, -0.004, -0.062, 0.007, 0.032], [sx * 0.035, -0.004, -0.03, 0.007, 0.038], [sx * 0.032, -0.005, 0.01, 0.007, 0.036],
+			[sx * 0.0275, -0.008, 0.045, 0.006, 0.026], [sx * 0.022, -0.012, 0.072, 0.005, 0.01]], steel, ch, 3.5, 14))
+		for sc: Vector2 in [Vector2(-0.012, -0.058), Vector2(-0.016, 0.018)]:
+			var x0 := 0.0385 if sc.y < 0.0 else 0.0335
+			frame.append(Boxes.loft([[sx * (x0 - 0.004), sc.x, sc.y, 0.007, 0.007], [sx * (x0 + 0.001), sc.x, sc.y, 0.0062, 0.0062]], DBLUED, MT, 2.0, 10))
+		# the hammer, drawn cocked: a round boss, a curved neck, the nose over the pin, and a curled thumb spur
+		var hx := 0.037 * sx
+		hammers.append({"pivot": Vector3(hx, 0.008, -0.005), "chamber": 0 if sx > 0.0 else 1, "boxes": [
+			Boxes.loft([[sx * 0.034, 0.008, -0.005, 0.019, 0.019], [sx * 0.042, 0.008, -0.005, 0.0185, 0.0185], [sx * 0.0435, 0.008, -0.005, 0.014, 0.014]], blue, MT, 2.0, 16),
+			Boxes.loft([[sx * 0.043, 0.008, -0.005, 0.0075, 0.0075], [sx * 0.0448, 0.008, -0.005, 0.0065, 0.0065]], DBLUED, MT, 2.0, 10),
+			Boxes.loft([[sx * 0.039, 0.008, -0.003, 0.008, 0.016], [sx * 0.0385, 0.022, 0.003, 0.0085, 0.014], [sx * 0.036, 0.036, 0.005, 0.009, 0.013], [sx * 0.032, 0.048, -0.001, 0.0095, 0.013],
+				[sx * 0.0285, 0.0555, -0.013, 0.0095, 0.011], [sx * 0.0265, 0.0565, -0.029, 0.0085, 0.0095]], blue, MT, 2.8, 12),
+			Boxes.loft([[sx * 0.034, 0.042, 0.002, 0.008, 0.012], [sx * 0.033, 0.055, 0.007, 0.0075, 0.009], [sx * 0.0325, 0.064, 0.015, 0.009, 0.0065], [sx * 0.0325, 0.0675, 0.026, 0.0125, 0.005],
+				[sx * 0.0325, 0.066, 0.036, 0.0115, 0.0045]], blue, MT, 2.8, 12)]})
+	return {
+		"lever": {"pivot": Vector3(0, -0.052, -0.07), "axis": Vector3.UP, "angle": 1.15, "boxes": [
+			Boxes.loft([[0, -0.034, -0.07, 0.018, 0.018], [0, -0.055, -0.07, 0.019, 0.019], [0, -0.0595, -0.07, 0.015, 0.015]], blue, MT, 2.0, 14),
+			Boxes.loft([[0, -0.056, -0.072, 0.013, 0.007], [0, -0.0605, -0.05, 0.011, 0.007], [0, -0.071, -0.028, 0.01, 0.006], [0, -0.0735, -0.006, 0.0105, 0.006], [0, -0.0735, 0.014, 0.013, 0.006],
+				[0, -0.069, 0.032, 0.0165, 0.006], [0, -0.0655, 0.041, 0.011, 0.005]], blue, MT, 2.8, 12)]},
+		"hinge": Vector3(0, -0.022, -0.168), "open": 0.72,
+		"chambers": [Vector3(0.019, 0.012, ZB), Vector3(-0.019, 0.012, ZB)],
+		"trips": [[0, 1]], "bore": 0.027, "shell": 0.092, "hulls": [RED_HULL, RED_HULL],
+		"eject": false, "hammers": hammers, "frame": frame, "barrels": barrels,
+	}
+
+
 ## A shotgun shell, origin at the centre of its rim, pointing -Z: paper (or brass/copper) hull, brass head.
-## Two boxes turned 45 degrees for each round part, so it reads as round.
 static func shell(len: float, d: float, hull: Color) -> Array:
 	var l := []
-	for rz in [0.0, PI / 4.0]:
-		l.append([0, 0, -len * 0.6, d * 0.94, d * 0.94, len * 0.78, hull, MT if hull == BRASS or hull == COPPER else 0, 0, 0, rz])
-		l.append([0, 0, -len * 0.14, d, d, len * 0.25, BRASS, MT, 0, 0, rz])
-		l.append([0, 0, 0.0015, d * 1.16, d * 1.16, 0.003, BRASS, MT, 0, 0, rz])
-	l.append([0, 0, 0.0033, d * 0.3, d * 0.3, 0.001, COPPER, MT])   # primer
+	l.append(Boxes.loft([[0, 0, -len * 0.21, d * 0.94, d * 0.94], [0, 0, -len * 0.96, d * 0.94, d * 0.94], [0, 0, -len * 0.99, d * 0.8, d * 0.8]], hull, MT if hull == BRASS or hull == COPPER else 0, 2.0, 16))
+	l.append(Boxes.loft([[0, 0, 0.0, d, d], [0, 0, -len * 0.255, d, d], [0, 0, -len * 0.265, d * 0.96, d * 0.96]], BRASS, MT, 2.0, 16))
+	l.append(Boxes.loft([[0, 0, 0.003, d * 1.12, d * 1.12], [0, 0, 0.0, d * 1.16, d * 1.16]], BRASS, MT, 2.0, 16))
+	l.append(Boxes.loft([[0, 0, 0.002, d * 0.3, d * 0.3], [0, 0, 0.0038, d * 0.3, d * 0.3]], COPPER, MT, 2.0, 10))   # primer
 	return l
 
 
