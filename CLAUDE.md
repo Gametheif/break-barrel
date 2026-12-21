@@ -62,7 +62,13 @@ Everything is created in code; `main.tscn` is just a Node3D with `scripts/main.g
   they survive the reload. Tests: `tests/areas/ui.gd`.
 - `health_bar.gd` (`HealthBar`, ui area): the plank, straps and star are drawn in `_draw()`; the blood and its running edge are
   `shaders/blood_bar.gdshader`. `jug.gd` is the drink bottle (lathed meshes; back and front glass are separate materials).
-- `ragdoll.gd` + `rag_part.gd`: rigid-body ragdolls. `barrel.gd`, `breakable.gd` (crates/barricades).
+- `skel.gd` (`Skel`): the outlaws' 13 bones, shared by the living body (`Cowboy.bones`) and the ragdoll. Outfits are still
+  written as box lists of a torso and four straight limbs; `Skel.cut()` saws them through at the joints.
+- `ragdoll.gd` + `rag_part.gd`: 11 rigid bodies with muscles (our own take on what Euphoria does, no played-back animation).
+  STAND (balances with real steps, holds the wound, kneels), FALL (hands to the ground, or whirling when thrown high), DOWN
+  (writhes), LIMP. At most `Gfx.muscled` use their muscles at once, the rest just drop. Knees and elbows are limited hinges,
+  the other joints pins with limits in `_limits()`. Tests and pictures: `--area=ragdoll` (add `--pics` with `--shot=` to skip the tests).
+  `barrel.gd`, `breakable.gd` (crates/barricades).
 - `projectile.gd` (Cinder Burst), `shockwave.gd`, `dust.gd` (MultiMesh dust), `fx.gd` (particles/tracers).
 - `fire.gd` (`Fire`): lamp oil wet patches + fuel in 0.5 m cells, spreading fire, burn damage.
   `match.gd` (`Match`): the lit matches. Kindling Coach = gun 5 (`"oil": true`; left barrel oil, right matches).
