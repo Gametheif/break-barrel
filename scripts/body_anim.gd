@@ -436,6 +436,8 @@ func _feet(delta: float) -> void:
 			var k := clampf((step[i] - step0[i]) / maxf(1.0 - step0[i], 0.05), 0.0, 1.0)
 			var e := k * k * (3.0 - 2.0 * k)
 			p = from[i].lerp(goal, e)
+			if not level_floor:
+				p.y = _ground(p.x, p.z)
 			f_yaw[i] = lerp_angle(f_yaw0[i], yaw, e)
 			var hop := sin(PI * pow(k, 0.8))
 			low = minf(low, (goal.y - at.y) / s * k)
@@ -444,7 +446,7 @@ func _feet(delta: float) -> void:
 			heel += 0.5 * w * maxf(-fwd, 0.0) * smoothstep(0.5, 1.0, k)
 		elif go:   # on the ground: the heel comes up before it leaves; just landed, the toes come down
 			var k := phi / du
-			heel = smoothstep(0.55, 1.0, k) * lerpf(0.5, 0.75, run) * clampf(fwd + 0.4, 0.0, 1.0) * w * _clear(i)
+			heel = smoothstep(0.55, 1.0, k) * lerpf(0.5, 0.75, run) * clampf(fwd + 0.4, 0.0, 1.0) * w * maxf(_clear(i), 0.5)
 			heel -= 0.22 * w * maxf(fwd, 0.0) * (1.0 - smoothstep(0.0, 0.2, k)) * _clear(i)
 			heel += 0.5 * w * maxf(-fwd, 0.0) * ((1.0 - smoothstep(0.0, 0.45, k)) - 0.4 * smoothstep(0.6, 1.0, k))
 			toe[i] = heel
@@ -604,7 +606,8 @@ func _arms(delta: float) -> void:
 			CHEST:
 				lhand = chest_at + cq * wound_at
 			ARM_R:
-				lhand = sr.lerp(e, 0.85) + cq * Vector3(-0.07, 0, -0.06)
+				lhand = sr.lerp(e, 0.7) + cq * Vector3(-0.09, 0, -0.13)
+				pole = Vector3(-0.2, -0.5, -1.0)   # round the front of the chest
 			HEAD:
 				lhand = chest_at + cq * Vector3(-0.1, 0.48, -0.16)
 			_:

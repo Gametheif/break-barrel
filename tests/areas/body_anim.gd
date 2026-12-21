@@ -189,9 +189,14 @@ func _hits(t, m) -> void:
 	var top_i := 0
 	var was := 0.0
 	var clutch := 9.0
+	var kick := 0.0                          # (the snap alone, without the pain lean that follows it)
+	var kick_i := 0
 	for i in 200:
 		_go(c, Vector3.ZERO, 1)
 		var a := absf(Skel.turn(q0, (c.bones.chest as Node3D).global_basis.get_rotation_quaternion()).length())
+		if c.body.ch.length() > kick:
+			kick = c.body.ch.length()
+			kick_i = i
 		if i < 10:
 			speed = maxf(speed, (a - was) / DT)
 			if a > top:
@@ -201,8 +206,8 @@ func _hits(t, m) -> void:
 		if i > 20 and i < 80:
 			var fist: Vector3 = (c.bones.fore_l as Node3D).global_transform * Vector3(0, -0.25, 0)
 			clutch = minf(clutch, fist.distance_to((c.bones.chest as Node3D).global_transform * Vector3(0.0, 0.18, -0.12)) / c.s)
-	t.check("body_hit_chest", speed > 2.0 and speed < 7.0 and top > 0.08 and top_i <= 9 and was < 0.06 and c.hp == hp and c.cd == cd and c.velocity.length() < 0.01,
-		"%.1f rad/s, %.2f rad at %.2f s, %.3f rad left after 3.3 s" % [speed, top, (top_i + 1) * DT, was])
+	t.check("body_hit_chest", speed > 2.0 and speed < 7.0 and top > 0.08 and kick_i >= 2 and kick_i <= 6 and was < 0.06 and c.hp == hp and c.cd == cd and c.velocity.length() < 0.01,
+		"%.1f rad/s, the snap turns back after %.2f s (%.2f rad); with the pain lean %.2f rad at %.2f s, %.3f rad left after 3.3 s" % [speed, (kick_i + 1) * DT, kick, top, (top_i + 1) * DT, was])
 	t.check("body_hit_clutch", clutch < 0.2, "free hand %.2f m from the wound" % clutch)
 	# a leg: that knee gives way
 	var hip0 := _joint(c, "pelvis").y
@@ -312,14 +317,16 @@ func _others(t, m, p) -> void:
 	var z := _spawn(m, "zombie", base + Vector3(0, 0, -6))
 	z._finish_rise()
 	z.vis.visible = true
-	var r := {"l": 0.0, "r": 0.0, "elbow": 180.0, "reach": 9.0}
+	var r := {"l": 0.0, "r": 0.0, "elbow": 180.0, "reach": 9.0, "at": ""}
 	_go(z, Vector3(0, 0, 1.2), 60)
 	_go(z, Vector3(0, 0, 1.2), 120, func() -> void:
 		r.l = maxf(r.l, _sole(z, "foot_l"))
-		r.r = maxf(r.r, _sole(z, "foot_r"))
+		if _sole(z, "foot_r") > r.r:
+			r.r = _sole(z, "foot_r")
+			r.at = "step %.2f toe %.2f sink %.2f phase %.2f" % [z.body.step[1], z.body.toe[1], z.body.sink, z.body.ph]
 		r.elbow = minf(r.elbow, _bend(z, "fore_l"))
 		r.reach = minf(r.reach, ((z.bones.fore_l as Node3D).global_transform * Vector3(0, -0.25, 0) - _joint(z, "chest")).z))
-	t.check("body_zombie", r.elbow > 20.0 and r.reach > 0.25 and r.l > r.r * 1.3, "elbow at least %.0f deg, hands %.2f m in front, feet lift %.2f and %.2f m" % [r.elbow, r.reach, r.l, r.r])
+	t.check("body_zombie", r.elbow > 20.0 and r.reach > 0.25 and r.l > r.r * 1.3, "elbow at least %.0f deg, hands %.2f m in front, feet lift %.2f and %.2f m; %s" % [r.elbow, r.reach, r.l, r.r, r.at])
 	t._clear(m)
 	await t.frames(1)
 	# flailing: elbows bend too
@@ -387,7 +394,7 @@ func shots(t, m, p, path: String) -> void:
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--sheet="):
 			only = a.substr(8) if a != "--sheet=all" else ""
-	for n in ["walk", "run", "sides", "idle", "crouch", "aim", "hits", "front", "back", "zombie", "climb", "panic", "slope"]:
+	for n in ["walk", "run", "sides", "idle", "crouch", "aim", "hits", "front", "back", "zombie", "climb", "panic", "slope", "fight"]:
 		if only == "" or n in only.split(","):
 			t._clear(m)
 			await t.frames(1)
@@ -604,12 +611,50 @@ func _s_slope(t, m, _p, path: String) -> void:
 			best = Vector3(x, 0, z)
 	for dir in [1.0, -1.0]:
 		var c := _spawn(m, "gunslinger", G.level.on_ground(best - Vector3(0, 0, dir * 1.6)), PI if dir > 0.0 else 0.0)
+		var from := SIDE
+		for a in 16:   # from where the ground and houses leave a clear view, as much from the side as can be
+			var d := Vector3(2.8, 1.0, 0.0).rotated(Vector3.UP, (a / 2) * 0.35 + (PI if a % 2 == 1 else 0.0))
+			var o: Vector3 = G.level.on_ground(best) + Vector3.UP * 0.6
+			if G.ray(o, o + d * 1.1, G.L_WORLD | G.L_PROP).is_empty() and G.ray(o + Vector3(0, 0, 1), o + d + Vector3(0, 0, 1), G.L_WORLD | G.L_PROP).is_empty():
+				from = d
+				break
 		_go(c, Vector3(0, 0, dir * 1.3), 40)
 		for i in 5:
 			_go(c, Vector3(0, 0, dir * 1.3), 9)
-			await _pic(t, c, SIDE)
+			await _pic(t, c, from)
 		_go(c, Vector3.ZERO, 40)
-		await _pic(t, c, SIDE)
+		await _pic(t, c, from)
 		t._clear(m)
 		await t.frames(1)
 	_save(path, "slope")
+
+
+## A real fight, everything in its own time: the outlaws think, run, aim, get shot and knocked down.
+func _s_fight(t, m, p, path: String) -> void:
+	p.global_position = base
+	cam.global_position = base + Vector3(0.0, 1.6, 0.0)
+	cam.look_at(base + Vector3(0, 1.0, -7))
+	p.cam.global_transform = cam.global_transform
+	for x in [["gunslinger", Vector3(-2.5, 0, -7)], ["rifleman", Vector3(2, 0, -9)], ["brute", Vector3(0, 0, -8)], ["guard", Vector3(3.5, 0, -6)]]:
+		(m.spawn_cowboy(x[0], G.level.on_ground(base + (x[1] as Vector3)), 1, false) as Cowboy).reckless = true
+	var k := 0
+	for i in 12:
+		await t.frames(22)
+		if i % 3 == 1:
+			for c in G.cowboys():
+				if c.rag == null and k < 9:
+					k += 1
+					c.hit(9.0, Vector3(0, 0, -1), c.global_position + Vector3(0.05, 1.1, 0.1), 1.0)
+		if i == 4:
+			G.cowboys()[0].ragdoll(Vector3(0, 3, -4))
+		await RenderingServer.frame_post_draw
+		var im: Image = t.get_viewport().get_texture().get_image()
+		im.resize(640, 360, Image.INTERPOLATE_BILINEAR)
+		im.convert(Image.FORMAT_RGB8)
+		strip.append(im)
+	var out := Image.create(640 * 3, 360 * 4, false, Image.FORMAT_RGB8)
+	for i in strip.size():
+		out.blit_rect(strip[i], Rect2i(0, 0, 640, 360), Vector2i(640 * (i % 3), 360 * (i / 3)))
+	strip.clear()
+	out.save_png(path.get_basename() + "_fight.png")
+	print("SCREENSHOT ", path.get_basename() + "_fight.png")
