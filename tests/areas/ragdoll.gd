@@ -108,6 +108,33 @@ func tests(t, m, p) -> void:
 	t.check("rag_kicked_gets_up", is_instance_valid(k) and k.rag == null and not k.dead and k.vis.visible and not ko.bad, str(ko))
 	t.check("rag_kicked_joints", ko.gap < 0.2, "gap %.3f" % ko.gap)
 	t._clear(m)
+	# the same with its wits about it: it gets up from where it lay, with no jump, and only then acts again
+	k = m.spawn_cowboy("gunslinger", at, 0, false)
+	await t.frames(20)
+	k.ragdoll(Vector3(0, 3.0, -7))
+	var lay := Vector3.INF
+	var jump := -1.0
+	var acted := false
+	var low := INF
+	for i in 420:
+		await t.get_tree().physics_frame
+		if not is_instance_valid(k) or k.dead:
+			break
+		if k.rag:
+			lay = k.rag.part.pelvis.global_position
+			continue
+		if jump < 0.0:
+			await t.get_tree().process_frame
+			jump = (k.bones.pelvis as Node3D).global_position.distance_to(lay + Vector3(0, -0.02, 0))
+			low = (k.bones.pelvis as Node3D).global_position.y - k.global_position.y
+		if k.up_t > 0.0:
+			acted = acted or k.aim_t > 0.0
+		else:
+			break
+	await t.frames(30)
+	var tall: float = (k.bones.pelvis as Node3D).global_position.y - k.global_position.y
+	t.check("rag_gets_up_from_where_it_lay", jump >= 0.0 and jump < 0.15 and low < 0.6 and not acted and tall > 0.7, "jump %.2f m, hips %.2f m -> %.2f m" % [jump, low, tall])
+	t._clear(m)
 	# a light shove: keeps its feet, or at worst gets back up
 	k = _man(m, at)
 	await t.frames(4)
@@ -145,7 +172,7 @@ func shots(t, m, p, path: String) -> void:
 	p.set_physics_process(false)
 	p.vm.visible = false
 	G.hud.visible = false
-	for w in [["chest", 1.2, Vector3(0.25, 0, -1), 0.6], ["belly", 0.98, Vector3(0, 0, 1), 0.4], ["leg", 0.6, Vector3(1, 0, 0.2), 0.8], ["blast", 1.1, Vector3(-0.6, 0.9, -0.8), 5.0]]:
+	for w in [["chest", 1.2, Vector3(0.25, 0, -1), 0.6], ["belly", 0.98, Vector3(0, 0, 1), 0.4], ["leg", 0.6, Vector3(1, 0, 0.2), 0.8], ["blast", 1.1, Vector3(-0.1, 0.7, 0.9), 5.0]]:
 		seed(7)
 		var c := _man(m, at)
 		c.rotation.y = 2.6
@@ -162,10 +189,15 @@ func shots(t, m, p, path: String) -> void:
 		if w[0] != "blast":
 			r.max_steps = 4
 			r.kneel = w[0] == "belly"
-		for i in 9:
+		var pel: Vector3 = at
+		for i in 14 if w[0] == "blast" else 9:
 			await t._snap(path, "rag_%s_%d" % [w[0], i], func(): pass, 1)
 			if is_instance_valid(r):   # the camera keeps beside it
-				var look: Vector3 = r.part.pelvis.global_position
+				pel = r.part.pelvis.global_position
+			elif is_instance_valid(c):
+				pel = (c.bones.pelvis as Node3D).global_position
+			if true:
+				var look := pel
 				p.cam.global_position = look + Vector3(1.9, 0.7, 1.5)
 				p.cam.look_at(look)
 			for f in 13:

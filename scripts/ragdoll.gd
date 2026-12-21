@@ -599,7 +599,12 @@ func _physics_process(delta: float) -> void:
 	elif (state == STAND and stable_t > 0.35) or (t > 1.7 and state != STAND and torso.linear_velocity.length() < 1.5):
 		if is_instance_valid(cb) and not cb.dead:
 			var pose := _snapshot()
-			cb.stand_up(torso.global_position)
-			if cb.has_method("pose_from_rag"):
-				cb.call("pose_from_rag", pose)
+			var at := torso.global_position
+			if state == STAND:   # it kept its feet: just goes on from here
+				at = part.pelvis.global_position
+				cb.yaw = yaw
+				cb.rotation.y = yaw
+			cb.stand_up(at)
+			if state != STAND:
+				cb.pose_from_rag(pose)
 		queue_free()
