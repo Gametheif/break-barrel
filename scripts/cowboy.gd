@@ -1395,8 +1395,18 @@ func _walkable(a: Vector3, b: Vector3) -> bool:
 	if d.length() < 0.01:
 		return true
 	var side := Vector3(-d.z, 0, d.x).normalized() * 0.28 * s
-	# hills: the rays follow the ground in 2 m steps and leave the ground itself out (every slope is walkable)
-	var steps := 1 if G.level.terrain == null else ceili(d.length() / 2.0)
+	# hills: the rays leave the ground itself out (every slope is walkable) and, where it bends away from the
+	# straight line, follow it in 2 m steps
+	var steps := 1
+	if G.level.terrain:
+		var n2 := ceili(d.length() / 2.0)
+		var y0 := G.level.ground_at(a.x, a.z)
+		var y1 := G.level.ground_at(b.x, b.z)
+		for n in range(1, n2):
+			var k := float(n) / n2
+			if absf(G.level.ground_at(a.x + d.x * k, a.z + d.z * k) - lerpf(y0, y1, k)) > 0.2:
+				steps = n2
+				break
 	var ground := G.level.ground_rids()
 	var from := a
 	for n in steps:
