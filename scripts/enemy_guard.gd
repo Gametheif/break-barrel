@@ -103,6 +103,7 @@ func _clank(z: String, dmg: float, dir: Vector3, pos: Vector3) -> void:
 	under_fire = 2.5
 	_know(G.player.global_position)
 	velocity += Vector3(dir.x, 0, dir.z) * 0.4
+	body.struck(minf(dmg, 5.0), dir, pos)   # it jolts under the plate, unhurt
 	G.hud.hitmark(false)
 	if float(a.hp) <= 0.0:
 		knock_off(z, dir)
@@ -218,7 +219,7 @@ func _build_meshes() -> Dictionary:
 	var boot := Color(0.1, 0.08, 0.07)
 	var eye := Color(0.08, 0.06, 0.05)
 	var body := [
-		[0, 0.87, 0, 0.4, 0.07, 0.22, LEATHER], [0, 0.87, -0.115, 0.08, 0.055, 0.015, EBRASS],
+		[0, 0.87, 0, 0.4, 0.07, 0.22, LEATHER], [0, 0.87, -0.115, 0.08, 0.055, 0.015, EBRASS], [0, 0.79, 0, 0.32, 0.1, 0.15, pants],
 		[-0.22, 0.74, 0.0, 0.07, 0.22, 0.11, LEATHER], [0.22, 0.8, 0.0, 0.04, 0.06, 0.13, LEATHER],
 		[0, 1.12, 0, 0.4, 0.46, 0.22, coat], [0, 1.355, 0, 0.26, 0.04, 0.2, Boxes.dark(coat, 0.7)],
 		[0, 1.37, 0, 0.1, 0.06, 0.1, skin], [0, 1.5, 0, 0.24, 0.25, 0.23, skin],
