@@ -256,10 +256,12 @@ static func build(lv: Level, bx: Boxes, glow: Boxes, looks: Dictionary, comps: A
 		var openings := {}   # [cell, side] -> "door" / "win" on hollow houses
 		if hollow:
 			openings[_k(b.door[0], b.door[1])] = "door"
-		_exterior(lv, bx, glow, b, lk, rng, openings, hollow)
-		if hollow:
-			_hollow(lv, bx, glow, b, lk, rng, openings)
-	_false_fronts(lv, bx, comps, looks)
+		lv.lifted(lv.cell_y(b.cells[0]), bx, glow, func() -> void:
+			_exterior(lv, bx, glow, b, lk, rng, openings, hollow)
+			if hollow:
+				_hollow(lv, bx, glow, b, lk, rng, openings))
+	for b: Dictionary in comps:
+		lv.lifted(lv.cell_y(b.cells[0]), bx, glow, func() -> void: _false_fronts(lv, bx, [b], looks))
 	# (after the enterable houses' panes, so those stay first in the "glass" group)
 	for xf in solid_panes:
 		var g := Glass.new()

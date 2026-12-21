@@ -189,7 +189,8 @@ func _process(delta: float) -> void:
 	if G.state == "menu":   # slow fly-through behind the title screen
 		var t := G.time
 		var z := G.level.spawn.z - 3.0 - fmod(t * 0.6, 20.0)
-		G.player.global_position = Vector3(G.level.path_x(z), 0.0, z)
+		var gz := lerpf(G.player.global_position.y, G.level.ground_at(G.level.path_x(z), z), minf(1.0, delta * 1.5))   # (glides over the hills)
+		G.player.global_position = Vector3(G.level.path_x(z), gz, z)
 		G.player.cam.rotation = Vector3(0.02, sin(t * 0.07) * 0.5, 0)
 		return
 	if G.state != "play":

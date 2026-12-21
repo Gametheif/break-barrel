@@ -403,7 +403,13 @@ func _house_tests(p: Player) -> void:
 ## its resolution is a few millimetres). Finds every such pair among the level's boxes that can be
 ## seen: the spot just in front of the overlap must not be inside another box (axis-aligned boxes
 ## only; the few rotated ones are skipped). Returns [count, lines describing them].
-static func zfight(boxes: Array, bounds := Rect2(-1e9, -1e9, 2e9, 2e9)) -> Array:
+## For zfight() on a level's own boxes: the ground there (what is under it cannot be seen).
+static func hills(pt: Vector3) -> float:
+	var lv: Level = G.level
+	return maxf(maxf(lv.ground_at(pt.x - 0.1, pt.z), lv.ground_at(pt.x + 0.1, pt.z)), maxf(lv.ground_at(pt.x, pt.z - 0.1), lv.ground_at(pt.x, pt.z + 0.1)))
+
+
+static func zfight(boxes: Array, bounds := Rect2(-1e9, -1e9, 2e9, 2e9), ground := Callable()) -> Array:
 	var aabbs := []      # [lo, hi] per box, or null when rotated
 	var grid := {}       # Vector3i (2 m cells) -> box indices, for the "is this spot inside a box" test
 	var big := []
@@ -437,7 +443,7 @@ static func zfight(boxes: Array, bounds := Rect2(-1e9, -1e9, 2e9, 2e9)) -> Array
 						grid[gk] = []
 					grid[gk].append(bi)
 	var inside := func(pt: Vector3) -> bool:
-		if pt.y < 0.0:
+		if pt.y < 0.0 or (ground.is_valid() and pt.y < ground.call(pt)):
 			return true
 		var cand: Array = grid.get(Vector3i(floori(pt.x / 2.0), floori(pt.y / 2.0), floori(pt.z / 2.0)), [])
 		for bi in cand + big:
@@ -543,7 +549,8 @@ func _procgen_tour(m, p: Player) -> void:
 	var ground := lv.markers.filter(func(mk): return not mk.roof)
 	check("procgen_build", lv.markers.size() >= 20 and lv.stacks.size() > 10 and ground.all(func(mk): return lv.ch(int(mk.pos.x), int(mk.pos.z)) in ["g", "r", "b"]),
 		"markers=%d stacks=%d" % [lv.markers.size(), lv.stacks.size()])
-	var zf := zfight(lv.boxes, Rect2(0, 0, lv.mw, lv.mh))
+	var zf := zfight(lv.boxes, Rect2(0, 0, lv.mw, lv.mh), hills)
+
 	check("procgen_no_zfighting", zf[0] == 0, "overlapping same-plane faces=%d of %d boxes" % [zf[0], lv.boxes.size()])
 	for e in zf[1]:
 		print("  ZF ", e)
@@ -557,7 +564,7 @@ func _procgen_tour(m, p: Player) -> void:
 	var row := int(lv.spawn.z)
 	while row > 4:
 		row -= 1
-		p.global_position = Vector3(lv.path_x(row), 0, row + 0.5)
+		p.global_position = lv.on_ground(Vector3(lv.path_x(row), 0, row + 0.5))
 		await frames(1)
 		var k: int = m.section
 		if k >= 0 and not (k in hit):

@@ -28,6 +28,7 @@ const UVS := [Vector2(0, 0), Vector2(0, 1), Vector2(1, 1), Vector2(1, 0)]
 var st := SurfaceTool.new()
 var keep := false      # remember every box (the level does, so tests can check for overlapping faces)
 var kept: Array = []   # Transform3D of each box (unit cube -> box)
+var lift := 0.0        # added to every box's height (Level.lifted: things built at y = 0 on higher ground)
 
 
 func _init() -> void:
@@ -43,6 +44,7 @@ func add(c: Vector3, s: Vector3, col: Color, mat := 0, rot := Vector3.ZERO) -> v
 
 
 func add_xf(xf: Transform3D, col: Color, mat := 0) -> void:
+	xf.origin.y += lift
 	if keep:
 		kept.append(xf)
 	for f in FACES:

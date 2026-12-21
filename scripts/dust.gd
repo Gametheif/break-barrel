@@ -11,6 +11,7 @@ var p := PackedVector3Array()
 var v := PackedVector3Array()
 var sz := PackedFloat32Array()
 var awake := PackedByteArray()
+var gr := PackedFloat32Array()   # the ground under each mote (kept, so a moving mote looks it up once a step)
 var shocks := []     # [centre, r0, r1, strength] added this frame
 var cones := []      # [apex, dir, cos half-angle, d0, d1, strength] added this frame
 
@@ -24,20 +25,22 @@ func setup() -> void:
 	var q := QuadMesh.new()
 	q.material = Fx.dust_mat()
 	multimesh.mesh = q
-	multimesh.custom_aabb = AABB(Vector3(-2, -1, -2), Vector3(lv.mw + 4, 12, lv.mh + 4))
+	multimesh.custom_aabb = AABB(Vector3(-2, -1, -2), Vector3(lv.mw + 4, 28, lv.mh + 4))
 	cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	p.resize(N)
 	v.resize(N)
 	sz.resize(N)
 	awake.resize(N)
+	gr.resize(N)
 	var i := 0
 	while i < N:
 		var x := randf_range(1.0, lv.mw - 1.0)
 		var z := randf_range(1.0, lv.mh - 1.0)
-		var h := lv.height_at(x, z)
+		var h: float = lv.heights.get(Vector2i(floori(x), floori(z)), 0.0)   # what stands there
 		if h >= 3.0 or (h > 0.0 and randf() < 0.7):
 			continue
-		p[i] = Vector3(x, h, z)
+		gr[i] = lv.ground_at(x, z)
+		p[i] = Vector3(x, h + gr[i], z)
 		sz[i] = randf_range(0.05, 0.12)
 		var k := randf_range(0.8, 1.1)
 		multimesh.set_instance_color(i, Color(0.95 * k, 0.78 * k, 0.56 * k, randf_range(0.45, 0.85)))
@@ -82,13 +85,15 @@ func _physics_process(dt: float) -> void:
 		var j := randi() % N
 		v[j] += Vector3(wx * randf_range(0.3, 1.0), randf_range(0.3, 1.0) * LIFT, wz * randf_range(0.3, 1.0))
 		awake[j] = 1
+	var tol := 1.5 if lv.terrain == null else 2.6     # (a ring runs up and down slopes)
+	var climb := 0.01 if lv.terrain == null else 0.3  # what a mote slides up over rather than bounces off
 	for s in shocks:
 		var c: Vector3 = s[0]
 		var r0: float = s[1] - 0.25
 		var r1: float = s[2]
 		var k: float = s[3]
 		for i in N:
-			if absf(p[i].y - c.y) > 1.5:
+			if absf(p[i].y - c.y) > tol:
 				continue
 			var dx := p[i].x - c.x
 			var dz := p[i].z - c.z
@@ -117,12 +122,17 @@ func _physics_process(dt: float) -> void:
 	cones.clear()
 	var ka := exp(-dt * 1.4)
 	var kg := exp(-dt * 6.0)
+	var hs := lv.heights
+	var ty := lv.terrain.y if lv.terrain else PackedFloat32Array()   # (Terrain.at, written out below: this runs for every moving mote)
+	var tn := lv.terrain.w + 1 if lv.terrain else 0
 	for i in N:
 		if awake[i] == 0:
 			continue
 		var pi := p[i]
 		var vi := v[i]
-		var g := lv.height_at(pi.x, pi.z)
+		var gy := gr[i]
+		var g: float = gy + hs.get(Vector2i(floori(pi.x), floori(pi.z)), 0.0)
+		var over := pi.y - gy + climb   # (what stands in the way is compared from the ground here: one lookup)
 		if pi.y > g + 0.001 or vi.y > 0.0:
 			vi.y -= GRAV * dt
 			vi.x *= ka
@@ -135,17 +145,31 @@ func _physics_process(dt: float) -> void:
 				awake[i] = 0
 				continue
 		var nx := pi.x + vi.x * dt
-		if lv.height_at(nx, pi.z) > pi.y + 0.01:
+		if hs.get(Vector2i(floori(nx), floori(pi.z)), 0.0) > over:
 			vi.x *= -0.35
 		else:
 			pi.x = nx
 		var nz := pi.z + vi.z * dt
-		if lv.height_at(pi.x, nz) > pi.y + 0.01:
+		if hs.get(Vector2i(floori(pi.x), floori(nz)), 0.0) > over:
 			vi.z *= -0.35
 		else:
 			pi.z = nz
 		pi.y += vi.y * dt
-		var g2 := lv.height_at(pi.x, pi.z)
+		var ci := floori(pi.x)
+		var cj := floori(pi.z)
+		if tn > 0:
+			var c := cj * tn + ci
+			if ci < 0 or cj < 0 or ci >= tn - 1 or c + tn + 1 >= ty.size():
+				gy = lv.ground_at(pi.x, pi.z)
+			else:
+				var fx := pi.x - ci
+				var fz := pi.z - cj
+				if fx >= fz:
+					gy = ty[c] + (ty[c + 1] - ty[c]) * fx + (ty[c + tn + 1] - ty[c + 1]) * fz
+				else:
+					gy = ty[c] + (ty[c + tn] - ty[c]) * fz + (ty[c + tn + 1] - ty[c + tn]) * fx
+			gr[i] = gy
+		var g2: float = gy + hs.get(Vector2i(ci, cj), 0.0)
 		if pi.y < g2:
 			pi.y = g2
 			vi.y = -vi.y * 0.2 if vi.y < -1.5 else 0.0

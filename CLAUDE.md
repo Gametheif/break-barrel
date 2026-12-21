@@ -22,7 +22,7 @@ effects or anything bound to time/fps.
 - On Linux or Mac (a cloud agent): `tests/run.sh [-t SECONDS] ARGS...` does the same; its first lines say how to install Godot.
 - Compile check (~1 s; the autoloads load every game script): `-- --gentest --seeds=1`. Run it before any
   slower test, so a typo costs a second, not a hung minute.
-- Generator only (~5 s, no game, no rendering): `-- --gentest [--seeds=300] [--map=file.txt]`
+- Generator only (~5 s, no game, no rendering): `-- --gentest [--seeds=300] [--from=1] [--map=file.txt]`
   (`tests/gentest.gd`; `--map=` checks one saved map and draws where the 2-wide route search reached).
 - Play: open the folder in the Godot editor and press F5, or `GODOT --path .`
 - Smoke test (run after every change, read the output, not just the exit code):
@@ -95,12 +95,22 @@ Everything is created in code; `main.tscn` is just a Node3D with `scripts/main.g
   only tiles in view are drawn; rock, buildings, house walls and roofs add `OccluderInstance3D`s
   (`Level.occluder()`) and occlusion culling is on (`--no-occlusion` turns it off to compare).
   The world area shots print `RENDER view: objects draws tris` for each picture.
+- Hills (`terrain.gd`, `Terrain`; `Level.terrain`, null on the flat classic map): one height per cell corner, 0 at the
+  canyon's lowest. No neighbouring corners differ by more than `STEP`, so all of it can be walked. Never assume the ground
+  is y = 0: ask `Level.ground_at(x, z)`, `cell_y(cell)` or `on_ground(pos)` (`height_at` adds what stands there).
+  Buildings, props and set pieces stand on flat pads: they are built as if the ground were y = 0 and lifted
+  (`Level.lifted`), so a feature must give the cells it covers as `"rect"`. A ray looking for obstacles leaves the
+  ground out with `Level.ground_rids()`. Tests: `--area=terrain --seed=N`.
+- Dry grass (`grass.gd`, `shaders/grass.gdshader`): looks only, in patches on open ground; never in buildings, set
+  pieces or the gaps in town walls.
+- `LevelGen.STYLES`: each canyon is classic, a narrow gorge, a wide valley or winding; section lengths vary too.
 - Set pieces (`features.gd`, `Features`): every procedural canyon gets exactly 2 of waterfall, sniper_tower,
-  graveyard, bank (equal chances). Each is `scripts/feat_<name>.gd` with `place(gen)` (generator: claim cells via
+  graveyard, bank, mine, gallows, train, camp (equal chances). Each is `scripts/feat_<name>.gd` with `place(gen)` (generator: claim cells via
   `gen._try`, return data) and `build(lv, data, bx, glow)` (level: meshes, collision, `lv.markers`). New enemy
   types are `scripts/enemy_<type>.gd` (extends Cowboy, stats in `Cowboy.EXTRA_TYPES`); `main.spawn_cowboy` picks
   the script by type. `Cowboy.parryable = false` makes its shots unparryable. Force features in a run with
   `-- --seed=N --features=a,b`.
+  Mine, gallows, train and camp outlaws hold their posts (marker `roof`) until you come near, then fight as usual.
 - Enemies only aim and fire with a clear line to the player (`Cowboy._can_shoot()`, checked every physics frame while
   aiming; crates and barrels block, glass doesn't). Losing it cancels the aim, and with it the parry ring. No blind fire.
 - Enemies walk round things (`Cowboy._around()`) and jump only when stuck for 2 s behind something low (`_headway()`).

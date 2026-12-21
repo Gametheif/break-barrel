@@ -6,10 +6,13 @@ extends Node
 
 func _ready() -> void:
 	var n := 300
+	var first := 1   # --from=101 --seeds=100: seeds 101-200, to split a long check over several runs
 	var map := ""
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--seeds="):
 			n = a.substr(8).to_int()
+		if a.begins_with("--from="):
+			first = a.substr(7).to_int()
 		if a.begins_with("--map="):
 			map = a.substr(6)
 		if a.begins_with("--print="):   # print the map of one seed (to look at its shape)
@@ -23,7 +26,7 @@ func _ready() -> void:
 	var bad := 0
 	var retries := 0
 	var t0 := Time.get_ticks_msec()
-	for s in range(1, n + 1):
+	for s in range(first, first + n):
 		var out := LevelGen.generate(s)
 		var why := LevelGen.validate(out.rows)
 		var secs: Array = out.sections

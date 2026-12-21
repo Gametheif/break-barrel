@@ -45,6 +45,7 @@ var flash_t := 0.0
 func _ready() -> void:
 	collision_layer = G.L_PLAYER
 	collision_mask = G.L_WORLD | G.L_ENEMY | G.L_PROP
+	floor_snap_length = 0.25   # stay on the ground running downhill
 	var cs := CollisionShape3D.new()
 	var cap := CapsuleShape3D.new()
 	cap.radius = 0.3
@@ -88,6 +89,7 @@ func _vm_mesh(parent: Node, mesh: Mesh) -> MeshInstance3D:
 
 
 func reset(pos: Vector3) -> void:
+	pos.y = maxf(pos.y, G.level.ground_at(pos.x, pos.z) if G.level else 0.0)   # never inside a hill
 	global_position = pos
 	velocity = Vector3.ZERO
 	hp = 100.0

@@ -60,14 +60,14 @@ func tests(t, m, p) -> void:
 		t.check("sniper_tower_marker", mk != null and mk.roof and mk.pos.y > 7.0, str(mk))
 		if mk != null:
 			var top := G.ray(mk.pos + Vector3.UP * 1.5, mk.pos + Vector3.DOWN * 3.0, G.L_WORLD)
-			t.check("sniper_tower_platform", not top.is_empty() and absf(top.position.y - FT.TOP) < 0.05, str(top.get("position", "none")))
+			t.check("sniper_tower_platform", not top.is_empty() and absf(top.position.y - mk.tower.y - FT.TOP) < 0.05, str(top.get("position", "none")))
 			var sn := _spawn(m, mk.pos)
 			await t.frames(40)
-			t.check("sniper_holds_platform", is_instance_valid(sn) and sn.global_position.y > FT.TOP - 0.2 and sn.global_position.distance_to(mk.pos) < 0.5,
+			t.check("sniper_holds_platform", is_instance_valid(sn) and sn.global_position.y > mk.tower.y + FT.TOP - 0.2 and sn.global_position.distance_to(mk.pos) < 0.5,
 				"at %s" % sn.global_position)
 			# under the platform: the legs stand open (you can walk under it)
 			var c: Vector3 = mk.tower
-			var under := G.ray(Vector3(c.x - 0.5, 1.0, c.z), Vector3(c.x + 0.5, 1.0, c.z), G.L_WORLD)
+			var under := G.ray(Vector3(c.x - 0.5, c.y + 1.0, c.z), Vector3(c.x + 0.5, c.y + 1.0, c.z), G.L_WORLD)
 			t.check("sniper_tower_open_legs", under.is_empty() or absf(under.position.x - c.x) > 0.4)
 			var near := _report("canyon <6m", _sight_lines(c, _ground(lv, c, 0.0).filter(func(q): return Vector2(q.x - c.x, q.z - c.z).length() < 6.0), _boards(lv.boxes, c)))
 			var own := _report("canyon", _sight_lines(c, _ground(lv, c, 6.0), _boards(lv.boxes, c)))
@@ -168,7 +168,7 @@ func shots(t, m, p, path: String) -> void:
 	var sn2 := _spawn(m, mk.pos)
 	await t.frames(20)
 	# from the road, about 14 m off, looking up at it
-	var from := Vector3(lv.path_x(c.z + 10.0), 0, c.z + 10.5)
+	var from := lv.on_ground(Vector3(lv.path_x(c.z + 10.0), 0, c.z + 10.5))
 	p.reset(from)
 	await t.frames(2)
 	_aim(p, c + Vector3.UP * 5.0)
@@ -181,8 +181,9 @@ func shots(t, m, p, path: String) -> void:
 	await t._snap(path, "tower_lock", func(): pass, 3)
 	sn2.snipe_t = 0.0
 	sn2.cd = 99.0
-	await _view(t, path, "sniper_view", mk.pos + Vector3.UP * 1.5, Vector3(lv.path_x(c.z + 12.0), 1.6, c.z + 12.5), sn2, p)
-	await _view(t, path, "player_view", Vector3(lv.path_x(c.z + 12.0), 1.6, c.z + 12.5), mk.pos + Vector3.UP * 1.0, null, p, 22.0)
+	var eye := lv.on_ground(Vector3(lv.path_x(c.z + 12.0), 0, c.z + 12.5)) + Vector3.UP * 1.6
+	await _view(t, path, "sniper_view", mk.pos + Vector3.UP * 1.5, eye, sn2, p)
+	await _view(t, path, "player_view", eye, mk.pos + Vector3.UP * 1.0, null, p, 22.0)
 	# close up of the sniper (from the platform's height, beside it, flying so you stay up there)
 	ModMenu.fly = true
 	p.reset(mk.pos + Vector3(0, 0, 0))
@@ -215,7 +216,7 @@ func _floor(size := 40.0) -> StaticBody3D:
 func _ground(lv: Level, c: Vector3, r0: float) -> Array:
 	var out := []
 	for q: Vector2i in lv.floor_cells:
-		var at := Vector3(q.x + 0.5, 0, q.y + 0.5)
+		var at := lv.on_ground(Vector3(q.x + 0.5, 0, q.y + 0.5))
 		var d := Vector2(at.x - c.x, at.z - c.z).length()
 		if d >= r0 and d <= REACH and lv.ch(q.x, q.y) in LevelGen.WALK:
 			out.append(at)

@@ -59,6 +59,7 @@ func _ready() -> void:
 	groan_t = randf_range(1.0, 4.0)
 	grave = Vector3(position.x, 0.0, position.z)
 	if G.level:
+		grave.y = G.level.ground_at(grave.x, grave.z)
 		for d: Dictionary in G.level.features:
 			if d.get("name", "") == "graveyard" and d.has("gate_pos"):
 				var r := Rect2(d.rect)

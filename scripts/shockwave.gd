@@ -69,6 +69,8 @@ func _ready() -> void:
 	var pm := PlaneMesh.new()
 	pm.size = Vector2(2, 2)
 	disc = _part(pm, false, tint)
+	if not cone and not muzzle and G.level and G.level.terrain:   # a ground ring lies along the slope
+		basis = Basis(Quaternion(Vector3.UP, G.level.terrain.normal(position.x, position.z)))
 	if cone:   # the wave front: a disc across the cone, its refracting rim on the cone's edge
 		var upc := Vector3.UP if absf(dir.y) < 0.95 else Vector3.RIGHT
 		var xc := upc.cross(dir).normalized()
@@ -131,7 +133,7 @@ func _physics_process(delta: float) -> void:
 	G.dust.shock(c, prev, r, k)
 	if not visual:
 		for e in G.cowboys():
-			if hit.has(e) or absf(e.global_position.y - c.y) > 1.6:
+			if hit.has(e) or absf(_above(e.global_position) - _above(c)) > 1.6:
 				continue
 			var off := Vector3(e.global_position.x - c.x, 0, e.global_position.z - c.z)
 			if off.length() < r + 0.25:
@@ -141,7 +143,7 @@ func _physics_process(delta: float) -> void:
 				e.launch(d * (5.0 + 7.0 * k) * f + Vector3.UP * (5.0 + 6.0 * k) * f)
 				e.hurt(12.0 + 38.0 * k, d, 0.0)
 		for b in get_tree().get_nodes_in_group("barrels") + get_tree().get_nodes_in_group("tumbles"):
-			if hit.has(b) or absf(b.global_position.y - c.y) > 1.5:
+			if hit.has(b) or absf(_above(b.global_position) - _above(c)) > 1.5:
 				continue
 			var off2 := Vector3(b.global_position.x - c.x, 0, b.global_position.z - c.z)
 			if off2.length() < r:
@@ -158,6 +160,11 @@ func _physics_process(delta: float) -> void:
 	disc.material_override.set_shader_parameter("radius", (r + 0.3) * RING_PAD)
 	if r >= max_r * 0.97:
 		queue_free()
+
+## Height over the ground there: a ring runs along the ground, uphill and down.
+func _above(p: Vector3) -> float:
+	return p.y - G.level.ground_at(p.x, p.z)
+
 
 ## One step of the cone blast: everything between the last and the current front distance, inside
 ## the cone, is thrown outward along its line from the barrel.

@@ -26,6 +26,9 @@ const NAMES := ["The Outskirts", "Main Street", "The Plaza", "Back Alleys", "Wat
 const WALK := ".WSgrb"          # cells you can walk through (solid: # R 1 2 F C O X T ^)
 ## per section: [spine margin from the map edge, wall distance min, max]
 const SHAPE := [[7, 5, 11], [8, 7, 9], [8, 5, 11], [6, 5, 8], [7, 5, 9]]
+## the canyon's character, one per map: [wall distance added to min, to max, how eagerly the road bends (1 = as before),
+## extra rock outcrops per section, extra cover per section]
+const STYLES := {"classic": [0, 0, 1.0, 0, 0], "gorge": [-1, -2, 1.25, 0, 0], "valley": [1, 2, 0.8, 2, 2], "winding": [0, 0, 1.7, 1, 0]}
 
 var rng := RandomNumberGenerator.new()
 var g: Array = []               # g[j][i]: single-char Strings
@@ -43,6 +46,7 @@ var edge_r := {}                # row -> last open column
 var gates := {}                 # rows of the town walls between sections
 var pockets: Array[Vector2i] = []   # centres of the side pockets carved into the rock
 var map_seed := 0                   # the canyon number (features are picked from it, see features.gd)
+var style: Array = STYLES.classic   # this canyon's character
 var features := []                  # data of the set pieces placed (Features.place_all)
 
 
@@ -171,7 +175,8 @@ static func _reach(rows: Array, start: Vector2i) -> Dictionary:
 func _make(s: int) -> Dictionary:
 	rng.seed = s
 	# section heights, north to south: tower, alleys, plaza, main street, outskirts
-	var hs := [rng.randi_range(10, 12), rng.randi_range(14, 18), rng.randi_range(12, 15), rng.randi_range(13, 16), rng.randi_range(12, 14)]
+	var hs := [rng.randi_range(10, 14), rng.randi_range(13, 21), rng.randi_range(12, 18), rng.randi_range(13, 20), rng.randi_range(12, 18)]
+	style = STYLES[STYLES.keys()[rng.randi_range(0, STYLES.size() - 1)]]
 	mh = 2 + 4
 	for x in hs:
 		mh += x
@@ -212,8 +217,8 @@ func _make(s: int) -> Dictionary:
 			[rng.randi_range(0, 1), 1, 4, 0.4], [rng.randi_range(1, 2), 1, 5, 0.5]]
 	for k in 5:
 		var r1: int = seg[k][1] - 2 if k > 0 else start_row - 3
-		_outcrops(seg[k][0] + 1, r1, mid[k][0])
-		_middle(seg[k][0] + 1, r1, mid[k][1], mid[k][2], mid[k][3], k == 0)
+		_outcrops(seg[k][0] + 1, r1, mid[k][0] + int(style[3]))
+		_middle(seg[k][0] + 1, r1, mid[k][1], mid[k][2] + int(style[4]), mid[k][3], k == 0)
 	# something worth the detour in a side pocket: a water jug (walkable, so it never blocks the route)
 	for p in pockets:
 		if _free(p.x, p.y, true) and rng.randf() < 0.6:
@@ -360,7 +365,7 @@ func _spine(start_row: int) -> void:
 		var hi: int = W - 1 - lo
 		if tgt < lo or tgt > hi or (c == tgt and rng.randf() < 0.3):
 			tgt = rng.randi_range(lo, hi)
-		if c != tgt and rng.randf() < (0.6 if k == 3 else 0.45):
+		if c != tgt and rng.randf() < (0.6 if k == 3 else 0.45) * float(style[2]):
 			c += signi(tgt - c)
 		spine[row] = c
 		for dx in [-1, 0, 1]:
@@ -383,6 +388,8 @@ func _canyon() -> void:
 			var bulge := sin(t * PI)
 			lo = roundi(lerpf(5.0, 9.0, bulge))
 			hi = roundi(lerpf(7.0, 11.0, bulge))
+		lo = maxi(4, lo + int(style[0]))
+		hi = maxi(lo + 1, hi + int(style[1]))
 		for s in 2:
 			if tgt[s] < lo or tgt[s] > hi or rng.randf() < 0.2:
 				tgt[s] = rng.randi_range(lo, hi)
