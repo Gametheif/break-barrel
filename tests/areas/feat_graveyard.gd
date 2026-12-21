@@ -71,6 +71,7 @@ func tests(t, m, p) -> void:
 		t.check("graveyard_built", zs.size() >= 4 and zs.size() <= 7 and in_plot and secs.size() == 1 and d.graves.size() >= zs.size(),
 			"zombies=%d graves=%d sections=%s rect=%s" % [zs.size(), d.graves.size(), secs.keys(), d.rect])
 		await _section_clears(t, m, p, d, zs)
+		m.win_t = 0.0   # (a graveyard in the last section: clearing it is about to win the game)
 	Cowboy.PANIC_CHANCE = 0.0
 	ModMenu.god = false
 
@@ -222,7 +223,8 @@ func _section_clears(t, m, p, d: Dictionary, zs: Array) -> void:
 		if c.sec == k:
 			c.hit(1000.0, Vector3.FORWARD, c.center(), 0.0)
 	await t.frames(5)
-	t.check("graveyard_section_clears", held and m.cleared[k], "section %d" % k)
+	var left := G.cowboys().filter(func(c): return c.sec == k).map(func(c): return [c.type, c.hp, c.dead, c.get("state"), c.rag != null, c.burn_t])
+	t.check("graveyard_section_clears", held and m.cleared[k], "section %d held=%s cleared=%s state=%s pending=%d left=%s" % [k, held, m.cleared[k], G.state, m.pending.size(), left])
 	ModMenu.god = false
 	t._clear(m)
 	await t.frames(2)
