@@ -504,7 +504,7 @@ func _leg(i: int, to: Vector3, yaw: float, pitch: float) -> void:
 	var x := (Vector3.RIGHT - y * y.x).normalized()
 	var a1 := acos(clampf((THIGH * THIGH + d * d - SHIN * SHIN) / (2.0 * THIGH * d), -1.0, 1.0))
 	var a2 := PI - acos(clampf((THIGH * THIGH + SHIN * SHIN - d * d) / (2.0 * THIGH * SHIN), -1.0, 1.0))
-	var t := Quaternion(Basis(x, y, x.cross(y))) * Quaternion(Vector3.RIGHT, a1)
+	var t := Quaternion(Basis(x, y, x.cross(y)).orthonormalized()) * Quaternion(Vector3.RIGHT, a1)
 	var k := Quaternion(Vector3.RIGHT, -a2)
 	var n := LEG_L + i * 2
 	q[n] = t
@@ -543,7 +543,7 @@ func _reach(s: Vector3, t: Vector3, pole: Vector3) -> void:
 	var p := (pole - u * pole.dot(u)).normalized()
 	var y := -(u * cos(a) + p * sin(a))
 	var z := (p - y * p.dot(y)).normalized()
-	ik_a = Quaternion(Basis(y.cross(z), y, z))
+	ik_a = Quaternion(Basis(y.cross(z), y, z).orthonormalized())
 	ik_b = 2.0 * a
 
 
@@ -586,7 +586,7 @@ func _arms(delta: float) -> void:
 	var y := (sr - e).normalized()
 	var x := f * Vector3.RIGHT
 	x = (x - y * x.dot(y)).normalized()
-	var up := Quaternion(Basis(x, y, x.cross(y)))
+	var up := Quaternion(Basis(x, y, x.cross(y)).orthonormalized())
 	e = sr - y * UPPER
 	q[ARM_R] = cq.inverse() * up
 	q[FORE_R] = up.inverse() * f

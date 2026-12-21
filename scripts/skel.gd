@@ -103,7 +103,7 @@ static func reach(from: Vector3, to: Vector3, l1: float, l2: float, right: Vecto
 	x = x.normalized() if x.length() > 0.05 else y.cross(Vector3.FORWARD).normalized()
 	var a1 := acos(clampf((l1 * l1 + d * d - l2 * l2) / (2.0 * l1 * d), -1.0, 1.0))
 	var a2 := PI - acos(clampf((l1 * l1 + l2 * l2 - d * d) / (2.0 * l1 * l2), -1.0, 1.0))
-	return [Quaternion(Basis(x, y, x.cross(y))) * Quaternion(Vector3.RIGHT, a1 * bend), -a2 * bend]
+	return [Quaternion(Basis(x, y, x.cross(y)).orthonormalized()) * Quaternion(Vector3.RIGHT, a1 * bend), -a2 * bend]
 
 
 ## The turn from a to b as axis x angle (the short way round).
