@@ -67,6 +67,7 @@ var leg_l: Node3D
 var leg_r: Node3D
 var arm_l: Node3D
 var arm_r: Node3D
+var last_at := Vector3.INF     # where the last bullet went in (INF: a blast), for the ragdoll
 var bones := {}           # bone name (Skel.BONES) -> Node3D; the limbs above are some of them
 var gun_mi: MeshInstance3D      # in the right hand (null: bare hands)
 var hat_mi: MeshInstance3D
@@ -392,6 +393,7 @@ func hurt(dmg: float, dir: Vector3, knock: float, head := false, at := Vector3.I
 	if head:
 		head_dmg += eff
 	bleed(center() if at == Vector3.INF else at, dir, dmg)
+	last_at = at
 	hp -= dmg
 	under_fire = 2.5
 	_know(G.player.global_position)
