@@ -162,7 +162,7 @@ func tests(t, m, p) -> void:
 	t.check("mine_outlaws_on_ground", bs == "", bs)
 	# closed: from the chamber and the tunnel every ray that doesn't go out of the adit hits rock, within a few metres
 	var leaks := []
-	for from: Vector3 in [d.chamber + up + Vector3.UP * 1.5, d.tunnel_end + up + Vector3.UP * 1.5, d.jug + up + Vector3.UP]:
+	for from: Vector3 in [d.chamber + Vector3.UP * 1.5, d.tunnel_end + Vector3.UP * 1.5, d.jug + Vector3.UP]:
 		for i in 400:
 			var y := 1.0 - 2.0 * (i + 0.5) / 400.0
 			var a := i * 2.399963
@@ -180,13 +180,13 @@ func tests(t, m, p) -> void:
 	# headroom for the brute, and the clear width between the posts
 	var low := 9.0
 	for k in 20:
-		var at := (d.yard as Vector3).lerp(d.tunnel_end, k / 19.0) + up
+		var at := (d.yard as Vector3).lerp(d.tunnel_end, k / 19.0)
 		var h := G.ray(at + Vector3.UP * 0.3, at + Vector3.UP * 6.0, G.L_WORLD)
 		if h:
 			low = minf(low, h.position.y - base)
 	var thin := 9.0
 	for k in 30:
-		var at := (d.mouth as Vector3).lerp(d.tunnel_end, k / 30.0) + up + Vector3.UP * 1.2
+		var at := (d.mouth as Vector3).lerp(d.tunnel_end, k / 30.0) + Vector3.UP * 1.2
 		var h1 := G.ray(at, at + fr.t * 5.0, G.L_WORLD)
 		var h2 := G.ray(at, at - fr.t * 5.0, G.L_WORLD)
 		if h1 and h2:
@@ -197,13 +197,13 @@ func tests(t, m, p) -> void:
 	# walk in from the yard, round the cart, to the drink at the back, which heals
 	t._clear(m)
 	ModMenu.god = true
-	p.reset(d.yard + up + Vector3.UP * 0.05)
+	p.reset(d.yard + Vector3.UP * 0.05)
 	await t.frames(5)
 	var ok := true
-	for to: Vector3 in [d.mouth, d.tunnel_end, d.chamber, FM.FB._p(fr, 0, 0, FM.AP + 6.2)]:
-		ok = ok and await walk(t, p, to + up)
+	for to: Vector3 in [d.mouth, d.tunnel_end, d.chamber, FM.FB._p(fr, 0, 0, FM.AP + 6.2) + up]:
+		ok = ok and await walk(t, p, to)
 	p.hp = 50.0
-	ok = ok and await walk(t, p, d.jug + up)
+	ok = ok and await walk(t, p, d.jug)
 	for i in 10:
 		await t.get_tree().process_frame
 	t.check("mine_walk_in", ok and absf(p.global_position.y - base) < 0.1, "at %s, wanted %s" % [p.global_position, d.jug])
@@ -212,7 +212,7 @@ func tests(t, m, p) -> void:
 	var got: Array = await outlaws_appear(t, m, p, mks)
 	t.check("mine_outlaws_appear", got[0] == got[1], "%d of the section's %d" % got)
 	var yard := mks.filter(func(mk): return (mk.pos - fr.c).dot(-fr.n) < FM.AP).size()
-	var let: Array = await sentries(t, m, p, mks, d.yard + up)
+	var let: Array = await sentries(t, m, p, mks, d.yard)
 	t.check("mine_sentries_let_go", let == [mks.size(), yard], "held %d of %d, let go %d of the %d in the yard" % [let[0], mks.size(), let[1], yard])
 	t._clear(m)
 	await t.frames(2)
@@ -223,7 +223,7 @@ func tests(t, m, p) -> void:
 			var c: Cowboy = m.spawn_cowboy(mk.type, mk.pos, mk.sec, true)
 			c.cd = 99.0
 			hit.append(c)
-	p.reset(d.yard + up)
+	p.reset(d.yard)
 	await t.frames(5)
 	var br: Barrel = d.barrels[0]
 	br.hit(50.0, Vector3.ZERO, br.global_position, 0.0)
