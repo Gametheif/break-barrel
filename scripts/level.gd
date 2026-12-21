@@ -121,6 +121,8 @@ var boxes: Array = []   # every box of the level mesh (Transform3D), for the ove
 var houses := []        # the enterable houses (see Houses.plan): rect, door [cell, side], stairs side
 var rock_noise: FastNoiseLite   # canyon rock heights
 var buildings := []     # every building (Houses.plan): rect, cells, hollow (enterable) or not
+var terrain: Terrain    # the hilly ground of a procedural canyon (null: flat, y = 0)
+var ground_body: StaticBody3D   # its collision, on its own so a ray can leave it out
 
 
 static func section_of_row(j: float) -> int:
@@ -152,7 +154,70 @@ func static_h(i: int, j: int) -> float:
 
 
 func height_at(x: float, z: float) -> float:
-	return heights.get(Vector2i(floori(x), floori(z)), 0.0)
+	return heights.get(Vector2i(floori(x), floori(z)), 0.0) + ground_at(x, z)
+
+
+## Height of the bare ground (without what stands on it).
+func ground_at(x: float, z: float) -> float:
+	return terrain.at(x, z) if terrain else 0.0
+
+
+## The ground in the middle of a cell.
+func cell_y(c: Vector2i) -> float:
+	return ground_at(c.x + 0.5, c.y + 0.5)
+
+
+## p, moved up or down onto the ground.
+func on_ground(p: Vector3) -> Vector3:
+	return Vector3(p.x, ground_at(p.x, p.z), p.z)
+
+
+## The ground's collision, to leave out of a ray that looks for things standing on it (empty on flat maps).
+func ground_rids() -> Array[RID]:
+	var out: Array[RID] = []
+	if ground_body:
+		out.append(ground_body.get_rid())
+	return out
+
+
+## The cells a set piece stands on (every feature that covers a block of cells gives its "rect").
+static func feature_rects(feats: Array) -> Array:
+	var out := []
+	for d: Dictionary in feats:
+		if d.has("rect"):
+			out.append(d.rect)
+	return out
+
+
+func in_feature(c: Vector2i) -> bool:
+	return feature_rects(features).any(func(r: Rect2i) -> bool: return r.has_point(c))
+
+
+## Runs `build`, which puts things up as if the ground were y = 0, and lifts everything it made by y: boxes,
+## collision, child nodes, markers. The one way anything gets built on higher ground.
+func lifted(y: float, bx: Boxes, glow: Boxes, build: Callable) -> void:
+	var n := get_child_count()
+	var nb := body.get_child_count()
+	var nm := markers.size()
+	bx.lift = y
+	glow.lift = y
+	build.call()
+	bx.lift = 0.0
+	glow.lift = 0.0
+	if y == 0.0:
+		return
+	for i in range(n, get_child_count()):
+		var c := get_child(i)
+		if c is Node3D:
+			(c as Node3D).position.y += y
+		if c is Jug:
+			(c as Jug).base_y += y
+	for i in range(nb, body.get_child_count()):
+		(body.get_child(i) as Node3D).position.y += y
+	for i in range(nm, markers.size()):
+		for k in markers[i]:
+			if markers[i][k] is Vector3:
+				markers[i][k] += Vector3.UP * y
 
 
 ## Shots, kicks and blasts damage the top crate of a stack (or the barricade) in a cell.
@@ -165,7 +230,7 @@ func hit_cell(cell: Vector2i, dmg: float) -> void:
 func broken(b: Breakable) -> void:
 	var st: Array = stacks[b.cell]
 	st.erase(b)
-	var on_roof := b.position.y > 2.5   # a crate on a house roof: the cell is still a building
+	var on_roof := b.position.y - cell_y(b.cell) > 2.5   # a crate on a house roof: the cell is still a building
 	if st.is_empty():
 		stacks.erase(b.cell)
 		if not on_roof:
@@ -176,7 +241,7 @@ func broken(b: Breakable) -> void:
 	Sfx.play("crack")
 	Fx.splinters(top, 12 if b.kind == "crate" else 16, Breakable.CRATE_C if b.kind == "crate" else Breakable.FENCE_C)
 	Fx.burst(top, 6, Color(0.85, 0.7, 0.52, 0.28), 1.5, 1.0, 0.32, {"grow": true, "damp": 1.0, "radius": 0.4})
-	G.dust.push(Vector3(b.global_position.x, 0, b.global_position.z), 1.8, 3.0, 2.0)
+	G.dust.push(on_ground(b.global_position), 1.8, 3.0, 2.0)
 	b.queue_free()
 
 
@@ -214,10 +279,13 @@ func build() -> void:
 	body.collision_layer = G.L_WORLD
 	body.collision_mask = 0
 	add_child(body)
-	_shape(WorldBoundaryShape3D.new(), Vector3.ZERO)
+	if map_seed != 0:
+		terrain = Terrain.new(rows, spine, SECTIONS, feature_rects(features), map_seed)
+		_ground()
+	_shape(WorldBoundaryShape3D.new(), Vector3(0, 0.0 if terrain == null else -1.0, 0))   # (under hills: only a safety net)
 	var bx := ChunkBoxes.new()   # (in tiles, so what is out of view or behind rock is not drawn)
 	bx.keep = true
-	bx.add(Vector3(mw / 2.0, -0.5, mh / 2.0), Vector3(240, 1, 240), SAND, Boxes.SAND)
+	bx.add(Vector3(mw / 2.0, -0.5 if terrain == null else -0.7, mh / 2.0), Vector3(240, 1, 240), SAND, Boxes.SAND)
 	var looks := _building_looks()
 	var comps := Houses.plan(self)
 	buildings = comps
@@ -227,22 +295,23 @@ func build() -> void:
 			if h == 0.0:
 				continue
 			heights[Vector2i(i, j)] = h
+			var gy := cell_y(Vector2i(i, j))
 			if is_border(i, j):
 				if not _near_open(i, j, 2):
 					continue   # behind canyon rock: never seen
-				bx.add(Vector3(i + 0.5, h / 2.0, j + 0.5), Vector3(1, h, 1), Boxes.jit(ROCK, 0.03), Boxes.ROCK)
+				bx.add(Vector3(i + 0.5, (h + gy) / 2.0, j + 0.5), Vector3(1, h + gy, 1), Boxes.jit(ROCK, 0.03), Boxes.ROCK)
 				var out := Vector3(-1 if i == 0 else (1 if i == mw - 1 else 0), 0, -1 if j == 0 else (1 if j == mh - 1 else 0))
 				# heights on a 5 cm grid plus a per-cell 0-4 cm that always differs between neighbours,
 				# so two pillars side by side never have their tops in one plane
-				var hh := snappedf(randf_range(6.5, 11.0), 0.05) + float((i * 7 + j * 13) % 5) * 0.01
+				var hh := snappedf(randf_range(6.5, 11.0) + gy, 0.05) + float((i * 7 + j * 13) % 5) * 0.01
 				bx.add(Vector3(i + 0.5, hh / 2.0, j + 0.5) + out * randf_range(1.12, 1.28), Vector3(randf_range(1.5, 1.7), hh, randf_range(1.5, 1.7)), Boxes.jit(ROCK, 0.06), Boxes.ROCK)
 			elif ch(i, j) == "^":
 				_rock(bx, i, j)
 			elif not hollow.has(Vector2i(i, j)):
 				var lk: Array = looks[Vector2i(i, j)]
 				# (+10: the wall material without the old painted-on doors and windows; Houses adds real ones)
-				bx.add(Vector3(i + 0.5, h / 2.0, j + 0.5), Vector3(1, h, 1), lk[1], lk[0] + 10)
-				bx.add(Vector3(i + 0.5, h + 0.03, j + 0.5), Vector3(1.0, 0.06, 1.0), ROOF, Boxes.SHINGLES)
+				bx.add(Vector3(i + 0.5, gy + h / 2.0, j + 0.5), Vector3(1, h, 1), lk[1], lk[0] + 10)
+				bx.add(Vector3(i + 0.5, gy + h + 0.03, j + 0.5), Vector3(1.0, 0.06, 1.0), ROOF, Boxes.SHINGLES)
 	_merge_collision()
 	var glow := ChunkBoxes.new()   # lamp-lit windows and lanterns: drawn self-lit
 	glow.keep = true
@@ -257,7 +326,8 @@ func build() -> void:
 		for i in mw:
 			var c := ch(i, j)
 			var cell := Vector2i(i, j)
-			var pos := Vector3(i + 0.5, 0, j + 0.5)
+			var gy := cell_y(cell)
+			var pos := Vector3(i + 0.5, gy, j + 0.5)
 			if static_h(i, j) == 0.0 and not (c in ["C", "T"]):
 				floor_cells.append(cell)
 			match c:
@@ -266,6 +336,7 @@ func build() -> void:
 					for y in int(c):
 						var b := Breakable.new()
 						b.setup("crate", cell, y)
+						b.position.y += gy
 						add_child(b)
 						st.append(b)
 					stacks[cell] = st
@@ -273,6 +344,7 @@ func build() -> void:
 				"F":
 					var b := Breakable.new()
 					b.setup("fence", cell, 0)
+					b.position.y += gy
 					add_child(b)
 					stacks[cell] = [b]
 					heights[cell] = 1.4
@@ -282,15 +354,15 @@ func build() -> void:
 					add_child(br)
 					br.global_position = pos + Vector3(0, 0.45, 0)
 				"C":
-					var hgt := _cactus(bx, pos.x, pos.z)
+					var hgt := _cactus(bx, pos.x, pos.z, 0.0 if terrain == null else gy - 0.08)
 					var cyl := CylinderShape3D.new()
 					cyl.radius = 0.22
 					cyl.height = hgt
-					_shape(cyl, Vector3(pos.x, hgt / 2.0, pos.z))
+					_shape(cyl, Vector3(pos.x, gy + hgt / 2.0, pos.z))
 				"T":
 					if not tower_done:
 						tower_done = true
-						_tower(bx, Vector3(i + 1, 0, j + 1))
+						_tower(bx, Vector3(i + 1, gy, j + 1))
 				"W":
 					var jug := Jug.new()
 					jug.position = pos + Vector3(0, 0.6, 0)
@@ -302,6 +374,9 @@ func build() -> void:
 				"R":
 					markers.append({"pos": pos + Vector3(0, 3, 0), "type": "rifleman", "sec": section_of_row(j), "roof": true})
 	Features.build_all(self, features, bx, glow)
+	var grass := Grass.new()
+	add_child(grass)
+	grass.build(self)
 	glow.make(self, G.level_mat, 1.5)   # (after the set pieces: they add lamps too)
 	boxes = bx.kept + glow.kept
 	bx.make(self, G.level_mat)
@@ -319,7 +394,7 @@ func checkpoint(k: int) -> Vector3:
 	for dx in mw:
 		for x in [x0 + dx, x0 - dx]:
 			if x > 0 and x < mw - 1 and ch(x, row) in [".", "W"]:
-				return Vector3(x + 0.5, 0, row + 0.5)
+				return on_ground(Vector3(x + 0.5, 0, row + 0.5))
 	return spawn
 
 
@@ -339,7 +414,7 @@ func random_floor_near(z: float, rows: float) -> Vector3:
 	for tries in 40:
 		var c: Vector2i = floor_cells.pick_random()
 		if absf(c.y - z) < rows and not stacks.has(c):
-			return Vector3(c.x + 0.5, 0, c.y + 0.5)
+			return on_ground(Vector3(c.x + 0.5, 0, c.y + 0.5))
 	return spawn
 
 
@@ -348,6 +423,23 @@ func _shape(shape: Shape3D, pos: Vector3) -> void:
 	cs.shape = shape
 	cs.position = pos
 	body.add_child(cs)
+
+
+## The hills: mesh and collision.
+func _ground() -> void:
+	var mi := MeshInstance3D.new()
+	mi.mesh = terrain.mesh(SAND, ROCK)
+	mi.material_override = G.level_mat
+	add_child(mi)
+	ground_body = StaticBody3D.new()
+	ground_body.collision_layer = G.L_WORLD
+	ground_body.collision_mask = 0
+	var shape := ConcavePolygonShape3D.new()
+	shape.set_faces(terrain.faces())
+	var cs := CollisionShape3D.new()
+	cs.shape = shape
+	ground_body.add_child(cs)
+	add_child(ground_body)
 
 
 func _solid_h(i: int, j: int) -> float:
@@ -366,10 +458,17 @@ func _merge_collision() -> void:
 			var k := i
 			while k + 1 < mw and _solid_h(k + 1, j) == h:
 				k += 1
+			# rock stands on uneven ground: its collision reaches 6 m over the highest of the run, what hides
+			# things behind it 6 m over the lowest; both start under the ground
+			var lo := INF
+			var hi := 0.0
+			for x in range(i, k + 1):
+				lo = minf(lo, cell_y(Vector2i(x, j)))
+				hi = maxf(hi, cell_y(Vector2i(x, j)))
 			var bs := BoxShape3D.new()
-			bs.size = Vector3(k - i + 1, h, 1)
-			_shape(bs, Vector3((i + k + 1) / 2.0, h / 2.0, j + 0.5))
-			occluder(Vector3((i + k + 1) / 2.0, h / 2.0, j + 0.5), bs.size)
+			bs.size = Vector3(k - i + 1, h + hi, 1)
+			_shape(bs, Vector3((i + k + 1) / 2.0, (h + hi) / 2.0, j + 0.5))
+			occluder(Vector3((i + k + 1) / 2.0, (h + lo) / 2.0, j + 0.5), Vector3(k - i + 1, h + lo, 1))
 			i = k + 1
 
 
@@ -435,31 +534,50 @@ func _rock(bx: Boxes, i: int, j: int) -> void:
 	# higher), plus a per-cell 0-4 cm that always differs between neighbours, so two columns side by
 	# side never have their tops in one plane
 	var n := rock_noise.get_noise_2d(i, j) * 0.5 + 0.5
-	var hh := snappedf(6.1 + n * 4.0 + (0.0 if edge else 1.2) + randf_range(-0.25, 0.25), 0.6) + float((i * 7 + j * 13) % 5) * 0.01
+	var gy := cell_y(Vector2i(i, j))
+	var hh := snappedf(gy + 6.1 + n * 4.0 + (0.0 if edge else 1.2) + randf_range(-0.25, 0.25), 0.6) + float((i * 7 + j * 13) % 5) * 0.01
 	bx.add(Vector3(i + 0.5, hh / 2.0, j + 0.5), Vector3(1, hh, 1), Boxes.jit(ROCK, 0.05), Boxes.ROCK)
 	var away := Vector3.ZERO   # from the open ground into the rock
 	for d: Vector2i in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
 		if not is_rock(i + d.x, j + d.y):
 			away -= Vector3(d.x, 0, d.y)
 	if away == Vector3.ZERO:
-		if not edge:
-			return
+		if edge:
+			_outcrop_foot(bx, i, j, gy)
+		return
 	else:
 		away = away.normalized()
 	# (turned boxes: never flush with the column, and the z-fighting check skips them)
 	var c := Vector3(i + 0.5, 0, j + 0.5) + away * 0.3
+	c.y = ground_at(c.x, c.z) - (0.0 if terrain == null else 0.15)
 	var low := Vector3(randf_range(0.6, 0.9), randf_range(0.6, 1.8), randf_range(0.6, 0.9))
 	bx.add(c + Vector3(0, low.y / 2.0 - 0.1, 0), low, Boxes.jit(ROCK.darkened(0.08), 0.06), Boxes.ROCK,
 			Vector3(randf_range(-0.15, 0.15), randf() * TAU, randf_range(-0.15, 0.15)))
 	if randf() < 0.7:
-		var tall := Vector3(randf_range(0.55, 0.8), hh * randf_range(0.5, 0.95), randf_range(0.55, 0.8))
+		var tall := Vector3(randf_range(0.55, 0.8), (hh - gy) * randf_range(0.5, 0.95), randf_range(0.55, 0.8))
 		bx.add(c + Vector3(0, tall.y / 2.0, 0), tall, Boxes.jit(ROCK.lightened(0.04), 0.07), Boxes.ROCK,
 				Vector3(randf_range(-0.03, 0.03), randf() * TAU, randf_range(-0.03, 0.03)))
 
 
-func _cactus(bx: Boxes, x: float, z: float) -> float:
+## A lone column of rock out in the open: slabs leaning on every side of it and boulders at its foot, so it
+## reads as a broken-off spur, not a pillar.
+func _outcrop_foot(bx: Boxes, i: int, j: int, gy: float) -> void:
+	for d: Vector2i in Houses.DIRS:
+		if is_rock(i + d.x, j + d.y):
+			continue
+		var out := Vector3(d.x, 0, d.y)
+		var side := Vector3(-d.y, 0, d.x)
+		var c := on_ground(Vector3(i + 0.5, 0, j + 0.5) + out * 0.42 + side * randf_range(-0.2, 0.2))
+		var s := Vector3(randf_range(0.6, 0.85), randf_range(1.6, 5.2), randf_range(0.6, 0.85))
+		bx.add(c + Vector3(0, s.y / 2.0 - 0.3, 0), s, Boxes.jit(ROCK, 0.08), Boxes.ROCK, Vector3(randf_range(-0.07, 0.07), randf() * TAU, randf_range(-0.07, 0.07)))
+		var b := randf_range(0.35, 0.65)
+		var p := on_ground(Vector3(i + 0.5, 0, j + 0.5) + out * 0.7 + side * randf_range(-0.6, 0.6))
+		bx.add(p + Vector3(0, b * 0.25, 0), Vector3(b, b * 0.8, b * 0.9), Boxes.jit(ROCK.darkened(0.1), 0.08), Boxes.ROCK, Vector3(randf_range(-0.4, 0.4), randf() * TAU, randf_range(-0.4, 0.4)))
+
+
+func _cactus(bx: Boxes, x: float, z: float, y := 0.0) -> float:
 	var hgt := randf_range(2.0, 2.6)
-	var base := Transform3D(Basis(Vector3.UP, randf() * TAU), Vector3(x, 0, z))
+	var base := Transform3D(Basis(Vector3.UP, randf() * TAU), Vector3(x, y, z))
 	for e in [[0, hgt / 2, 0, 0.34, hgt, 0.34], [0, hgt + 0.04, 0, 0.24, 0.08, 0.24], [-0.3, 0.95, 0, 0.3, 0.2, 0.2],
 			[-0.42, 1.32, 0, 0.2, 0.62, 0.2], [0.28, 1.3, 0, 0.26, 0.18, 0.18], [0.38, 1.6, 0, 0.18, 0.5, 0.18]]:
 		bx.add_xf(base * Transform3D(Basis.from_scale(Vector3(e[3], e[4], e[5])), Vector3(e[0], e[1], e[2])), CACTUS, Boxes.CACTUS)

@@ -14,6 +14,7 @@ var big_used := false
 
 
 func add_xf(xf: Transform3D, col: Color, mat := 0) -> void:
+	xf.origin.y += lift
 	if keep:
 		kept.append(xf)
 	var b := xf.basis

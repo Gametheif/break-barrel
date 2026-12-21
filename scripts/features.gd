@@ -12,6 +12,9 @@ class_name Features
 ##   static func build(lv: Level, data: Dictionary, bx: ChunkBoxes, glow: ChunkBoxes) -> void
 ##       Level side, after the map is built: meshes (bx / glow box lists, or own nodes), collision, sounds,
 ##       and outlaws via lv.markers.append({"pos", "type", "sec", "roof"}) (+ any extra keys you need).
+## Ground: canyons are hilly (terrain.gd), but the ground is level under a feature: under its "rect" (Rect2i, the
+## cells it covers) and any cell with a char of its own. build() works as if that ground were y = 0; build_all lifts all
+## it made (boxes, collision, child nodes of lv, markers, and points (Vector3) in `data`) to the real height.
 ## Map chars: a feature uses its own chars (pick ones not used yet). Chars not in LevelGen.WALK are solid to
 ## the route check; Level draws nothing and adds no collision for a char it doesn't know.
 ##
@@ -60,5 +63,22 @@ static func place_all(gen: LevelGen, map_seed: int) -> Array:
 static func build_all(lv: Level, feats: Array, bx: ChunkBoxes, glow: ChunkBoxes) -> void:
 	for d: Dictionary in feats:
 		var sc := script_of(d.name)
-		if sc:
-			sc.build(lv, d, bx, glow)
+		if sc == null:
+			continue
+		var y := lv.cell_y(_cell(d))
+		d["y"] = y
+		lv.lifted(y, bx, glow, func() -> void: sc.build(lv, d, bx, glow))
+		for k in d:   # points the feature keeps for its enemies and tests
+			if d[k] is Vector3:
+				d[k] += Vector3.UP * y
+			elif d[k] is Array:
+				for i in d[k].size():
+					if d[k][i] is Vector3:
+						d[k][i] += Vector3.UP * y
+
+
+## A cell the feature stands on.
+static func _cell(d: Dictionary) -> Vector2i:
+	if d.has("rect"):
+		return (d.rect as Rect2i).get_center()
+	return d.cell if d.has("cell") else d.pool[0]

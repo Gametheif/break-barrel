@@ -46,11 +46,11 @@ func shots(t, m, p, path: String) -> void:
 		["world_mid", Vector3(lv.mw / 2.0, 22, lv.mh * 0.55), Vector3(-0.7, 0, 0)]]
 	for f in [0.55, 0.85]:   # at eye height on the path, looking north up the canyon
 		var z: float = lv.mh * f
-		views.append(["world_ground%d" % roundi(f * 100), Vector3(lv.path_x(z), 1.7, z), Vector3(0.08, 0, 0)])
+		views.append(["world_ground%d" % roundi(f * 100), Vector3(lv.path_x(z), lv.ground_at(lv.path_x(z), z) + 1.7, z), Vector3(0.08, 0, 0)])
 	# the first crate stack and the first barricade, close and a few metres off
 	for kind in ["crate", "fence"]:
 		for b in lv.get_children():
-			if b is Breakable and (b as Breakable).kind == kind and b.position.y < 1.0:
+			if b is Breakable and (b as Breakable).kind == kind and b.position.y - lv.cell_y((b as Breakable).cell) < 1.0:
 				var bp: Vector3 = b.global_position + Vector3.UP * 0.6
 				views.append(["world_%s_near" % kind, bp + Vector3(1.1, 0.5, 1.6), Vector3(-0.3, atan2(1.1, 1.6), 0)])
 				views.append(["world_%s_far" % kind, bp + Vector3(3.5, 1.0, 6.0), Vector3(-0.17, atan2(3.5, 6.0), 0)])
@@ -75,11 +75,11 @@ func shots(t, m, p, path: String) -> void:
 		var dc: Vector2i = small.door[0]
 		var d: Vector2i = Houses.DIRS[small.door[1]]
 		var out := Vector3(d.x, 0, d.y)
-		var door := Vector3(dc.x + 0.5, 1.6, dc.y + 0.5) + out * 0.5
+		var door := Vector3(dc.x + 0.5, lv.cell_y(dc) + 1.6, dc.y + 0.5) + out * 0.5
 		var yaw_in := atan2(out.x, out.z)            # camera looks down -z: this faces back at the house
 		views.append(["world_shack_out", door + out * 3.0 + Vector3.UP * 0.4, Vector3(-0.12, yaw_in, 0)])
 		var r: Rect2i = small.rect
-		var ctr := Vector3(r.position.x + r.size.x / 2.0, 1.6, r.position.y + r.size.y / 2.0)
+		var ctr := Vector3(r.position.x + r.size.x / 2.0, lv.cell_y(dc) + 1.6, r.position.y + r.size.y / 2.0)
 		views.append(["world_shack_in", ctr - out * 0.3, Vector3(-0.15, yaw_in + PI, 0)])
 	var panes: Array = t.get_tree().get_nodes_in_group("glass")
 	for k in range(panes.size() - 1, -1, -4):   # a solid building's window with open ground before it
@@ -186,7 +186,7 @@ func _all_enterable(t) -> void:
 		if b.get("hollow", false):
 			var c: Vector2i = b.door[0]
 			var d: Vector2i = Houses.DIRS[b.door[1]]
-			var mid := Vector3(c.x + 0.5, 1.0, c.y + 0.5)
+			var mid := Vector3(c.x + 0.5, lv.cell_y(c) + 1.0, c.y + 0.5)
 			if G.ray(mid + Vector3(d.x, 0, d.y) * 1.2, mid - Vector3(d.x, 0, d.y) * 0.2, G.L_WORLD):
 				shut.append(r)
 		elif mini(r.size.x, r.size.y) >= 2 and not Houses._door_cells(lv, b, -1).is_empty():
@@ -214,7 +214,7 @@ func _furniture_clear(t) -> void:
 ## An explosion among six fresh panes: each further pane it breaks crashes 30% quieter
 ## (1.0, 0.7, 0.4, 0.1, then silent), nearest first, and every pane still breaks.
 func _explosion_glass_quieter(t, m) -> void:
-	var at := Vector3(11.5, 1.2, 60.0)
+	var at := Vector3(11.5, G.level.ground_at(11.5, 60.0) + 1.2, 60.0)
 	var panes := []
 	for k in 6:
 		var gl := Glass.new()

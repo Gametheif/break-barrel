@@ -602,7 +602,7 @@ func _make_rag(imp: Vector3) -> void:
 
 func stand_up(pos: Vector3) -> void:
 	var h := G.ray(pos + Vector3.UP, pos + Vector3.DOWN * 4.0, G.L_WORLD | G.L_PROP)
-	global_position = Vector3(pos.x, h.position.y if h else 0.0, pos.z)
+	global_position = Vector3(pos.x, h.position.y if h else G.level.ground_at(pos.x, pos.z), pos.z)
 	rag = null
 	vis.visible = true
 	collision_layer = G.L_ENEMY
@@ -872,8 +872,9 @@ func _headway(move: Vector3, hs: float, delta: float) -> void:
 func _low_ahead(dir: Vector3) -> bool:
 	var p := global_position
 	var foot := false
+	var gr := G.level.ground_rids()   # a slope is not an obstacle
 	for y in [0.25, 0.6]:
-		foot = foot or not G.ray(p + Vector3.UP * y, p + Vector3.UP * y + dir * 0.9, WALLS).is_empty()
+		foot = foot or not G.ray(p + Vector3.UP * y, p + Vector3.UP * y + dir * 0.9, WALLS, gr).is_empty()
 	return foot and G.ray(p + Vector3.UP * 1.2, p + Vector3.UP * 1.2 + dir * 1.4, WALLS).is_empty() \
 		and G.ray(p + Vector3.UP, p + Vector3.UP * 3.0, WALLS).is_empty()
 
@@ -1216,7 +1217,7 @@ func _flee_target() -> void:
 		var from := global_position + Vector3.UP * 0.5
 		var h := G.ray(from, from + away * 10.0, WALLS)
 		flee_to = (h.position - away * 0.6) if h else from + away * 10.0
-		flee_to.y = global_position.y
+		flee_to = _level_with(flee_to)
 		flee_via = flee_to
 	flee_chk = global_position
 	flee_chk_t = 0.0
@@ -1304,7 +1305,7 @@ func _find_cover(mode: int) -> Dictionary:
 		for i in n:
 			var a := a0 + TAU * (i + 0.5 * ring) / n
 			var q := center_ + Vector3(cos(a), 0, sin(a)) * r
-			q.y = me.y
+			q = _level_with(q)
 			var dir := pp - q
 			dir.y = 0.0
 			var dl := dir.length()
@@ -1315,7 +1316,7 @@ func _find_cover(mode: int) -> Dictionary:
 			if h.is_empty():
 				continue
 			var node: Vector3 = h.position - dir * 0.55
-			node.y = me.y
+			node = _level_with(node)
 			var dp := _flat(node - pp)
 			var travel := _flat(node - me)
 			var sc := travel * 0.3
@@ -1349,7 +1350,7 @@ func _find_cover(mode: int) -> Dictionary:
 				if sc >= best_s:
 					continue
 			var gr := G.ray(node + Vector3.UP * 0.6, node + Vector3.DOWN * 1.0, WALLS)
-			if gr.is_empty() or absf(gr.position.y - me.y) > 0.35:
+			if gr.is_empty() or absf(gr.position.y - node.y) > 0.35:
 				continue
 			node.y = gr.position.y
 			# hidden on the spot and a little to either side: it never stops exactly on it
@@ -1379,7 +1380,7 @@ func _route(me: Vector3, node: Vector3, dir: Vector3) -> Vector3:
 	for w in [1.6, 2.6, 3.6]:
 		for sd: Vector3 in [perp, -perp]:
 			var v: Vector3 = node + sd * w
-			v.y = me.y
+			v = _level_with(v)
 			if _walkable(me, v) and _walkable(v, node):
 				return v
 	return Vector3.INF
@@ -1394,10 +1395,25 @@ func _walkable(a: Vector3, b: Vector3) -> bool:
 	if d.length() < 0.01:
 		return true
 	var side := Vector3(-d.z, 0, d.x).normalized() * 0.28 * s
-	for o: Vector3 in [Vector3.ZERO, side, -side]:
-		if not G.ray(a + knee + o, b + knee + o, WALLS).is_empty():
-			return false
+	# hills: the rays follow the ground in 2 m steps and leave the ground itself out (every slope is walkable)
+	var steps := 1 if G.level.terrain == null else ceili(d.length() / 2.0)
+	var ground := G.level.ground_rids()
+	var from := a
+	for n in steps:
+		var to := b if n == steps - 1 else _level_with(a + d * (n + 1.0) / steps)
+		if steps > 1 or G.level.terrain:
+			to = _level_with(to)
+		for o: Vector3 in [Vector3.ZERO, side, -side]:
+			if not G.ray(from + knee + o, to + knee + o, WALLS, ground).is_empty():
+				return false
+		from = to
 	return true
+
+
+## p at the height it would stand at there: on the ground, or on the same floor if it is up on something.
+func _level_with(p: Vector3) -> Vector3:
+	var up := global_position.y - G.level.ground_at(global_position.x, global_position.z)
+	return Vector3(p.x, G.level.ground_at(p.x, p.z) + (up if up > 0.6 or G.level.terrain == null else 0.0), p.z)
 
 
 ## A free spot beside corner cover (its own flank side first) from which it can see you.
@@ -1408,7 +1424,7 @@ func _peek(node: Vector3, dir: Vector3, eye: Vector3) -> Vector3:
 	for k in [1.0, -1.0]:
 		var sd: Vector3 = perp * k
 		for w in [0.9, 1.3, 1.7, 2.1]:
-			var p: Vector3 = node + sd * w
+			var p := _level_with(node + sd * w)
 			# it must see you from there and from a little short of there (it never stops exactly on the spot)
 			if G.ray(node + knee, p + knee + sd * 0.3, WALLS).is_empty() and G.ray(eye, p + Vector3.UP * 1.5 * s, WALLS).is_empty() \
 					and G.ray(eye, p - sd * 0.35 + Vector3.UP * 1.5 * s, WALLS).is_empty() \

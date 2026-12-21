@@ -24,7 +24,7 @@ func setup() -> void:
 	var q := QuadMesh.new()
 	q.material = Fx.dust_mat()
 	multimesh.mesh = q
-	multimesh.custom_aabb = AABB(Vector3(-2, -1, -2), Vector3(lv.mw + 4, 12, lv.mh + 4))
+	multimesh.custom_aabb = AABB(Vector3(-2, -1, -2), Vector3(lv.mw + 4, 28, lv.mh + 4))
 	cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	p.resize(N)
 	v.resize(N)
@@ -34,10 +34,10 @@ func setup() -> void:
 	while i < N:
 		var x := randf_range(1.0, lv.mw - 1.0)
 		var z := randf_range(1.0, lv.mh - 1.0)
-		var h := lv.height_at(x, z)
+		var h: float = lv.heights.get(Vector2i(floori(x), floori(z)), 0.0)   # what stands there
 		if h >= 3.0 or (h > 0.0 and randf() < 0.7):
 			continue
-		p[i] = Vector3(x, h, z)
+		p[i] = Vector3(x, h + lv.ground_at(x, z), z)
 		sz[i] = randf_range(0.05, 0.12)
 		var k := randf_range(0.8, 1.1)
 		multimesh.set_instance_color(i, Color(0.95 * k, 0.78 * k, 0.56 * k, randf_range(0.45, 0.85)))
@@ -82,13 +82,15 @@ func _physics_process(dt: float) -> void:
 		var j := randi() % N
 		v[j] += Vector3(wx * randf_range(0.3, 1.0), randf_range(0.3, 1.0) * LIFT, wz * randf_range(0.3, 1.0))
 		awake[j] = 1
+	var tol := 1.5 if lv.terrain == null else 2.6     # (a ring runs up and down slopes)
+	var climb := 0.01 if lv.terrain == null else 0.3  # what a mote slides up over rather than bounces off
 	for s in shocks:
 		var c: Vector3 = s[0]
 		var r0: float = s[1] - 0.25
 		var r1: float = s[2]
 		var k: float = s[3]
 		for i in N:
-			if absf(p[i].y - c.y) > 1.5:
+			if absf(p[i].y - c.y) > tol:
 				continue
 			var dx := p[i].x - c.x
 			var dz := p[i].z - c.z
@@ -135,12 +137,12 @@ func _physics_process(dt: float) -> void:
 				awake[i] = 0
 				continue
 		var nx := pi.x + vi.x * dt
-		if lv.height_at(nx, pi.z) > pi.y + 0.01:
+		if lv.height_at(nx, pi.z) > pi.y + climb:
 			vi.x *= -0.35
 		else:
 			pi.x = nx
 		var nz := pi.z + vi.z * dt
-		if lv.height_at(pi.x, nz) > pi.y + 0.01:
+		if lv.height_at(pi.x, nz) > pi.y + climb:
 			vi.z *= -0.35
 		else:
 			pi.z = nz
