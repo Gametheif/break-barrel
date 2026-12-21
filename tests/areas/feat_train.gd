@@ -111,7 +111,7 @@ static func walk(t, way: Array, base: float) -> Dictionary:
 			var v := d.normalized() * 3.5
 			c.velocity = Vector3(v.x, c.velocity.y - 0.4, v.z)
 			c.move_and_slide()
-			top = maxf(top, c.global_position.y - base)
+			top = maxf(top, c.global_position.y - maxf(base, G.level.ground_at(c.global_position.x, c.global_position.z)))   # (the road outside may be higher)
 		if not there:
 			ok = false
 			break
@@ -182,7 +182,7 @@ static func room(p: Vector3) -> bool:
 
 ## No two box faces in the same plane, anywhere on the map.
 static func planes(t, d: Dictionary) -> void:
-	var zf: Array = t.zfight(G.level.boxes, Rect2(0, 0, G.level.mw, G.level.mh))
+	var zf: Array = t.zfight(G.level.boxes, Rect2(0, 0, G.level.mw, G.level.mh), t.hills)
 	t.check(d.name + "_no_zfighting", zf[0] == 0, "same-plane faces=%d of %d boxes" % [zf[0], G.level.boxes.size()])
 	for e in zf[1]:
 		print("  ZF ", e)
@@ -269,9 +269,9 @@ func tests(t, m, p) -> void:
 		way.append(o * Vector3(-1.75, 0, z))
 	var w := await walk(t, way, base)
 	t.check("train_boxcar_walk_in", w.ok and absf(w.top - FT.FL) < 0.12, str(w))
-	var roof := G.ray((d.roof as Vector3) + Vector3.UP * (base + 1.0), (d.inside as Vector3) + Vector3.UP * base, G.L_WORLD)
+	var roof := G.ray((d.roof as Vector3) + Vector3.UP, (d.inside as Vector3), G.L_WORLD)
 	t.check("train_roof", roof and absf(roof.position.y - base - FT.ROOF_Y) < 0.05, "at %s" % roof.get("position", "none"))
-	var room := G.ray((d.inside as Vector3) + Vector3.UP * (base + 0.1), (d.inside as Vector3) + Vector3.UP * (base + 5.0), G.L_WORLD)
+	var room := G.ray((d.inside as Vector3) + Vector3.UP * 0.1, (d.inside as Vector3) + Vector3.UP * 5.0, G.L_WORLD)
 	t.check("train_headroom", room and room.position.y - base - FT.FL > 2.1, "ceiling %s" % room.get("position", "none"))
 	var bad := stands("train")
 	var n: int = G.level.markers.filter(func(mk): return mk.get("feat", "") == "train").size()

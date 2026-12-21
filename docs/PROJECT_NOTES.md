@@ -28,9 +28,14 @@ Everything is merged into `main`; the agents' own branches exist only on the fir
 | `feat-sniper-tower` | Sniper tower; unparryable sniper with double health; platform opened up so it can see |
 | `feat-graveyard` | Graveyard with zombie cowboys that walk at you |
 | `feat-bank` | Enterable bank; guards with armour pieces you shoot off one by one |
+| `world-variety` | Hilly ground, beige grass, four canyon styles (classic, gorge, valley, winding), rock columns with rubble at their feet |
+| `feat-set-a` | Abandoned gold mine you can walk into; gallows with an open trapdoor |
+| `feat-set-b` | Stopped steam train with an open boxcar; outlaw camp round a fire |
 
 ## What the owner wants (standing rules)
-- **Levels:** it must always be possible to reach the end. Exactly 2 of the 4 set pieces per canyon, equal chances.
+- **Levels:** it must always be possible to reach the end. Exactly 2 of the 8 set pieces per canyon, equal chances.
+  The ground must not be flat: hills, dips and banks, always walkable. Beige grass in patches, never everywhere and never in
+  houses. Canyons should differ from each other.
 - **Look:** grounded, 1870s. No glowing guns, no light beams (shots leave faint air and dust trails), mild bloom, no flicker.
   Drinks are green bottles with black liquid. The health bar is a western plank with blood in it, never called hydration.
   No vignette. The screen edges flash red only at 10% health or under (and briefly on each hit).

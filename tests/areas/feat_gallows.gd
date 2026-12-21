@@ -55,7 +55,7 @@ func tests(t, m, p) -> void:
 	var blind := []
 	for dd: float in [0.3, -1.0, -2.5, -4.0]:
 		for u: float in [-3.0, -1.5, 0.0, 1.5, 3.0]:
-			var at: Vector3 = FG.FB._p(FG.FB.frame(d), u, 0, dd) + up
+			var at: Vector3 = lv.on_ground(FG.FB._p(FG.FB.frame(d), u, 0, dd))
 			if not G.ray(at + Vector3.UP * 4.0, at + Vector3.UP * 0.3, G.L_WORLD | G.L_PROP).is_empty():
 				continue
 			spots += 1

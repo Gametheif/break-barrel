@@ -23,7 +23,7 @@ class_name Features
 ##
 ## Tests and screenshots: `-- --seed=N --features=bank,graveyard` forces which features a canyon gets.
 
-const ALL := ["waterfall", "sniper_tower", "graveyard", "bank", "mine", "gallows"]
+const ALL := ["waterfall", "sniper_tower", "graveyard", "bank", "mine", "gallows", "train", "camp"]
 const PER_MAP := 2
 
 

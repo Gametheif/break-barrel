@@ -104,7 +104,7 @@ static func walk(t, p: Player, to: Vector3, speed := 4.0) -> bool:
 static func flicker(t, r: Rect2i) -> Array:
 	var near := Rect2(r).grow(2.0)
 	var list := G.level.boxes.filter(func(x: Transform3D) -> bool: return near.has_point(Vector2(x.origin.x, x.origin.z)))
-	return t.zfight(list, Rect2(r).grow(1.0))
+	return t.zfight(list, Rect2(r).grow(1.0), t.hills)
 
 
 static func outlaws_appear(t, m, p, mks: Array) -> Array:

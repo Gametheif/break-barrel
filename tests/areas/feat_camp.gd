@@ -51,7 +51,7 @@ func tests(t, m, p) -> void:
 	# the wagon stops a shot at chest height and at the legs' height of someone behind it
 	var o := FC.frame(d)
 	var side := o.basis.x
-	var at: Vector3 = (d.wagon as Vector3) + Vector3.UP * base
+	var at: Vector3 = d.wagon
 	var chest := G.ray(at + side * 1.1 + Vector3.UP * 1.3, at - side * 1.1 + Vector3.UP * 1.3, G.L_WORLD)
 	var low := G.ray(at + side * 1.1 + Vector3.UP * 0.65, at - side * 1.1 + Vector3.UP * 0.65, G.L_WORLD)
 	t.check("camp_wagon_cover", not chest.is_empty() and not low.is_empty())
@@ -63,7 +63,7 @@ func tests(t, m, p) -> void:
 			sunk += 1 if absf(b.global_position.y - base - 0.45) > 0.08 else 0
 	t.check("camp_barrels", kegs >= 2 and sunk == 0, "barrels=%d not standing=%d" % [kegs, sunk])
 	var fl: Array = G.level.get_children().filter(func(n: Node) -> bool: return n is FC.Flames)
-	t.check("camp_fire", fl.size() == 1 and fl[0].light.global_position.distance_to((d.fire as Vector3) + Vector3.UP * (base + 0.6)) < 0.05)
+	t.check("camp_fire", fl.size() == 1 and fl[0].light.global_position.distance_to((d.fire as Vector3) + Vector3.UP * 0.6) < 0.05)
 	var bad := TT.stands("camp")
 	var n: int = G.level.markers.filter(func(mk): return mk.get("feat", "") == "camp").size()
 	t.check("camp_outlaws_stand", bad.is_empty() and n >= 4 and n <= 6, "outlaws=%d %s" % [n, bad])
@@ -79,6 +79,7 @@ func shots(t, m, p, path: String) -> void:
 	var hx := (d.rect as Rect2i).size.x / 2.0
 	var hz := (d.rect as Rect2i).size.y / 2.0
 	var f: Vector3 = o.affine_inverse() * (d.fire as Vector3)
+	f.y = 0.0
 	ModMenu.fly = true
 	for v in [
 			["road", Vector3(hx + 3.0, 0.6, 0.5), Vector3(-0.5, 0.8, 0)],
