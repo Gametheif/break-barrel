@@ -47,14 +47,14 @@ func tests(t, m, p) -> void:
 	# the pool is wading water: no collision in it, you stand on the sand under it
 	var free := true
 	for c: Vector2i in d.pool + d.stream:
-		var hit := G.ray(Vector3(c.x + 0.5, 2.0, c.y + 0.5), Vector3(c.x + 0.5, -0.5, c.y + 0.5), G.L_WORLD)
-		if not hit.is_empty() and hit.position.y > 0.05:
+		var hit := G.ray(Vector3(c.x + 0.5, lv.cell_y(c) + 2.0, c.y + 0.5), Vector3(c.x + 0.5, lv.cell_y(c) - 0.5, c.y + 0.5), G.L_WORLD)
+		if not hit.is_empty() and hit.position.y > lv.cell_y(c) + 0.05:
 			free = false
 	t.check("waterfall_pool_walkable", free)
 	var c0: Vector2i = d.pool[2]
-	p.reset(Vector3(c0.x + 0.5, 0.0, c0.y + 0.5))
+	p.reset(lv.on_ground(Vector3(c0.x + 0.5, 0.0, c0.y + 0.5)))
 	await t.frames(20)
-	t.check("waterfall_wade", p.global_position.y < 0.2 and Vector2(p.global_position.x, p.global_position.z).distance_to(Vector2(c0.x + 0.5, c0.y + 0.5)) < 0.2,
+	t.check("waterfall_wade", absf(p.global_position.y - lv.cell_y(c0)) < 0.2 and Vector2(p.global_position.x, p.global_position.z).distance_to(Vector2(c0.x + 0.5, c0.y + 0.5)) < 0.2,
 		"at %s" % p.global_position)
 
 

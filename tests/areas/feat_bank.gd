@@ -99,7 +99,7 @@ func _level_tests(t, m, p, bank: Dictionary) -> void:
 	var lob: Vector3 = bank.lobby
 	var up := G.ray(lob + Vector3.UP, lob + Vector3.UP * 8.0, G.L_WORLD)
 	var side := G.ray(lob + Vector3.UP * 1.0, lob + Vector3.UP * 1.0 - (FB.frame(bank).n as Vector3) * 9.0, G.L_WORLD)
-	t.check("bank_roof_and_walls", up and up.position.y > 3.9 and up.position.y < 4.3 and side and lob.distance_to(side.position) < 6.0,
+	t.check("bank_roof_and_walls", up and up.position.y - lob.y > 3.9 and up.position.y - lob.y < 4.3 and side and lob.distance_to(side.position) < 6.0,
 		"ceiling %s back %s" % [up.get("position", "none"), side.get("position", "none")])
 	# the guards spawn when their section triggers
 	var k: int = gm[0].sec

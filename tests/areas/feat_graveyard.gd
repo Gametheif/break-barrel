@@ -82,7 +82,7 @@ func tests(t, m, p) -> void:
 	var still: bool = z.state == 0 and not z.vis.visible
 	p.reset(_spot(8))
 	await _wait_up(t, z)
-	t.check("zombie_rises_near", still and is_instance_valid(z) and z.state == 2 and absf(z.global_position.y) < 0.3,
+	t.check("zombie_rises_near", still and is_instance_valid(z) and z.state == 2 and absf(z.global_position.y - G.level.ground_at(z.global_position.x, z.global_position.z)) < 0.3,
 		"buried while far=%s state=%d y=%.2f" % [still, z.state, z.global_position.y])
 	p.reset(base)
 	ModMenu.god = true
