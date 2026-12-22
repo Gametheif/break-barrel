@@ -78,6 +78,10 @@ played-back animation: `skel.gd` (the bones), `body_anim.gd` (alive), `ragdoll.g
   sniper only flinches; zombies stumble but hold nothing. A parried bullet still kills everyone but the sniper (`PARRY_DMG`).
 - Falling, also asked for: with half a metre of air under it an outlaw flails at once and lands as a soft ragdoll
   (`Cowboy._tumbles`, `Ragdoll.tumble`); not after its own jump, and not running down a slope.
+- "Make enemies react to shots more like red dead" (2026-12-22): the guns' summed pellet force used to throw every body, so the stumbling was never
+  seen in play. Bullets now shove little (`Cowboy.shoved`); only close shots throw a dying one. A leg shot drops it on that knee, or headlong at a run, and it
+  limps for good (`Cowboy.lame`, slower); a shot gun arm is flung back and aims worse for 5 s (`arm_hurt`). 40+ damage in one blast floors it
+  for 2-3 s (`_floored`, `Ragdoll.knock_down`). The dying stagger longer, sink to their knees, hold the throat or belly, or crawl. Not yet judged by the owner.
 - Keys: E shoots, Q parries, X last gun (the mouse still works).
 - Not yet judged by the owner. The owner also said not to push to GitHub before they say so.
 ## The new look (2026-12-22)
@@ -87,6 +91,10 @@ eight set pieces. Looks only: collision, map generation and gameplay stayed the 
 - The kick used to show the leg upside down; that is turned round. Not yet judged by the owner, like the rest of the new look.
 - Speed, walking / big fight, on the owner's laptop (before -> after): High 26 / 21 -> 21 / 19 fps, Low 115 / 52 -> 83 / 44, Ultra low 140 / 88 -> 138 / 88.
 - Tests the same day: the owner wants them fast, and only what a change needs: `tests/check.ps1`.
+## Stairs (2026-12-22)
+The owner: every flight must be walkable from the floor without a jump, and some buildings should have stairs outside to the
+roof. Inside, the flight no longer fills the room from wall to wall (so only rooms 5 m long or more have one, about 41 degrees at
+the steepest); outside flights stand at 2-3 houses in most canyons, where there is room. Not yet judged by the owner.
 ## Where the sounds stand
 | Sound | State on 2026-12-18 |
 |---|---|
@@ -121,3 +129,8 @@ request, unless the owner asks for it straight on `main`.
 ## Ideas not started
 - `audio/vo/annoying_guy/` holds voices for an enemy that isn't in the game yet.
 - A credits screen (needed for the five credited recordings if the game is released).
+
+## Menus and display redone (2026-12-22)
+The owner found the old UI too clean and AI-like (the health bar was fine and is unchanged). It is now nailed-up printed posters,
+scraps of paper and a leather shell belt; see the ui lines in CLAUDE.md. The parry ring turns from ochre to pale when it is time.
+

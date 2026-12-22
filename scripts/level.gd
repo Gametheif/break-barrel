@@ -6,6 +6,7 @@ class_name Level extends Node3D
 ##   O  barrel (kick it)            X  explosive red barrel
 ##   C  cactus   W  water jug   T  water tower (2x2, the goal)   S  player start
 ##   ^  canyon rock (procedural maps: the winding canyon walls, side pockets, outcrops)
+##   s  outside stairs up a house wall (put on the finished map by Houses.outside)
 ##   g r b  gunslinger / rifleman / brute (appear when their section triggers)
 ## Cell (i, j) covers x in [i, i+1], z in [j, j+1]. North is row 0; the player pushes north.
 
@@ -119,6 +120,7 @@ var body: StaticBody3D
 var hollow := {}        # Vector2i -> true: cells of enterable houses (solid to the generator, built hollow)
 var boxes: Array = []   # every box of the level mesh (Transform3D), for the overlapping-face check
 var houses := []        # the enterable houses (see Houses.plan): rect, door [cell, side], stairs side
+var outside := []       # the outside stairs (Houses.outside)
 var buildings := []     # every building (Houses.plan): rect, cells, hollow (enterable) or not
 var terrain: Terrain    # the hilly ground of a procedural canyon (null: flat, y = 0)
 var wall_looks := {}     # building cell -> [wall material, colour] (what a bullet knocks off it: Fx.surface)
@@ -258,6 +260,7 @@ func _drop_unenterable() -> void:
 			var s := String(out[c.y])
 			out[c.y] = s.substr(0, c.x) + ("r" if s[c.x] == "R" else ".") + s.substr(c.x + 1)
 	rows = out
+	Houses.outside(self)
 	hollow.clear()
 	houses.clear()
 
@@ -326,7 +329,7 @@ func build() -> void:
 			var cell := Vector2i(i, j)
 			var gy := cell_y(cell)
 			var pos := Vector3(i + 0.5, gy, j + 0.5)
-			if static_h(i, j) == 0.0 and not (c in ["C", "T"]):
+			if static_h(i, j) == 0.0 and not (c in ["C", "T", "s"]):
 				floor_cells.append(cell)
 			match c:
 				"1", "2":

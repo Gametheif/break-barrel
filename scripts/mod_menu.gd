@@ -9,9 +9,12 @@ static var fly := false
 static var next_seed := 0        # set by Regenerate: the seed main.gd uses for the next map
 static var autostart := false    # after Regenerate, go straight into play (no title screen)
 
-var panel: PanelContainer
-var god_btn: Button
-var fly_btn: Button
+const W := 430.0
+const TALL := 366.0
+
+var panel := Sheet.new(4.0)
+var god_btn: Sheet.Choice
+var fly_btn: Sheet.Choice
 var badge: Label
 var was_paused := false
 var was_mouse := Input.MOUSE_MODE_CAPTURED
@@ -20,57 +23,55 @@ var was_mouse := Input.MOUSE_MODE_CAPTURED
 func _ready() -> void:
 	layer = 50
 	process_mode = Node.PROCESS_MODE_ALWAYS
-	panel = PanelContainer.new()
-	var sb := StyleBoxFlat.new()
-	sb.bg_color = Color(0.12, 0.08, 0.05, 0.92)
-	sb.border_color = Color(0.85, 0.6, 0.3)
-	sb.set_border_width_all(2)
-	sb.set_corner_radius_all(6)
-	sb.set_content_margin_all(18)
-	panel.add_theme_stylebox_override("panel", sb)
-	panel.set_anchors_preset(Control.PRESET_CENTER)
-	panel.grow_horizontal = Control.GROW_DIRECTION_BOTH
-	panel.grow_vertical = Control.GROW_DIRECTION_BOTH
-	panel.custom_minimum_size = Vector2(320, 0)
+	panel.print_on = func(_c: Control) -> void:
+		panel.type("MOD MENU", W * 0.5, 34, 38.0)
+		panel.rule(32, 84, W - 64.0)
+		panel.hair(32, 272, W - 64.0)
 	add_child(panel)
 	var box := VBoxContainer.new()
-	box.add_theme_constant_override("separation", 10)
+	box.position = Vector2(38, 98)
+	box.custom_minimum_size.x = W - 76.0
 	panel.add_child(box)
-	var title := Label.new()
-	title.text = "MOD MENU"
-	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	title.add_theme_font_size_override("font_size", 26)
-	title.add_theme_color_override("font_color", Color(1.0, 0.8, 0.5))
-	box.add_child(title)
 	god_btn = _button(box, func(): set_god(not god))
+	god_btn.text = "God mode"
 	fly_btn = _button(box, func(): set_fly(not fly))
-	var regen := _button(box, regenerate)
-	regen.text = "Regenerate map"
-	box.add_child(Gfx.Picker.new())
-	var close := _button(box, func(): toggle())
-	close.text = "Close  (F1)"
+	fly_btn.text = "Flying (Space up, Ctrl down)"
+	var regen := _button(box, regenerate, "plain")
+	regen.text = "Make a new canyon"
+	var close := _button(box, func(): toggle(), "plain")
+	close.text = "Close (F1)"
+	var pick := Gfx.Picker.new()
+	pick.fit(1.0, W - 60.0)
+	pick.position = Vector2(30, 282)
+	panel.add_child(pick)
+	_centre()
+	get_viewport().size_changed.connect(_centre)
 	panel.visible = false
 	# a small corner reminder while a cheat is on
 	badge = Label.new()
 	badge.set_anchors_preset(Control.PRESET_TOP_LEFT)
-	badge.position = Vector2(16, 12)
+	badge.position = Vector2(24, 90)
 	badge.add_theme_font_size_override("font_size", 14)
-	badge.add_theme_color_override("font_color", Color(1.0, 0.8, 0.45))
+	badge.add_theme_font_override("font", Sheet.body())
+	badge.add_theme_color_override("font_color", Sheet.BONE)
 	badge.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.8))
 	badge.add_theme_constant_override("outline_size", 4)
 	add_child(badge)
 	_refresh()
 
 
-func _button(parent: Node, cb: Callable) -> Button:
-	var b := Button.new()
+func _centre() -> void:
+	var vs := get_viewport().get_visible_rect().size
+	panel.fit((vs - Vector2(W, TALL)) * 0.5, Vector2(W, TALL), 1.0, -0.9)
+
+
+func _button(parent: Node, cb: Callable, kind := "box") -> Sheet.Choice:
+	var b := Sheet.Choice.new(kind)
 	b.custom_minimum_size = Vector2(0, 38)
-	b.add_theme_font_size_override("font_size", 18)
-	b.focus_mode = Control.FOCUS_NONE
+	b.add_theme_font_size_override("font_size", 19)
 	b.pressed.connect(cb)
 	parent.add_child(b)
 	return b
-
 
 func _input(e: InputEvent) -> void:
 	if e is InputEventKey and e.is_pressed() and not e.is_echo():
@@ -130,13 +131,11 @@ static func pick_new_seed() -> int:
 
 
 func _refresh() -> void:
-	god_btn.text = "God mode:  " + ("ON" if god else "OFF")
-	fly_btn.text = "Flying:  " + ("ON" if fly else "OFF")
-	god_btn.add_theme_color_override("font_color", Color(0.6, 1.0, 0.6) if god else Color(0.9, 0.85, 0.8))
-	fly_btn.add_theme_color_override("font_color", Color(0.6, 1.0, 0.6) if fly else Color(0.9, 0.85, 0.8))
+	god_btn.on = god
+	fly_btn.on = fly
 	var tags := []
 	if god:
-		tags.append("GOD")
+		tags.append("God mode")
 	if fly:
-		tags.append("FLY  (Space up, Ctrl down)")
-	badge.text = "  ·  ".join(tags)
+		tags.append("Flying: Space up, Ctrl down")
+	badge.text = "\n".join(tags)

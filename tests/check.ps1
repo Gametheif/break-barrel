@@ -21,11 +21,12 @@ $T = '--headless --fixed-fps 60 --path . -- --autotest'
 $groups = @(     # (the slowest first)
     @('audio',    '--headless --path . -- --autotest --area=audio', 'g|sfx|ambience|character_voice|scream_limiter', '^sounds/|^audio/|^tools/', 150),
     @('core',     "$T --area=core",                             "$base|$hand|$body|$land|$fluid|hud|sfx", '', 90),
-    @('hands',    "$T --area=guns,coach_gun,ui,graphics",       "$base|$hand|$fluid|hud|mod_menu|health_bar|grass|sfx", '', 90),
+    @('hands',    "$T --area=guns,coach_gun,ui,graphics",       "$base|$hand|$fluid|hud|mod_menu|health_bar|posters|sheet|shell_belt|wood_type|grass|sfx", '', 90),
     @('enemies',  "$T --area=enemies,body_anim",                "$base|$body|player|level|terrain|breakable|barrel", '^audio/vo/', 120),
     @('ragdoll',  "$T --area=ragdoll",                          "$base|$body|level|terrain", '', 120),
     @('effects',  "$T --area=effects",                          "$base|$fluid|$hand|level|breakable|barrel", '^shaders/marks', 60),
     @('town',     "$T --area=world,town",                       "$base|$land", '', 120),
+    @('stairs',   "$T --area=stairs",                           "$base|$land|feat_\w+|player", '', 150),
     @('land',     "$T --area=land,terrain",                     "$base|$land|feat_\w+|cowboy|player", '', 120),
     # (each set piece in a canyon that has it: on the classic map their building checks are left out)
     @('sets_a',   "$T --area=feat_bank,feat_mine --seed=2 --features=bank,mine",                 "$feat|feat_bank|feat_mine|houses|glass|rocks", '', 120),

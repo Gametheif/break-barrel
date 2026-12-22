@@ -34,6 +34,13 @@ var tumbling := false         # lost the ground: flails until its feet touch, th
 var hold := 0.0              # a living one that kept its feet nurses the wound at least this long
 var numb := false            # feels nothing: never holds a wound (zombies)
 var fade := 2.5               # seconds a dying one goes on moving on the ground
+var down_t := 1.7             # a living one stays down at least this long
+var knee_t := 0.0             # a living one shot in the leg: down on that knee until then (s after the hit)
+var last_t := 1.9             # a dying one keeps its feet at most this long
+var knees_for := 1.0          # and its knees
+var on_knees := 0.0           # so far
+var throat := false           # dying, shot high in the chest: both hands to its throat
+var crawl := false            # dying face down: drags itself along
 var phase := 0.0
 var foot: Array[Vector3] = [Vector3.ZERO, Vector3.ZERO]      # where each foot stands (left, right)
 var foot_a: Array[Vector3] = [Vector3.ZERO, Vector3.ZERO]    # a step's start and end
@@ -156,8 +163,10 @@ func _start(c: Cowboy, imp: Vector3) -> void:
 	yaw = c.rotation.y
 	phase = randf() * TAU
 	fade = randf_range(1.2, 4.0)
-	max_steps = randi_range(2, 5)
-	kneel = randf() < 0.35
+	max_steps = randi_range(3, 7)
+	kneel = randf() < 0.45
+	last_t = randf_range(1.2, 2.6)
+	knees_for = randf_range(0.7, 1.8)
 	_feel_ground()
 	for i in 2:
 		var p: RagPart = part["shin" + SIDES[i]]
@@ -169,7 +178,14 @@ func _start(c: Cowboy, imp: Vector3) -> void:
 	if wound != "":   # the shot itself lands on one part, which whips the rest along
 		var w: RagPart = part[wound]
 		w.linear_velocity += imp.limit_length(5.0) * 0.5
-	if active.size() >= Gfx.muscled:
+		var run := c.velocity - c.shoved
+		run.y = 0.0
+		if _leg_hurt() and run.length() > 2.0:   # shot in the leg at a run: goes headlong
+			for p in parts:
+				p.linear_velocity += run * (0.6 if p.bone in ["chest", "head"] else 0.35)
+			_go(FALL)
+		knee_t = randf_range(0.7, 1.3)
+	if not make_room():
 		_go(LIMP)
 		strength = 0.0
 	else:
@@ -180,9 +196,55 @@ func _exit_tree() -> void:
 	active.erase(self)
 
 
+## May one more use its muscles? If all places are taken, a dead one that hardly moves any more gives up its own.
+static func make_room() -> bool:
+	if active.size() < Gfx.muscled:
+		return true
+	var weak: Ragdoll = null
+	for r in active:
+		if r.corpse and r.state == DOWN and r.strength < (weak.strength if weak else 0.7):
+			weak = r
+	if weak == null:
+		return false
+	weak._go(LIMP)
+	return true
+
+
+func _leg_hurt() -> bool:
+	return wound.begins_with("leg") or wound.begins_with("shin")
+
+
+## The bullet's own kick, on the part it hit: an arm is flung back, a leg knocked from under it.
+func jerk(dir: Vector3) -> void:
+	if wound == "" or state == LIMP:
+		return
+	var d := Vector3(dir.x, 0, dir.z).normalized()
+	var w: RagPart = part[wound]
+	w.linear_velocity += d * (3.0 if wound.begins_with("arm") or wound.begins_with("fore") else (2.5 if _leg_hurt() else 1.2))
+	if (wound.begins_with("arm") or wound.begins_with("fore")) and not numb:   # (time to get the other hand round it)
+		hold = maxf(hold, 1.4)
+	if _leg_hurt() and not numb:
+		hold = maxf(hold, knee_t + 0.4)
+
+
+## Taken off its feet by a blast of shot from the front of d: legs swept away (low), or thrown on its back.
+func knock_down(d: Vector3, low: bool) -> void:
+	down_t = randf_range(2.2, 3.4)
+	if state != LIMP:
+		_go(FALL)
+	for p in parts:
+		var leg := p.bone.begins_with("leg") or p.bone.begins_with("shin")
+		if low:
+			p.linear_velocity += d * (3.5 if leg else 0.3)
+		else:
+			p.linear_velocity += d * (1.4 if leg else (3.3 if p.bone in ["chest", "head"] else 2.4)) + Vector3.UP * 1.0
+
+
 func _go(st: int) -> void:
 	if state == st:
 		return
+	if corpse and st == FALL:   # at rest before it sinks away
+		fade = minf(fade, maxf(1.0, 5.4 - t))
 	state = st
 	state_t = 0.0
 	if st == LIMP:
@@ -335,6 +397,8 @@ func _wound_hand() -> String:
 
 func _wound_pos() -> Vector3:
 	var p: RagPart = part[wound]
+	if throat:
+		return torso.global_transform * (Vector3(0, 0.22, -0.1) * s)
 	if wound.begins_with("shin"):   # as far down as it gets: the knee
 		return _joint(wound) - (part["leg" + wound.right(2)] as RagPart).global_basis.z * 0.1 * s
 	if wound.begins_with("arm") or wound.begins_with("fore"):   # it is held against the chest; the other hand closes round it
@@ -357,8 +421,11 @@ func _stand(dt: float) -> void:
 	vel /= mass
 	var h := maxf(0.4, com.y - ground)
 	var om := sqrt(gravity / h)
-	var leg_hurt := wound.begins_with("leg") or wound.begins_with("shin")
-	var kneeling := kneel and steps >= 1 and swing < 0
+	var leg_hurt := _leg_hurt()
+	var kneeling := kneel and (steps >= 1 or state_t > 0.5) and swing < 0
+	var one_knee := leg_hurt and not corpse and not numb and swing < 0 and hurt_t > 0.1 and hurt_t < knee_t
+	if kneeling:
+		on_knees += dt
 	# where its weight will come to rest: a foot has to get there before it does
 	var cap := Vector3(com.x + vel.x / om, 0, com.z + vel.z / om)
 	var mid := (foot[0] + foot[1]) * 0.5
@@ -380,6 +447,8 @@ func _stand(dt: float) -> void:
 	var tall := 0.9 * s
 	if kneeling:
 		tall = 0.5 * s
+	elif one_knee:
+		tall = 0.56 * s
 	elif leg_hurt:
 		tall = 0.8 * s
 	elif wound == "pelvis":
@@ -404,6 +473,8 @@ func _stand(dt: float) -> void:
 		bow = -0.4
 	elif leg_hurt:
 		bow = -0.6
+	if corpse:   # sagging as it goes
+		bow -= on_knees * 0.3
 	if not corpse and wound != "" and not numb:   # doubled up, breathing hard
 		bow = bow * 1.15 - 0.05 + sin(t * 11.0) * 0.04
 	_pose("chest", Vector3(bow + lean.z * 0.8, 0, -lean.x * 0.8), 8.0, 12.0 * slack, dt)
@@ -416,6 +487,11 @@ func _stand(dt: float) -> void:
 		if kneeling:   # shins back along the ground, thighs under the hips
 			_drive("leg" + sd, q * Quaternion.from_euler(Vector3(0.1, 0, 0)), 12.0, firm, dt)
 			_drive("shin" + sd, q * Quaternion.from_euler(Vector3(-1.5, 0, 0)), 12.0, firm, dt)
+		elif one_knee and wound.ends_with(sd):   # down on the shot leg's knee, the other foot stays where it is
+			_drive("leg" + sd, q * Quaternion.from_euler(Vector3(-0.15, 0, 0)), 12.0, 20.0, dt)
+			_drive("shin" + sd, q * Quaternion.from_euler(Vector3(-1.45, 0, 0)), 12.0, 20.0, dt)
+			var ft: Vector3 = (part["shin" + sd] as RagPart).global_transform * Vector3(0, -0.225 * s, 0)
+			foot[i] = Vector3(ft.x, ground, ft.z)
 		else:
 			_reach("leg" + sd, "shin" + sd, foot[i], Skel.KNEE, Skel.HIP_Y - Skel.KNEE, pelvis.global_basis.x, 1.0, 14.0, firm, dt)
 	# arms: one to the wound, the free one out for balance, whirling when it is about to go
@@ -423,7 +499,7 @@ func _stand(dt: float) -> void:
 	var danger := clampf((out.length() / s - 0.2) * 2.5, 0.0, 1.0)
 	for i in 2:
 		var sd: String = SIDES[i]
-		if hand != "" and (sd == hand or (wound == "pelvis" and hurt_t > 0.3)):   # (both hands on the belly)
+		if hand != "" and (sd == hand or ((wound == "pelvis" or throat) and hurt_t > 0.3)):   # (both hands on the belly)
 			_hand(sd, _wound_pos(), 14.0, (12.0 if corpse else 22.0) * slack, dt)
 			continue
 		var o := -1.0 if i == 0 else 1.0
@@ -439,7 +515,7 @@ func _stand(dt: float) -> void:
 	var give := 1.0 if corpse else 1.35   # the living fight to stay up
 	var done := not grounded or tilt > 0.6 * give or pelvis.global_position.y - ground < 0.33 * s or out.length() > (1.5 if swing >= 0 else 1.15) * give * s
 	if corpse:
-		done = done or steps > max_steps or state_t > (1.0 if kneeling else 1.9) or (kneeling and state_t > 0.8) or stable_t > 0.2
+		done = done or steps > max_steps or on_knees > knees_for or (not kneeling and (state_t > last_t or (not kneel and stable_t > 0.6)))
 	if done:
 		tumbling = not grounded
 		_go(FALL)
@@ -472,7 +548,7 @@ func _fall(dt: float) -> void:
 	var high := torso.global_position.y - ground
 	air_t = air_t + dt if not grounded or high > 1.5 * s else 0.0
 	var pel: RagPart = part.pelvis
-	var hands_k := strength * (0.6 if corpse else 1.0)
+	var hands_k := strength * ((0.15 if on_knees > 0.3 else 0.6) if corpse else 1.0)   # (off its knees it goes flat on its face)
 	if tumbling:
 		_feel_ground()
 	if tumbling and grounded and pel.global_position.y - ground < 0.84 * s:
@@ -512,22 +588,52 @@ func _fall(dt: float) -> void:
 		_go(DOWN)
 
 
+## Dying on its belly: arm over arm, one leg pushing, a few hand's breadths before it gives out.
+func _crawl(dt: float) -> void:
+	var d := Vector3(torso.global_basis.y.x, 0, torso.global_basis.y.z).normalized()
+	var c := t * 3.4 + phase
+	_pose("chest", Vector3(0.2, sin(c) * 0.25, 0), 6.0, 6.0, dt)
+	_pose("head", Vector3(0.5 * strength, sin(c * 0.5) * 0.3, 0), 6.0, 6.0, dt)
+	for i in 2:
+		var sd: String = SIDES[i]
+		var o := -1.0 if i == 0 else 1.0
+		var u := sin(c + i * PI)
+		var sh := _joint("arm" + sd)
+		var to := Vector3(sh.x, ground + 0.04, sh.z) + d * (0.22 + 0.24 * u) * s + torso.global_basis.x * o * 0.1 * s
+		_hand(sd, to, 9.0, 10.0 * strength, dt)
+		var push_ := 0.0 if _leg_hurt() and wound.ends_with(sd) else maxf(0.0, u)
+		_pose("leg" + sd, Vector3(0.1 + 0.6 * push_, 0, o * (0.1 + 0.4 * push_)), 6.0, 5.0, dt)
+		_pose("shin" + sd, Vector3(-0.1 - 1.0 * push_, 0, 0), 6.0, 5.0, dt)
+	var want := d * 0.45 * absf(cos(c)) * minf(1.0, strength * 1.5)
+	for p in parts:
+		p.linear_velocity += Vector3(want.x - p.linear_velocity.x, 0, want.z - p.linear_velocity.z) * minf(1.0, dt * 5.0)
+
+
 func _down(dt: float) -> void:
+	if crawl and strength > 0.2 and torso.global_basis.z.y > 0.5:
+		_crawl(dt)
+		return
 	var c := t * TAU * 0.9 + phase
-	var k := strength * (0.5 + 0.5 * sin(t * 1.3 + phase))
+	var k := strength * (0.7 + 0.3 * sin(t * 2.6 + phase))
 	var hand := _wound_hand()
 	var curl := 0.5 + 0.35 * sin(phase)
-	_pose("chest", Vector3(-0.35 * curl + sin(c) * 0.15 * k, sin(c * 0.6) * 0.3 * k, 0), 6.0, 5.0, dt)
+	_pose("chest", Vector3(-0.45 * curl + sin(c) * 0.2 * k, sin(c * 0.6) * 0.45 * k, 0), 8.0, 9.0, dt)
+	if not numb:   # rolls from side to side with the pain
+		var roll := torso.global_basis.y * sin(c * 0.45) * 1.6 * k
+		for n in ["pelvis", "chest"]:
+			(part[n] as RagPart).angular_velocity += roll * minf(1.0, dt * 6.0)
 	_pose("head", Vector3(-0.2 + sin(c * 0.8) * 0.3 * k, sin(c * 0.5) * 0.5 * k, 0), 6.0, 5.0, dt)
 	for i in 2:
 		var sd: String = SIDES[i]
 		var o := -1.0 if i == 0 else 1.0
 		var hurts := wound.ends_with(sd) and (wound.begins_with("leg") or wound.begins_with("shin"))
-		var leg := (1.2 if hurts else 0.5 * curl) + sin(c * 0.7 + i * 2.6) * 0.4 * k
-		_pose("leg" + sd, Vector3(leg, 0, o * 0.1), 6.0, 5.0, dt)
-		_pose("shin" + sd, Vector3(-leg * 1.4 - 0.1, 0, 0), 6.0, 5.0, dt)
+		var leg := (1.2 if hurts else 0.5 * curl + (0.5 * k if i == (0 if phase < PI else 1) else 0.0)) + sin(c * 0.7 + i * 2.6) * 0.5 * k
+		_pose("leg" + sd, Vector3(leg, 0, o * 0.1), 8.0, 20.0, dt)
+		_pose("shin" + sd, Vector3(-leg * 1.4 - 0.1, 0, 0), 8.0, 20.0, dt)
+		for n in ["leg" + sd, "shin" + sd]:   # (the muscles carry the leg; turning it alone would not lift it)
+			(part[n] as RagPart).linear_velocity.y += gravity * dt * 0.85 * strength
 		if sd == hand:
-			_hand(sd, _wound_pos(), 8.0, 9.0, dt)
+			_hand(sd, _wound_pos(), 11.0, 16.0 * strength, dt)
 		else:
 			_pose("arm" + sd, Vector3(0.5 + sin(c * 0.6 + i) * 0.5 * k, 0, o * 0.5), 5.0, 4.0, dt)
 			_pose("fore" + sd, Vector3(0.9 + sin(c * 0.9) * 0.4 * k, 0, 0), 5.0, 4.0, dt)
@@ -594,6 +700,10 @@ func burst_head(imp: Vector3) -> void:
 
 func make_corpse() -> void:
 	corpse = true
+	throat = wound == "chest" and wound_at.y > 0.08 * s and not numb and randf() < 0.6
+	crawl = wound != "head" and randf() < 0.45
+	if crawl:
+		fade = 3.8
 	t = 0.0
 	cb = null
 	for p in parts:
@@ -632,7 +742,7 @@ func _physics_process(delta: float) -> void:
 				p.global_position.y -= 0.35 * delta
 		if t > 9.0:
 			queue_free()
-	elif (state == STAND and ((stable_t > 0.3 and t > hold) or t > 4.0)) or (t > 1.7 and state != STAND and torso.linear_velocity.length() < 1.5):
+	elif (state == STAND and ((stable_t > 0.3 and t > hold) or t > 4.0)) or (t > down_t and state != STAND and torso.linear_velocity.length() < 1.5):
 		if is_instance_valid(cb) and not cb.dead:
 			var pose := _snapshot()
 			var at := torso.global_position

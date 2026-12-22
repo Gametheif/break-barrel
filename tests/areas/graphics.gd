@@ -66,7 +66,7 @@ func shots(t, m, p, path: String) -> void:
 	p.reset(Vector3(dc.x + 0.5, lv.cell_y(dc), dc.y + 0.5))
 	await t.frames(10)
 	await t._snap(path, "gfx_house", func(): pass, 4)
-	G.hud.show_overlay("PAUSED", "Take a breath, partner.", "CLICK TO RESUME")
+	G.hud.show_overlay("PAUSED", "You stopped in Main Street.", "CLICK TO GO ON")
 	await t._snap(path, "gfx_menu", func(): pass, 4)
 	G.hud.hide_overlay()
 	ModMenu.god = false

@@ -162,6 +162,63 @@ func _falls(t, m, at: Vector3) -> void:
 		await t.frames(2)
 
 
+## Shot with the guns' own force, a handful of pellets in one frame: what a real blast does.
+func _blasts(t, m, at: Vector3) -> void:
+	for w in [["body", Vector3(0.03, 1.15, -0.1), 4], ["legs", Vector3(0.1, 0.55, -0.05), 4], ["dead", Vector3(0.03, 1.15, -0.1), 9]]:
+		var cs := []
+		for i in 4:
+			var c := _man(m, G.level.on_ground(at + Vector3(0, 0, i * 2.8 - 5.5)), "rifleman")
+			c.yaw = PI
+			c.rotation.y = PI
+			c.hp = 70.0
+			cs.append(c)
+		await t.frames(8)
+		var from := cs.map(func(c): return c.global_position)
+		var rs := []
+		for c: Cowboy in cs:
+			var spot := c.global_position + c.global_basis * ((w[1] as Vector3) * c.s)
+			for k in int(w[2]):
+				if not c.dead:
+					c.hit(12.0, Vector3(0, 0, -1), spot, 3.0)
+			if not c.dead:
+				c._process(1.0 / 60.0)
+			rs.append(c.rag)
+		var got: Array = await _watch_all(t, rs, 100)
+		var far := 0.0
+		var stood := 0
+		var fell := 0
+		var fast := 0.0
+		for i in 4:
+			if is_instance_valid(rs[i]):
+				far = maxf(far, Cowboy._flat((rs[i] as Ragdoll).torso.global_position - from[i]))
+			stood += 1 if Ragdoll.STAND in got[i].states else 0
+			fell += 1 if Ragdoll.DOWN in got[i].states else 0
+			fast = maxf(fast, got[i].fast)
+		var info := "on their feet first %d/4, down after 1.7 s %d/4, moved at most %.1f m, fastest part %.1f m/s" % [stood, fell, far, fast]
+		if w[0] == "dead":
+			t.check("blast_dies_on_its_feet", stood >= 3 and far < 3.0, info)
+		else:
+			for i in 220:
+				await t.get_tree().physics_frame
+			var up := cs.filter(func(c): return is_instance_valid(c) and not c.dead and c.rag == null).size()
+			var limps := cs.filter(func(c): return is_instance_valid(c) and c.lame[1] > 0.9 and c._speed() < 0.6 * float(c.T.speed)).size()
+			t.check("blast_%s_floors" % w[0], fell >= 3 and far < 4.0 and up >= 3 and limps == (4 if w[0] == "legs" else 0), info + ", up again %d, limping %d" % [up, limps])
+		for r in rs:
+			if is_instance_valid(r):
+				r.queue_free()
+		t._clear(m)
+		await t.frames(2)
+	# a guard's plates go along when it stumbles
+	var g := _man(m, at, "guard")
+	await t.frames(4)
+	var plates: int = g.get("armour").size()
+	g.stagger(Vector3(0, 0, -1))
+	var on := (g.get("armour") as Dictionary).values().filter(func(a): return g.rag.is_ancestor_of(a.mi)).size()
+	t.check("guard_keeps_plates", plates == 6 and on == plates, "%d of %d on the stumbling body" % [on, plates])
+	t._clear(m)
+	await t.frames(2)
+
+
 func tests(t, m, p) -> void:
 	if "--pics" in OS.get_cmdline_user_args():
 		return
@@ -171,9 +228,14 @@ func tests(t, m, p) -> void:
 	var at := _spot()
 	p.reset(at + Vector3(0, 0, 11))
 	await t.frames(20)
+	for b: Node3D in t.get_tree().get_nodes_in_group("barrels"):   # (a body thrown against a powder barrel sets it off)
+		if b.global_position.distance_to(at) < 12.0:
+			b.queue_free()
 	if not "--deaths" in OS.get_cmdline_user_args():
-		await _pain(t, m, at)
-		await _falls(t, m, at)
+		if not "--blasts" in OS.get_cmdline_user_args():   # (--pain --blasts: only the real guns' blasts)
+			await _pain(t, m, at)
+			await _falls(t, m, at)
+		await _blasts(t, m, at)
 	if "--pain" in OS.get_cmdline_user_args():
 		ModMenu.god = was_god
 		return
@@ -275,10 +337,20 @@ func tests(t, m, p) -> void:
 	ModMenu.god = was_god
 
 
+## --only=chest,leg: just these pictures.
+func _wanted(n: String) -> bool:
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--only="):
+			return n in a.substr(7).split(",")
+	return true
+
+
 ## Pictures of living ones: hurt in five places, and off a ledge. (--pics --pain)
 func _pain_pics(t, m, p, path: String) -> void:
 	var at := _spot(0.6)
-	for w in [["chest", Vector3(0.05, 1.2, -0.1)], ["belly", Vector3(0.0, 0.95, -0.1)], ["leg", Vector3(0.1, 0.62, -0.05)], ["larm", Vector3(-0.27, 1.2, 0)], ["rarm", Vector3(0.27, 1.2, 0)], ["fall", Vector3.ZERO]]:
+	for w in [["chest", Vector3(0.05, 1.2, -0.1)], ["belly", Vector3(0.0, 0.95, -0.1)], ["leg", Vector3(0.1, 0.62, -0.05)], ["larm", Vector3(-0.27, 1.2, 0)], ["rarm", Vector3(0.27, 1.2, 0)], ["floored", Vector3(0.03, 1.15, -0.1)], ["fall", Vector3.ZERO]]:
+		if not _wanted(w[0]):
+			continue
 		seed(3)
 		var b: Node3D = null
 		var c := _man(m, at)
@@ -293,7 +365,7 @@ func _pain_pics(t, m, p, path: String) -> void:
 			c.velocity = Vector3(0, 0, -2.6)
 			c.tumble()
 		else:
-			c.hit(15.0, c.global_basis.z, c.global_position + c.global_basis * ((w[1] as Vector3) * c.s), 0.4)
+			c.hit(45.0 if w[0] == "floored" else 15.0, c.global_basis.z, c.global_position + c.global_basis * ((w[1] as Vector3) * c.s), 0.4)
 		var pel := at
 		for i in 9:
 			for f in 4 if w[0] == "fall" else 13:
@@ -326,6 +398,8 @@ func shots(t, m, p, path: String) -> void:
 		ModMenu.god = false
 		return
 	for w in [["chest", 1.2, Vector3(0.25, 0, -1), 0.6], ["belly", 0.98, Vector3(0, 0, 1), 0.4], ["leg", 0.6, Vector3(1, 0, 0.2), 0.8], ["blast", 1.1, Vector3(-0.1, 0.7, 0.9), 5.0]]:
+		if not _wanted(w[0]):
+			continue
 		seed(7)
 		var c := _man(m, at)
 		c.rotation.y = 2.6
