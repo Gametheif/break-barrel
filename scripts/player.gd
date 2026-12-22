@@ -72,11 +72,11 @@ func _ready() -> void:
 		root.sync(st, g.mag)
 		guns.append(st)
 	views[0].visible = true
-	boot = _vm_mesh(cam, Boxes.mesh(Guns.BOOT))
+	boot = _vm_mesh(cam, Guns.mesh(Guns.BOOT))
 	boot.visible = false
 	pan = Node3D.new()
 	cam.add_child(pan)
-	pan_mesh = _vm_mesh(pan, Boxes.mesh(Guns.PAN))
+	pan_mesh = _vm_mesh(pan, Guns.mesh(Guns.PAN))
 
 
 func _vm_mesh(parent: Node, mesh: Mesh) -> MeshInstance3D:

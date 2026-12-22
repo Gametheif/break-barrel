@@ -11,6 +11,9 @@ const FRAG_SPEED := 1.4         # multiplier on every fragment's launch speed
 const BURST_DIST := 2.0         # the slug bursts this far from the muzzle
 const CONE := 12.0              # half-angle (degrees) of the shrapnel cone; most pieces fly near its centre
 
+static var slug_mesh: ArrayMesh          # a lump of cast iron, scored where it will break
+static var shard_meshes: Array[ArrayMesh] = []
+
 var vel := Vector3.ZERO
 var fireball := true            # true = the slug, false = a fragment
 var size := 1.0                 # fragment size: ~0.35 (sliver) .. 1.5 (chunk)
@@ -45,19 +48,18 @@ func _ready() -> void:
 	mat.emission_enabled = true
 	body = Node3D.new()
 	add_child(body)
-	for i in (3 if fireball else 1):
-		var mi := MeshInstance3D.new()
-		var bm := BoxMesh.new()
-		if fireball:
-			bm.size = Vector3(randf_range(0.04, 0.06), randf_range(0.03, 0.05), randf_range(0.05, 0.07))
-			mi.position = Vector3(randf_range(-0.02, 0.02), randf_range(-0.02, 0.02), randf_range(-0.02, 0.02))
-		else:   # flat, uneven shard
-			bm.size = Vector3(randf_range(0.6, 1.4), randf_range(0.25, 0.6), randf_range(0.8, 1.6)) * 0.042 * size
-		mi.mesh = bm
-		mi.material_override = mat
-		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		mi.rotation = Vector3(randf() * TAU, randf() * TAU, randf() * TAU)
-		body.add_child(mi)
+	if slug_mesh == null:
+		_make_meshes()
+	var mi := MeshInstance3D.new()
+	if fireball:
+		mi.mesh = slug_mesh
+	else:   # flat, uneven shard
+		mi.mesh = shard_meshes[randi() % shard_meshes.size()]
+		mi.scale = Vector3(randf_range(0.7, 1.5), randf_range(0.35, 0.7), randf_range(0.9, 1.7)) * 0.045 * size
+	mi.material_override = mat
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	mi.rotation = Vector3(randf() * TAU, randf() * TAU, randf() * TAU)
+	body.add_child(mi)
 	spin = Vector3(randf_range(-30, 30), randf_range(-30, 30), randf_range(-30, 30))
 	streak_mat = Fx.glow_mat(Color(1.3, 0.5, 0.15))
 	streak = MeshInstance3D.new()
@@ -73,6 +75,15 @@ func _ready() -> void:
 		l.light_energy = 1.2
 		l.omni_range = 3.0
 		add_child(l)
+
+
+static func _make_meshes() -> void:
+	var l := [Boxes.blob(Vector3.ZERO, Vector3(0.062, 0.058, 0.072), Color.WHITE, 0, 5, 0.07)]
+	for z: float in [-0.013, 0.013]:
+		l.append(Boxes.loft([[0, 0, z - 0.0035, 0.056, 0.054], [0, 0, z - 0.002, 0.066, 0.063], [0, 0, z + 0.002, 0.066, 0.063], [0, 0, z + 0.0035, 0.056, 0.054]], Color.WHITE, 0, 2.0, 9))
+	slug_mesh = Boxes.mesh(l)
+	for k in 4:
+		shard_meshes.append(Boxes.mesh([Boxes.blob(Vector3.ZERO, Vector3.ONE, Color.WHITE, 0, 20 + k, 0.36)]))
 
 
 ## heat 1 = just burst (orange glow), 0 = cooled (dark iron)

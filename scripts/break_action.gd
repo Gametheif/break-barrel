@@ -59,7 +59,8 @@ func build(g: Dictionary, mat: Material) -> void:
 		mid += c
 	mid /= cs.size()
 	if cs.size() > 1:
-		_mesh(extractor, [[mid.x, mid.y, Guns.ZB - 0.012, 0.01, 0.01, 0.034, Guns.CASE, Boxes.METAL]], a.hinge, mat)
+		_mesh(extractor, [Guns.turned(Vector3(mid.x, mid.y, Guns.ZB), Vector3.FORWARD,
+			[[-0.004, 0.0], [-0.005, 0.0035], [-0.0035, 0.0058], [0.001, 0.0058], [0.002, 0.004], [0.03, 0.004]], Guns.STEEL, Boxes.METAL, 10)], a.hinge, mat)
 	for i in cs.size():
 		var sh := _mesh(null, Guns.shell(sl, bore, a.hulls[i]), Vector3.ZERO, mat)
 		var n := Node3D.new()
@@ -97,15 +98,8 @@ func build(g: Dictionary, mat: Material) -> void:
 
 
 func _mesh(parent: Node, boxes: Array, origin: Vector3, mat: Material) -> MeshInstance3D:
-	var l := []
-	for b: Array in boxes:
-		var c := b.duplicate()
-		c[0] = float(c[0]) - origin.x
-		c[1] = float(c[1]) - origin.y
-		c[2] = float(c[2]) - origin.z
-		l.append(c)
 	var mi := MeshInstance3D.new()
-	mi.mesh = Boxes.mesh(l)
+	mi.mesh = Guns.mesh(boxes, origin)
 	mi.material_override = mat
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	if parent:
@@ -356,7 +350,7 @@ func _throw_hull(i: int, n: int) -> void:
 	cs.position = Vector3(0, 0, -sl * 0.5 * sc)
 	h.add_child(cs)
 	var mi := MeshInstance3D.new()
-	mi.mesh = Boxes.mesh(Guns.shell(sl, bore, a.hulls[i]))
+	mi.mesh = Guns.mesh(Guns.shell(sl, bore, a.hulls[i], true))
 	mi.scale = Vector3.ONE * sc
 	mi.material_override = G.mat
 	h.add_child(mi)
