@@ -70,12 +70,15 @@ func _ready() -> void:
 func _environment() -> void:
 	env = Environment.new()
 	var sky := Sky.new()
-	var sm := ProceduralSkyMaterial.new()
-	sm.sky_top_color = Color(0.2, 0.25, 0.5)
-	sm.sky_horizon_color = Color(1.0, 0.62, 0.36)
-	sm.ground_horizon_color = Color(0.85, 0.55, 0.38)
-	sm.ground_bottom_color = Color(0.5, 0.32, 0.24)
-	sm.sun_angle_max = 25.0
+	var sm := ShaderMaterial.new()
+	sm.shader = load("res://shaders/sky.gdshader")
+	var soft := FastNoiseLite.new()
+	soft.seed = 3
+	soft.frequency = 0.012
+	soft.fractal_octaves = 4
+	var puffs := soft.get_seamless_image(256, 256)
+	puffs.generate_mipmaps()
+	sm.set_shader_parameter("clouds", ImageTexture.create_from_image(puffs))
 	sky.sky_material = sm
 	env.background_mode = Environment.BG_SKY
 	env.sky = sky

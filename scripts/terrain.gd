@@ -223,6 +223,11 @@ func faces() -> PackedVector3Array:
 	return out
 
 
+## The sand's colour where the ground's normal is n.
+static func tone(n: Vector3, sand: Color, rock: Color) -> Color:
+	return sand.lerp(rock, clampf((1.0 - n.y) * 2.6, 0.0, 0.45))
+
+
 ## The sand, one smooth mesh in the level's own material; steeper ground is a little darker and redder.
 func mesh(sand: Color, rock: Color) -> ArrayMesh:
 	var st := SurfaceTool.new()
@@ -230,7 +235,7 @@ func mesh(sand: Color, rock: Color) -> ArrayMesh:
 	for v in faces():
 		var n := normal(v.x, v.z)
 		st.set_normal(n)
-		st.set_color(sand.lerp(rock, clampf((1.0 - n.y) * 2.6, 0.0, 0.45)))
+		st.set_color(tone(n, sand, rock))
 		st.set_uv(Vector2(Boxes.SAND * 10 + 0.5, 0.5))
 		st.add_vertex(v)
 	return st.commit()
