@@ -533,8 +533,11 @@ static func _crown(bx: Boxes, fr: Dictionary, uL: float) -> void:
 	for k in n:
 		_box(bx, fr, -uL + (k + 0.5) * 2 * uL / n, 4.17, E - 0.075, 0.1, 0.085, 0.11, Boxes.dark(STONE, 0.95), Boxes.STONE)
 	bx.sharp = false
-	# corner stones up the four corners
+	# corner stones up the four corners, granite under them; plain stone where the side walls flank the portico
 	for sg: float in [-1.0, 1.0]:
+		_box(bx, fr, sg * (uL - WB / 2.0 + 0.01), 0.205, E + 0.2, WB + 0.09, 0.41, 0.52, Boxes.dark(GRANITE, 0.96), Boxes.STONE)
+		_box(bx, fr, sg * (uL - 0.2), 0.205, float(fr.D) - E - 0.2, 0.52, 0.41, 0.52, Boxes.dark(GRANITE, 0.96), Boxes.STONE)
+		_face(bx, {"c": _p(fr, sg * (uL - WB), 0, 0), "t": -(fr.n as Vector3), "n": -(fr.t as Vector3) * sg}, E, PF, 0.03, 3.86, 0.01, Boxes.dark(STONE, 0.95), Boxes.STONE)
 		for row in 8:
 			var dl := 0.56 if row % 2 else 0.36
 			var y := 0.4 + (row + 0.5) * 0.429

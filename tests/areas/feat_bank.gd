@@ -351,6 +351,8 @@ static func looks_tests(t, fname: String, most := 40000) -> void:
 				var f := FileAccess.open(a.substr(8) + "/%s_%d.txt" % [fname, G.level.map_seed], FileAccess.WRITE)
 				f.store_string(got.solid)
 		var zf: Array = t.zfight(got.boxes)
+		for line: String in zf[1]:
+			print("  ZF ", line)
 		t.check(fname + "_alone_no_zfighting", zf[0] == 0, "faces=%d" % zf[0])
 		t.check(fname + "_triangles", got.tris <= most and got.bad == null, "%d of at most %d, dead normal at %s" % [got.tris, most, got.bad])
 
