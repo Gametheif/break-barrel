@@ -291,6 +291,16 @@ func shots(t, m, p, path: String) -> void:
 	var L := float((d.rect as Rect2i).size.y)
 	var zl: float = (o.affine_inverse() * (d.loco as Vector3)).z
 	var zb: float = (o.affine_inverse() * (d.box as Vector3)).z
+	var flat_o := Transform3D(o.basis, Vector3(o.origin.x, 0, o.origin.z))
+	var views := []
+	for v in [["face", Vector3(3.6, 1.7, zl + 5.2), Vector3(0, 1.35, zl + 0.7)], ["loco", Vector3(4.6, 1.8, zl + 0.8), Vector3(0, 1.3, zl)], ["gear", Vector3(2.2, 0.9, zl + 0.6), Vector3(0.4, 0.75, zl - 0.2)],
+			["cab", Vector3(2.4, 2.1, zl - 3.4), Vector3(0, 1.5, zl - 1.3)], ["top", Vector3(3.0, 4.6, zl + 3.0), Vector3(0, 1.5, zl)], ["long", Vector3(9.5, 2.6, 1.0), Vector3(0, 1.0, -0.5)],
+			["box", Vector3(5.2, 1.9, zb + 0.8), Vector3(0, 1.8, zb)], ["rear", Vector3(3.6, 2.2, -L / 2.0 - 1.6), Vector3(0, 1.0, -L / 2.0 + 2.6)], ["inside", Vector3(0.2, 2.35, zb + 0.9), Vector3(-0.15, 1.2, zb - 1.9)],
+			["inside2", Vector3(0.1, 2.4, zb - 0.9), Vector3(-0.1, 1.3, zb + 2.0)], ["high", Vector3(5.5, 6.5, -L / 2.0 - 1.0), Vector3(0, 0.8, 0)], ["logs", Vector3(1.9, 1.5, L / 2.0 + 1.2), Vector3(0, 0.3, L / 2.0 - 0.7)]]:
+		views.append([v[0], flat_o * (v[1] as Vector3), flat_o * (v[2] as Vector3)])
+	await preload("res://tests/areas/feat_bank.gd").studio(t, m, p, d, views, path)
+	if "--looks" in OS.get_cmdline_user_args():
+		return
 	ModMenu.fly = true
 	for mk in G.level.markers.filter(func(mk): return mk.get("feat", "") == "train"):
 		var c: Cowboy = m.spawn_cowboy(mk.type, mk.pos, mk.sec, true)
