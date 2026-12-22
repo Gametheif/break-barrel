@@ -312,7 +312,7 @@ func build() -> void:
 				# (+10: the wall material without the old painted-on doors and windows; Houses adds real ones)
 				var mud: bool = lk[0] == Boxes.ADOBE
 				bx.sharp = true
-				bx.add(Vector3(i + 0.5, gy + h / 2.0, j + 0.5), Vector3(1, h, 1), lk[1], Boxes.PLASTER if mud else lk[0] + 10)
+				bx.add(Vector3(i + 0.5, gy + h / 2.0, j + 0.5), Vector3(1, h, 1), lk[1] if mud else Color(0.26, 0.18, 0.12), Boxes.PLASTER if mud else lk[0] + 10)   # (dark behind the upright logs)
 				bx.add(Vector3(i + 0.5, gy + h + 0.03, j + 0.5), Vector3(1.0, 0.06, 1.0), Boxes.dark(lk[1], 0.8) if mud else ROOF, Boxes.PLASTER if mud else Boxes.SHINGLES)
 				bx.sharp = false
 	_merge_collision()
@@ -640,7 +640,7 @@ func _tower(bx: Boxes, c: Vector3) -> void:
 	tub.add_sweep(ring, line, Boxes.dark(ROOF, 1.12), Boxes.SHINGLES, false, false, vs)
 	if tub != bx:
 		tub.lift = 0.0
-	bx.add_loft(Boxes.lathe(c, [[7.8, 0.11], [7.95, 0.09], [7.98, 0.045], [8.05, 0.04], [8.1, 0.085], [8.18, 0.085], [8.25, 0.03]], beam, Boxes.OLDWOOD, 10))
+	Houses._turn(bx, c, [[7.8, 0.11], [7.95, 0.09], [7.98, 0.045], [8.05, 0.04], [8.1, 0.085], [8.18, 0.085], [8.25, 0.03]], beam, Boxes.OLDWOOD, 10)
 	# the pipe down out of it, its spout over the road and the chain that opens it
 	var pts := [Vector3(0.35, 4.3, 0.2), Vector3(0.35, 3.62, 0.2), Vector3(0.42, 3.46, 0.2), Vector3(0.58, 3.38, 0.2), Vector3(1.2, 3.26, 0.2), Vector3(1.36, 3.16, 0.2), Vector3(1.42, 2.98, 0.2)]
 	for k in pts.size() - 1:
@@ -648,7 +648,7 @@ func _tower(bx: Boxes, c: Vector3) -> void:
 	for q in [[pts[1] + Vector3.UP * 0.1, pts[1] + Vector3.UP * 0.17], [pts[5].lerp(pts[6], 0.8), pts[6]]]:
 		Houses._bar(bx, c + q[0], c + q[1], 0.082, 0.082, Boxes.dark(IRON, 0.8), Boxes.METAL, 9)
 	Houses._bar(bx, c + Vector3(1.12, 4.2, 0.28), c + Vector3(1.12, 2.45, 0.28), 0.009, 0.009, IRON, Boxes.METAL, 4, 0)
-	bx.add_loft(Boxes.lathe(c + Vector3(1.12, 2.38, 0.28), [[0.0, 0.02], [0.03, 0.04], [0.08, 0.03], [0.1, 0.012]], wood, Boxes.OLDWOOD, 7))
+	Houses._turn(bx, c + Vector3(1.12, 2.38, 0.28), [[0.0, 0.02], [0.03, 0.04], [0.08, 0.03], [0.1, 0.012]], wood, Boxes.OLDWOOD, 7)
 	# a ladder up the back
 	for z in [-0.2, 0.2]:
 		Houses._bar(bx, c + Vector3(-1.24, -0.05, z), c + Vector3(-1.29, 4.75, z), 0.027, 0.024, wood, Boxes.OLDWOOD, 6, 2)

@@ -361,32 +361,94 @@ func add_bar(a: Vector3, b: Vector3, r0: float, r1: float, col: Color, mat := OL
 	var d := (b - a).normalized()
 	var x := d.cross(Vector3.UP if absf(d.y) < 0.9 else Vector3.RIGHT).normalized()
 	var y := d.cross(x)
-	var uv := Vector2(mat * 10 + 0.5, grain(d))
+	var uv := Vector2(mat * 10 + 0.5, _grained(d, mat))
 	var slant := d * ((r0 - r1) / maxf(a.distance_to(b), 0.001))
 	var base := P.size()
 	for k in sides:
 		var w := TAU * (k + 0.5) / sides
 		var v := x * cos(w) + y * sin(w)
 		var nn := (v + slant).normalized()
-		_point(a + v * r0, nn, col, uv)
-		_point(b + v * r1, nn, col, uv)
-	for k in sides:
+		P.append(a + v * r0)
+		P.append(b + v * r1)
+		N.append(nn)
+		N.append(nn)
+		C.append(col)
+		C.append(col)
+		U.append(uv)
+		U.append(uv)
 		var p := base + k * 2
 		var q := base + ((k + 1) % sides) * 2
-		I.append_array([p, p + 1, q, q, p + 1, q + 1])
+		I.append(p)
+		I.append(p + 1)
+		I.append(q)
+		I.append(q)
+		I.append(p + 1)
+		I.append(q + 1)
 	if cap_col.a == 0.0:
 		cap_col = col
 	for e in 2:
-		if not caps & (e + 1):
-			continue
-		var c := P.size()
-		_point(b if e else a, d if e else -d, cap_col, uv)
+		if caps & (e + 1):
+			_disc(base + e, sides, 2, d if e else -d, cap_col, uv, e == 0)
+
+
+## Closes a ring of points already added (every `step`th from `first`) with a flat face.
+func _disc(first: int, sides: int, step: int, n: Vector3, col: Color, uv: Vector2, flip: bool) -> void:
+	var c := P.size()
+	for k in sides:
+		P.append(P[first + k * step])
+		N.append(n)
+		C.append(col)
+		U.append(uv)
+	for k in range(1, sides - 1):
+		I.append(c)
+		I.append(c + (k if flip else k + 1))
+		I.append(c + (k + 1 if flip else k))
+
+
+static func _grained(d: Vector3, mat: int) -> float:
+	return grain(d) if mat == OLDWOOD or mat == PLANKS else 0.5
+
+
+static var _circles := {}   # sides -> its directions
+
+
+## A turned shape standing at c, like lathe() but much cheaper to make: profile [[height, radius], ...] from the bottom up.
+func add_turned(c: Vector3, profile: Array, col: Color, mat := OLDWOOD, sides := 10) -> void:
+	c.y += lift
+	if not _circles.has(sides):
+		var ring := PackedVector3Array()
 		for k in sides:
-			_point(P[base + k * 2 + e], d if e else -d, cap_col, uv)
+			ring.append(Vector3(cos(TAU * (k + 0.5) / sides), 0, sin(TAU * (k + 0.5) / sides)))
+		_circles[sides] = ring
+	var dirs: PackedVector3Array = _circles[sides]
+	var uv := Vector2(mat * 10 + 0.5, _grained(Vector3.UP, mat))
+	var base := P.size()
+	var last := profile.size() - 1
+	for i in last + 1:
+		var y: float = profile[i][0]
+		var r: float = profile[i][1]
+		var up: float = float(profile[mini(i + 1, last)][0]) - float(profile[maxi(i - 1, 0)][0])
+		var wide: float = float(profile[mini(i + 1, last)][1]) - float(profile[maxi(i - 1, 0)][1])
+		var at := c + Vector3.UP * y
+		var nl := 1.0 / maxf(sqrt(up * up + wide * wide), 1e-6)
+		var ny := Vector3.UP * (-wide * nl)
+		for d in dirs:
+			P.append(at + d * r)
+			N.append(d * (up * nl) + ny)
+			C.append(col)
+			U.append(uv)
+	for i in last:
 		for k in sides:
-			var p := c + 1 + k
-			var q := c + 1 + (k + 1) % sides
-			I.append_array([c, q, p] if e else [c, p, q])
+			var p := base + i * sides + k
+			var q := base + i * sides + (k + 1) % sides
+			I.append(p)
+			I.append(q)
+			I.append(p + sides)
+			I.append(q)
+			I.append(q + sides)
+			I.append(p + sides)
+	_disc(base, sides, 1, Vector3.DOWN, col, uv, false)
+	_disc(base + last * sides, sides, 1, Vector3.UP, col, uv, true)
 
 
 ## A flat four-sided face a, b, c, d (in order round it) facing `out`.
@@ -397,24 +459,34 @@ func add_quad(a: Vector3, b: Vector3, c: Vector3, d: Vector3, out: Vector3, col:
 	nn = nn.normalized()
 	var up := Vector3(0, lift, 0)
 	var base := P.size()
-	var front := nn.dot(out) > 0.0
-	if not front:
+	var o := 0 if nn.dot(out) > 0.0 else 1
+	if o:
 		nn = -nn
-	for v: Vector3 in [a, b, c, d]:
-		_point(v + up, nn, col, uv)
-	if front:
-		I.append_array([base, base + 2, base + 1, base, base + 3, base + 2])
-	else:
-		I.append_array([base, base + 1, base + 2, base, base + 2, base + 3])
+	P.append(a + up)
+	P.append(b + up)
+	P.append(c + up)
+	P.append(d + up)
+	for k in 4:
+		N.append(nn)
+		C.append(col)
+		U.append(uv)
+	I.append(base)
+	I.append(base + 2 - o)
+	I.append(base + 1 + o)
+	I.append(base)
+	I.append(base + 3 - o)
+	I.append(base + 2 + o)
 
 
 ## An outline drawn along a path (mouldings, clapboards, half logs, rolls of plaster). frames: [place, A, B] each; the
 ## outline's points (a, b) lie at place + A * a + B * b. Going along the outline, the outside is on its right
 ## (a to the right, b up). smooth: rounded shading. vs: UV.y of the start and end of each side of the outline
-## (shingle rows: 2 + row, and up to 1 more at the row's top); else the grain runs along the path.
-func add_sweep(frames: Array, line: PackedVector2Array, col: Color, mat := OLDWOOD, smooth := false, caps := false, vs := PackedFloat32Array()) -> void:
+## (shingle rows: 2 + row, and up to 1 more at the row's top; bricks: 2); else timber's grain runs along the path.
+## tones: how light each point of the outline is (1 = col).
+func add_sweep(frames: Array, line: PackedVector2Array, col: Color, mat := OLDWOOD, smooth := false, caps := false, vs := PackedFloat32Array(), tones := PackedFloat32Array()) -> void:
 	var up := Vector3(0, lift, 0)
 	var n := line.size()
+	var count := frames.size()
 	var pts := PackedVector3Array()
 	for f: Array in frames:
 		var o: Vector3 = f[0] + up
@@ -422,69 +494,89 @@ func add_sweep(frames: Array, line: PackedVector2Array, col: Color, mat := OLDWO
 		var fb: Vector3 = f[2]
 		for v in line:
 			pts.append(o + fa * v.x + fb * v.y)
-	var g := grain((frames[frames.size() - 1][0] as Vector3) - (frames[0][0] as Vector3))
-	var mx := mat * 10 + 0.5
-	var uv := Vector2(mx, g)
+	var uv := Vector2(mat * 10 + 0.5, _grained((frames[count - 1][0] as Vector3) - (frames[0][0] as Vector3), mat))
 	var out := PackedVector2Array()   # which way each side of the outline faces
 	for j in n - 1:
 		var d := line[j + 1] - line[j]
 		out.append(Vector2(d.y, -d.x).normalized())
+	var cols := PackedColorArray()
+	for j in n:
+		cols.append(col if tones.is_empty() else Color(col.r * tones[j], col.g * tones[j], col.b * tones[j]))
 	# (which way round the triangles go is the same all along: worked out on the first side that has a size)
 	var turn := 0.0
 	for j in n - 1:
 		turn = (pts[j + 1] - pts[j]).cross(pts[j + n] - pts[j]).dot((frames[0][1] as Vector3) * out[j].x + (frames[0][2] as Vector3) * out[j].y)
 		if absf(turn) > 1e-9:
 			break
+	var w := 1 if turn > 0.0 else 0
 	if smooth:
 		var base := P.size()
-		for i in frames.size():
+		var round_n := PackedVector2Array()
+		for j in n:
+			var o2 := out[mini(j, n - 2)] + out[maxi(j - 1, 0)]
+			if n > 3 and (j == 0 or j == n - 1) and line[0].is_equal_approx(line[n - 1]):   # a closed outline
+				o2 = out[0] + out[n - 2]
+			round_n.append(o2)
+		P.append_array(pts)
+		for i in count:
+			var fa: Vector3 = frames[i][1]
+			var fb: Vector3 = frames[i][2]
 			for j in n:
-				var o2 := out[mini(j, n - 2)] + out[maxi(j - 1, 0)]
-				if n > 3 and (j == 0 or j == n - 1) and line[0].is_equal_approx(line[n - 1]):   # a closed outline
-					o2 = out[0] + out[n - 2]
-				_point(pts[i * n + j], ((frames[i][1] as Vector3) * o2.x + (frames[i][2] as Vector3) * o2.y).normalized(), col, uv)
-		for i in frames.size() - 1:
+				N.append((fa * round_n[j].x + fb * round_n[j].y).normalized())
+				U.append(uv)
+			C.append_array(cols)
+		for i in count - 1:
 			for j in n - 1:
 				var a := base + i * n + j
-				if turn > 0.0:
-					I.append_array([a, a + n, a + 1, a + 1, a + n, a + n + 1])
-				else:
-					I.append_array([a, a + 1, a + n, a + 1, a + n + 1, a + n])
+				I.append(a)
+				I.append(a + (n if w else 1))
+				I.append(a + (1 if w else n))
+				I.append(a + 1)
+				I.append(a + n + 1 - w)
+				I.append(a + n + w)
 	else:
-		for i in frames.size() - 1:
+		for i in count - 1:
 			for j in n - 1:
 				var a := i * n + j
-				var nn := (pts[a + 1] - pts[a]).cross(pts[a + n] - pts[a])
+				var p := pts[a]
+				var q := pts[a + 1]
+				var nn := (q - p).cross(pts[a + n] - p)
 				if nn.length_squared() < 1e-14:
-					nn = (pts[a + 1] - pts[a]).cross(pts[a + n + 1] - pts[a])
-				nn = nn.normalized() * signf(turn)
+					nn = (q - p).cross(pts[a + n + 1] - p)
+				nn = nn.normalized() * (1.0 if w else -1.0)
 				var base := P.size()
-				var u0 := uv
-				var u1 := uv
-				if not vs.is_empty():
-					u0.y = vs[j * 2]
-					u1.y = vs[j * 2 + 1]
-				_point(pts[a], nn, col, u0)
-				_point(pts[a + 1], nn, col, u1)
-				_point(pts[a + n], nn, col, u0)
-				_point(pts[a + n + 1], nn, col, u1)
-				if turn > 0.0:
-					I.append_array([base, base + 2, base + 1, base + 1, base + 2, base + 3])
-				else:
-					I.append_array([base, base + 1, base + 2, base + 1, base + 3, base + 2])
+				P.append(p)
+				P.append(q)
+				P.append(pts[a + n])
+				P.append(pts[a + n + 1])
+				for k in 4:
+					N.append(nn)
+					C.append(cols[j + k % 2])
+					U.append(uv if vs.is_empty() else Vector2(uv.x, vs[j * 2 + k % 2]))
+				I.append(base)
+				I.append(base + 1 + w)
+				I.append(base + 2 - w)
+				I.append(base + 1)
+				I.append(base + 3 - w)
+				I.append(base + 2 + w)
 	if caps:
-		var last := frames.size() - 1
+		var last := count - 1
 		for e in [[0, 1], [last, last - 1]]:
 			var d: Vector3 = ((frames[e[0]][0] as Vector3) - (frames[e[1]][0] as Vector3)).normalized()
 			var c := P.size()
 			var o: int = e[0] * n
 			for j in n:
-				_point(pts[o + j], d, col, uv)
+				P.append(pts[o + j])
+				N.append(d)
+				C.append(col)
+				U.append(uv)
 			for j in range(1, n - 1):
 				var cr := (pts[o + j] - pts[o]).cross(pts[o + j + 1] - pts[o]).dot(d)
 				if absf(cr) > 1e-9:
-					I.append_array([c, c + j + 1, c + j] if cr > 0.0 else [c, c + j, c + j + 1])
-
+					var q := 1 if cr > 0.0 else 0
+					I.append(c)
+					I.append(c + j + q)
+					I.append(c + j + 1 - q)
 
 ## A board sawn to shape: the space between two lines of points `top` and `low` (the same number, left to right, x along U
 ## and y along V from o), front face at o, `thick` deep the other way from N.

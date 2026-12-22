@@ -267,6 +267,9 @@ static func _style(b: Dictionary, lk: Array) -> Dictionary:
 	if wood:
 		kind = CLAP if roll < 0.45 else (LOGS if roll < 0.7 else BATTEN)
 	var col: Color = lk[1]
+	var solid: bool = not b.get("hollow", false)   # a town wall
+	if solid and wood:
+		kind = LOGS
 	if kind == LOGS:   # logs are never painted
 		col = [Color(0.5, 0.34, 0.22), Color(0.44, 0.33, 0.25), Color(0.58, 0.42, 0.27)][g.randi() % 3]
 	var trim: Color = TRIMS[g.randi() % TRIMS.size()] if kind == CLAP or kind == BATTEN else (TRIM if kind == LOGS else Color(0.4, 0.27, 0.17))
@@ -274,7 +277,7 @@ static func _style(b: Dictionary, lk: Array) -> Dictionary:
 		trim = TRIM if col.get_luminance() > 0.35 else TRIMS[1]
 	return {"kind": kind, "wood": wood, "col": col, "trim": trim, "fr": float(FRONT[kind]), "g": g,
 		"head": g.randi() % 3, "eave": g.randi() % 2, "brick": g.randf() < 0.45, "awning": g.randi() % 3, "door": g.randi() % 3,
-		"front": g.randi() % 3, "gate": b.get("gate", false) and not b.get("hollow", false)}
+		"front": g.randi() % 3, "gate": solid}
 
 
 static func build(lv: Level, bx: Boxes, glow: Boxes, looks: Dictionary, comps: Array) -> void:
@@ -364,9 +367,16 @@ static func _bar(bx: Boxes, a: Vector3, b: Vector3, r0: float, r1: float, col: C
 		to.lift = 0.0
 
 
-static func _sweep(bx: Boxes, frames: Array, line: PackedVector2Array, col: Color, m := Boxes.OLDWOOD, smooth := false, caps := false, vs := PackedFloat32Array()) -> void:
+static func _sweep(bx: Boxes, frames: Array, line: PackedVector2Array, col: Color, m := Boxes.OLDWOOD, smooth := false, caps := false, vs := PackedFloat32Array(), tones := PackedFloat32Array()) -> void:
 	var to := _tile(bx, frames[frames.size() / 2][0])
-	to.add_sweep(frames, line, col, m, smooth, caps, vs)
+	to.add_sweep(frames, line, col, m, smooth, caps, vs, tones)
+	if to != bx:
+		to.lift = 0.0
+
+
+static func _turn(bx: Boxes, c: Vector3, profile: Array, col: Color, m := Boxes.OLDWOOD, sides := 10) -> void:
+	var to := _tile(bx, c)
+	to.add_turned(c, profile, col, m, sides)
 	if to != bx:
 		to.lift = 0.0
 
@@ -608,7 +618,9 @@ static func _clad(lv: Level, bx: Boxes, b: Dictionary, openings: Dictionary, hol
 					for e: Array in _cut(run, hs, y, minf(y + ROW, 2.72)):
 						var o0 := lerpf(fr, 0.006, (e[2] - y) / ROW)
 						var o1 := lerpf(fr, 0.006, (e[3] - y) / ROW)
-						_sweep(bx, _path(run, e[0], e[1]), PackedVector2Array([Vector2(-0.01, e[2]), Vector2(o0, e[2]), Vector2(o1, e[3])]), _hue(g, col, 0.07))
+						var x := lerpf(0.0, 0.8, minf(1.0, (e[3] - e[2]) / 0.2))   # (darker at its top, under the lap of the next board)
+						_sweep(bx, _path(run, e[0], e[1]), PackedVector2Array([Vector2(-0.01, e[2]), Vector2(o0, e[2]), Vector2(lerpf(o0, o1, x), lerpf(e[2], e[3], x)), Vector2(o1, e[3])]),
+							_hue(g, col, 0.07), Boxes.OLDWOOD, false, false, PackedFloat32Array(), PackedFloat32Array([0.4, 1.06, 1.0, 0.58 if e[3] > y + ROW - 0.01 else 0.9]))
 			LOGS:
 				var shift := 0.0 if run.s < 2 else ROW / 2.0   # (the logs of the two directions lie half a log apart, and cross at the corners)
 				for k in 12:
@@ -621,7 +633,8 @@ static func _clad(lv: Level, bx: Boxes, b: Dictionary, openings: Dictionary, hol
 						for j in 5:
 							var y := lerpf(e[2], e[3], j / 4.0)
 							line.append(Vector2(sqrt(maxf(0.0, 0.0182 - (y - mid) * (y - mid))) - 0.06, y))
-						_sweep(bx, [[run.p + run.t * e[0], run.n, Vector3.UP], [run.p + run.t * e[1], run.n, Vector3.UP]], line, tone, Boxes.OLDWOOD, true)
+						_sweep(bx, [[run.p + run.t * e[0], run.n, Vector3.UP], [run.p + run.t * e[1], run.n, Vector3.UP]], line, tone, Boxes.OLDWOOD, true, false, PackedFloat32Array(),
+							PackedFloat32Array([0.5, 0.95, 1.05, 1.0, 0.62]))
 					if mid > 2.62:
 						continue
 					for e in [[run.m0, run.p, -1.0], [run.m1, run.p + run.t * run.len, 1.0]]:   # its ends, past the corners
@@ -648,7 +661,8 @@ static func _clad(lv: Level, bx: Boxes, b: Dictionary, openings: Dictionary, hol
 		if st.kind != LOGS:   # a foot: bricks, or a wide board
 			var foot := PackedVector2Array([Vector2(fr + 0.035, -0.05), Vector2(fr + 0.035, 0.24), Vector2(0.0, 0.28)])
 			for e: Array in _cut(run, hs, 0.0, 0.24):
-				_sweep(bx, _path(run, e[0], e[1]), foot, _hue(g, BRICK, 0.08) if st.brick else Boxes.dark(col, 0.6), Boxes.PLASTER if st.brick else Boxes.OLDWOOD, false, true)
+				_sweep(bx, _path(run, e[0], e[1]), foot, _hue(g, BRICK, 0.08) if st.brick else Boxes.dark(col, 0.6), Boxes.PLASTER if st.brick else Boxes.OLDWOOD, false, true,
+					PackedFloat32Array([2.0, 2.0, 2.0, 2.0]) if st.brick else PackedFloat32Array())
 		_eave(bx, run, st)
 
 
@@ -687,7 +701,7 @@ static func _palisade(bx: Boxes, run: Dictionary, st: Dictionary) -> void:
 		var y := g.randf_range(2.95, 3.12)
 		var at: Vector3 = run.p + run.t * ((k + 0.5) * run.len / count) - run.n * 0.05
 		var tone := _hue(g, RAW, 0.14)
-		_sweep(bx, [[at - Vector3.UP * 0.05, run.n * r * 1.04, run.t * r * 1.04], [at + Vector3.UP * y, run.n * r, run.t * r]], half, tone, Boxes.OLDWOOD, true)
+		_sweep(bx, [[at - Vector3.UP * 0.05, run.n * r * 1.04, run.t * r * 1.04], [at + Vector3.UP * y, run.n * r, run.t * r]], half, tone, Boxes.OLDWOOD, true, false, PackedFloat32Array(), PackedFloat32Array([0.5, 0.95, 1.06, 0.95, 0.5]))
 		_bar(bx, at + Vector3.UP * (y - 0.01), at + Vector3.UP * (y + g.randf_range(0.17, 0.26)), r, 0.012, Boxes.dark(tone, 1.25), Boxes.OLDWOOD, 7, 0)
 	for y in [0.75, 2.2]:   # rails lashed across
 		_bar(bx, run.p + run.n * 0.1 + Vector3.UP * (y + 0.03 * run.s), run.p + run.n * 0.1 + run.t * run.len + Vector3.UP * (y + 0.03 * run.s), 0.055, 0.05, Boxes.dark(RAW, 0.75), Boxes.OLDWOOD, 7)
@@ -798,7 +812,7 @@ static func _door_frame(bx: Boxes, fo: Dictionary, st: Dictionary, dw: float, to
 static func _door_leaf(bx: Boxes, f: Dictionary, u: float, o: float, w: float, st: Dictionary, col: Color) -> void:
 	var dk := Boxes.dark(col, 0.74)
 	bx.sharp = true
-	_fb(bx, f, u, 1.03, o, 0.022, 2.03, w - 0.02, dk if st.door != 1 else col, Boxes.OLDWOOD if st.door != 1 else Boxes.PLANKS)
+	_fb(bx, f, u, 1.03, o, 0.022, 2.0, w - 0.02, dk if st.door != 1 else col, Boxes.OLDWOOD if st.door != 1 else Boxes.PLANKS)
 	bx.sharp = false
 	var e := w / 2.0
 	if st.door == 1:   # upright boards on three battens and a brace
@@ -820,7 +834,7 @@ static func _door_leaf(bx: Boxes, f: Dictionary, u: float, o: float, w: float, s
 			_fb(bx, f, u, 0.525, o, 0.034, 0.4, w - 0.34, Boxes.dark(col, 0.9), Boxes.OLDWOOD)
 	# iron strap hinges by the frame and a brass knob at the other end
 	for y in [0.45, 1.66]:
-		_fs(bx, f, u, y, o + e - 0.13, 0.062, 0.035, 0.26, IRON, Boxes.METAL)
+		_fs(bx, f, u, y, o + e - 0.15, 0.062, 0.035, 0.25, IRON, Boxes.METAL)
 	_bar(bx, _pt(f, u - 0.075, 0.99, o - e + 0.06), _pt(f, u + 0.075, 0.99, o - e + 0.06), 0.027, 0.027, Color(0.75, 0.57, 0.28), Boxes.BRASS, 8)
 	_fs(bx, f, u, 0.97, o - e + 0.06, 0.06, 0.13, 0.045, IRON, Boxes.METAL)
 
@@ -829,9 +843,9 @@ static func _door_leaf(bx: Boxes, f: Dictionary, u: float, o: float, w: float, s
 static func _wall_lantern(bx: Boxes, glow: Boxes, f: Dictionary) -> void:
 	_bar(bx, _pt(f, 0.5, 2.14, -0.01), _pt(f, 0.5, 2.17, 0.16), 0.012, 0.012, IRON, Boxes.METAL, 6)
 	var c := _pt(f, 0.5, 0.0, 0.135)
-	bx.add_loft(Boxes.lathe(c, [[2.06, 0.06], [2.085, 0.05], [2.13, 0.018], [2.17, 0.012]], IRON, Boxes.METAL, 8))
-	bx.add_loft(Boxes.lathe(c, [[1.86, 0.05], [1.9, 0.055], [1.915, 0.035]], IRON, Boxes.METAL, 8))
-	glow.add_loft(Boxes.lathe(c, [[1.912, 0.032], [1.96, 0.045], [2.02, 0.044], [2.062, 0.03]], LIT, 0, 8))
+	_turn(bx, c, [[2.06, 0.06], [2.085, 0.05], [2.13, 0.018], [2.17, 0.012]], IRON, Boxes.METAL, 8)
+	_turn(bx, c, [[1.86, 0.05], [1.9, 0.055], [1.915, 0.035]], IRON, Boxes.METAL, 8)
+	_turn(glow, c, [[1.912, 0.032], [1.96, 0.045], [2.02, 0.044], [2.062, 0.03]], LIT, 0, 8)
 	for k in 3:
 		var d := Vector3(cos(k * TAU / 3.0 + 0.4), 0, sin(k * TAU / 3.0 + 0.4)) * 0.05
 		_bar(bx, c + d + Vector3.UP * 1.9, c + d + Vector3.UP * 2.07, 0.005, 0.005, IRON, Boxes.METAL, 4, 0)
@@ -923,13 +937,14 @@ static func _chimney(bx: Boxes, p: Vector3, st: Dictionary) -> void:
 	if st.kind == MUD:
 		bx.add_loft(Boxes.loft([[p.x, p.y - 0.02, p.z, 0.56, 0.56], [p.x, p.y + 0.12, p.z, 0.49, 0.49], [p.x, p.y + 0.72, p.z, 0.42, 0.42], [p.x, p.y + 0.8, p.z, 0.5, 0.5],
 			[p.x, p.y + 0.9, p.z, 0.48, 0.48], [p.x, p.y + 0.94, p.z, 0.4, 0.4]], Boxes.dark(st.col, 0.92), Boxes.PLASTER, 4.0, 12))
-		bx.add_loft(Boxes.lathe(p, [[0.9, 0.11], [1.0, 0.13], [1.12, 0.1], [1.15, 0.12]], Color(0.62, 0.33, 0.2), Boxes.PLASTER, 10))
+		_turn(bx, p, [[0.9, 0.11], [1.0, 0.13], [1.12, 0.1], [1.15, 0.12]], Color(0.62, 0.33, 0.2), Boxes.PLASTER, 10)
 	elif st.brick or st.kind == LOGS:
 		var line := func(r: float) -> PackedVector2Array:   # a square outline, its outside to the right
 			return PackedVector2Array([Vector2(-r, -r), Vector2(r, -r), Vector2(r, r), Vector2(-r, r), Vector2(-r, -r)])
 		var col: Color = BRICK if st.brick else Color(0.52, 0.45, 0.39)
 		for q in [[-0.02, 0.84, 0.21], [0.84, 0.91, 0.24], [0.91, 0.99, 0.275]]:
-			_sweep(bx, [[p + Vector3.UP * q[0], Vector3.RIGHT, Vector3.BACK], [p + Vector3.UP * q[1], Vector3.RIGHT, Vector3.BACK]], line.call(q[2]), col, Boxes.PLASTER, false, true)
+			_sweep(bx, [[p + Vector3.UP * q[0], Vector3.RIGHT, Vector3.BACK], [p + Vector3.UP * q[1], Vector3.RIGHT, Vector3.BACK]], line.call(q[2]), col, Boxes.PLASTER, false, true,
+				PackedFloat32Array([2, 2, 2, 2, 2, 2, 2, 2]))
 		_bar(bx, p + Vector3.UP * 0.98, p + Vector3.UP * 1.15, 0.1, 0.085, Color(0.55, 0.3, 0.2), Boxes.PLASTER, 9, 0)
 		_bar(bx, p + Vector3.UP * 0.99, p + Vector3.UP * 1.14, 0.08, 0.07, Color(0.08, 0.07, 0.06), Boxes.PLAIN, 9, 2)
 	else:
@@ -941,7 +956,7 @@ static func _pipe_top(bx: Boxes, p: Vector3, h: float, r: float) -> void:
 	_bar(bx, p + Vector3.UP * 0.03, p + Vector3.UP * 0.1, r * 2.2, r * 1.3, Boxes.dark(IRON, 0.9), Boxes.METAL, 9)   # flashing
 	_bar(bx, p, p + Vector3.UP * h, r, r, IRON, Boxes.METAL, 9)
 	_bar(bx, p + Vector3.UP * h * 0.5, p + Vector3.UP * (h * 0.5 + 0.05), r + 0.01, r + 0.01, Boxes.dark(IRON, 0.8), Boxes.METAL, 9)
-	bx.add_loft(Boxes.lathe(p, [[h + 0.05, r * 2.1], [h + 0.07, r * 2.0], [h + 0.15, r * 0.4]], Color(0.3, 0.24, 0.2), Boxes.METAL, 9))
+	_turn(bx, p, [[h + 0.05, r * 2.1], [h + 0.07, r * 2.0], [h + 0.15, r * 0.4]], Color(0.3, 0.24, 0.2), Boxes.METAL, 9)
 	for k in 3:
 		var d := Vector3(cos(k * TAU / 3.0), 0, sin(k * TAU / 3.0)) * r * 0.9
 		_bar(bx, p + d + Vector3.UP * (h - 0.03), p + d + Vector3.UP * (h + 0.07), 0.007, 0.007, IRON, Boxes.METAL, 4, 0)
@@ -1053,9 +1068,10 @@ static func _false_fronts(lv: Level, bx: Boxes, comps: Array, looks: Dictionary)
 			for q in [Vector2(-1, -1), Vector2(1, -1), Vector2(1, 1), Vector2(-1, 1), Vector2(-1, -1)]:
 				frames.append([_pt(f, q.x * w / 2.0, y + q.y * 0.25, 0.0), (f.t as Vector3) * q.x + Vector3.UP * q.y, f.n])
 			_sweep(bx, frames, PackedVector2Array([Vector2(0.035, 0.02), Vector2(0.02, 0.092), Vector2(-0.025, 0.085), Vector2(-0.03, 0.05)]), st.trim)
-			var word: String = WORDS[int(st.g.randi()) % WORDS.size()]
+			var words: Array = ["NO GUNS", "PAY TOLL", "KEEP OUT"] if st.gate else WORDS
+			var word: String = words[int(st.g.randi()) % words.size()]
 			while word.length() > side.size() * 3:
-				word = WORDS[int(st.g.randi()) % WORDS.size()]
+				word = words[int(st.g.randi()) % words.size()] if not st.gate else "TOLL"
 			_text(bx, f, word, 0.0, y, 0.071, w - 0.24, 0.28, _ink(board))
 
 
@@ -1138,7 +1154,7 @@ static func _hollow(lv: Level, bx: Boxes, glow: Boxes, b: Dictionary, lk: Array,
 			if run.s < 2:
 				for q in [[run.m0, 0], [run.m1, 1]]:
 					if q[0]:
-						ends[run.s][q[1]] = ROUND
+						ends[run.s][q[1]] = ROUND - 0.012   # (a sliver under the bend: not in the plane of the side wall's face)
 						var o: Vector3 = run.p + run.t * (ROUND if q[1] == 0 else run.len - ROUND) - run.n * ROUND
 						var frames := []
 						for k in 5:
@@ -1215,9 +1231,9 @@ static func _hollow(lv: Level, bx: Boxes, glow: Boxes, b: Dictionary, lk: Array,
 ## A hanging oil lamp: tin shade, glass, brass bowl.
 static func _lamp(bx: Boxes, glow: Boxes, p: Vector3) -> void:
 	_bar(bx, p + Vector3.UP * 0.2, p + Vector3.UP * 0.6, 0.008, 0.008, IRON, Boxes.METAL, 4, 0)
-	bx.add_loft(Boxes.lathe(p, [[0.1, 0.2], [0.115, 0.2], [0.17, 0.09], [0.22, 0.035]], Color(0.24, 0.3, 0.26), Boxes.METAL, 12))
-	glow.add_loft(Boxes.lathe(p, [[-0.09, 0.035], [-0.04, 0.062], [0.03, 0.055], [0.1, 0.035]], LIT, 0, 10))
-	bx.add_loft(Boxes.lathe(p, [[-0.2, 0.03], [-0.18, 0.07], [-0.13, 0.075], [-0.085, 0.036]], Color(0.68, 0.5, 0.24), Boxes.BRASS, 10))
+	_turn(bx, p, [[0.1, 0.2], [0.115, 0.2], [0.17, 0.09], [0.22, 0.035]], Color(0.24, 0.3, 0.26), Boxes.METAL, 12)
+	_turn(glow, p, [[-0.09, 0.035], [-0.04, 0.062], [0.03, 0.055], [0.1, 0.035]], LIT, 0, 10)
+	_turn(bx, p, [[-0.2, 0.03], [-0.18, 0.07], [-0.13, 0.075], [-0.085, 0.036]], Color(0.68, 0.5, 0.24), Boxes.BRASS, 10)
 	for sd in [-1.0, 1.0]:
 		_bar(bx, p + Vector3(sd * 0.075, -0.14, 0), p + Vector3(sd * 0.09, 0.13, 0), 0.006, 0.006, IRON, Boxes.METAL, 4, 0)
 
@@ -1431,14 +1447,14 @@ static func _furnish(lv: Level, bx: Boxes, glow: Boxes, b: Dictionary, rng: Rand
 			bx.add(p + Vector3(0, 0.69, sd * 0.235), Vector3(0.78, 0.09, 0.03), Boxes.dark(wood, 0.75), Boxes.OLDWOOD)
 			bx.add(p + Vector3(sd * 0.395, 0.692, 0), Vector3(0.03, 0.09, 0.44), Boxes.dark(wood, 0.75), Boxes.OLDWOOD)
 			for lz in [-0.235, 0.235]:
-				bx.add_loft(Boxes.lathe(p + Vector3(sd * 0.395, 0, lz), [[0.02, 0.018], [0.1, 0.028], [0.3, 0.034], [0.5, 0.026], [0.56, 0.038], [0.735, 0.038]], Boxes.dark(wood, 0.82), Boxes.OLDWOOD, 7))
+				_turn(bx, p + Vector3(sd * 0.395, 0, lz), [[0.02, 0.018], [0.1, 0.028], [0.3, 0.034], [0.5, 0.026], [0.56, 0.038], [0.735, 0.038]], Boxes.dark(wood, 0.82), Boxes.OLDWOOD, 7)
 		_col_box(lv, p + Vector3(0, 0.39, 0), Vector3(0.95, 0.78, 0.6))
 		for sx in [-1.0, 1.0]:
 			var cp := p + Vector3(sx * 0.68, 0, rng.randf_range(-0.1, 0.1))
 			_chair(bx, cp, sx, _hue(g, wood, 0.12))
 		# a bottle and a lamp-glint on the table
 		_bottle(bx, p + Vector3(0.2, 0.785, 0.05), 0.24, Color(0.2, 0.35, 0.18))
-		bx.add_loft(Boxes.lathe(p + Vector3(-0.12, 0.785, -0.1), [[0.0, 0.036], [0.075, 0.042], [0.08, 0.036], [0.02, 0.03]], Color(0.6, 0.58, 0.54), Boxes.METAL, 8))   # a tin mug
+		_turn(bx, p + Vector3(-0.12, 0.785, -0.1), [[0.0, 0.036], [0.075, 0.042], [0.08, 0.036], [0.02, 0.03]], Color(0.6, 0.58, 0.54), Boxes.METAL, 8)   # a tin mug
 	# things against the walls: [what, needs no window behind it]
 	var items := ["cot", "shelf", "stove", "barrel"]
 	_shuffle(items, rng)
@@ -1477,16 +1493,16 @@ static func _furnish(lv: Level, bx: Boxes, glow: Boxes, b: Dictionary, rng: Rand
 						if hgt > 0.16:
 							_bottle(bx, at, hgt * 1.2, bc)
 						else:   # a crock or a tin
-							bx.add_loft(Boxes.lathe(at, [[0.0, 0.036], [hgt * 0.3, 0.05], [hgt * 0.75, 0.047], [hgt * 0.86, 0.034], [hgt, 0.04]], Boxes.dark(bc, 1.3), Boxes.PLASTER, 8))
+							_turn(bx, at, [[0.0, 0.036], [hgt * 0.3, 0.05], [hgt * 0.75, 0.047], [hgt * 0.86, 0.034], [hgt, 0.04]], Boxes.dark(bc, 1.3), Boxes.PLASTER, 8)
 				for u in [-0.42, 0.42]:
-					_fb(bx, fi, u, 0.85, 0.165, 0.04, 1.7, 0.33, Boxes.dark(wood, 0.8), Boxes.OLDWOOD)
+					_fb(bx, fi, u, 0.85, 0.172, 0.04, 1.7, 0.33, Boxes.dark(wood, 0.8), Boxes.OLDWOOD)
 				var crest := PackedVector2Array()   # a sawn board along the top
 				var under := PackedVector2Array()
 				for k in 9:
 					crest.append(Vector2((k - 4) * 0.11, 1.75 + 0.07 * cos((k - 4) * 0.55)))
 					under.append(Vector2((k - 4) * 0.11, 1.69))
 				_slab(bx, crest, under, fi, 0.345, 0.03, Boxes.dark(wood, 0.9))
-				_fb(bx, fi, 0, 0.85, 0.02, 0.8, 1.64, 0.02, Boxes.dark(wood, 0.6), Boxes.PLANKS)
+				_fb(bx, fi, 0, 0.85, 0.034, 0.8, 1.64, 0.02, Boxes.dark(wood, 0.6), Boxes.PLANKS)
 				var pos: Vector3 = fi.c + fi.n * 0.16 + Vector3.UP * 0.85
 				var t: Vector3 = fi.t
 				var n: Vector3 = fi.n
@@ -1613,7 +1629,7 @@ static func _chair(bx: Boxes, cp: Vector3, sx: float, col: Color) -> void:
 
 ## A bottle standing at p, h high.
 static func _bottle(bx: Boxes, p: Vector3, h: float, col: Color) -> void:
-	bx.add_loft(Boxes.lathe(p, [[0.0, 0.032], [h * 0.55, 0.034], [h * 0.72, 0.014], [h * 0.93, 0.012], [h * 0.94, 0.017], [h, 0.015]], col, Boxes.METAL, 8))
+	_turn(bx, p, [[0.0, 0.032], [h * 0.55, 0.034], [h * 0.72, 0.014], [h * 0.93, 0.012], [h * 0.94, 0.017], [h, 0.015]], col, Boxes.METAL, 8)
 
 
 ## A bed along the wall: turned posts, a sawn headboard, a straw mattress, a pillow and a blanket.
@@ -1624,7 +1640,7 @@ static func _cot(bx: Boxes, fi: Dictionary, wood: Color, g: RandomNumberGenerato
 		for o: float in [0.055, 0.785]:
 			var h := 0.82 if u < 0.0 else 0.56
 			_bar(bx, _pt(fi, u, 0.02, o), _pt(fi, u, h, o), 0.026, 0.03, dk, Boxes.OLDWOOD, 7, 0)
-			bx.add_loft(Boxes.lathe(_pt(fi, u, h - 0.005, o), [[0.0, 0.018], [0.03, 0.04], [0.06, 0.03], [0.075, 0.01]], wood, Boxes.OLDWOOD, 7))
+			_turn(bx, _pt(fi, u, h - 0.005, o), [[0.0, 0.018], [0.03, 0.04], [0.06, 0.03], [0.075, 0.01]], wood, Boxes.OLDWOOD, 7)
 	for q in [[-0.445, 0.38, 0.66, 0.13], [0.445, 0.24, 0.44, 0.05]]:   # head and foot board
 		var top := PackedVector2Array()
 		var low := PackedVector2Array()
@@ -1649,7 +1665,7 @@ static func _stove(bx: Boxes, glow: Boxes, fi: Dictionary) -> void:
 	for k in 4:   # bowed legs
 		var d := Vector3(cos(k * PI / 2.0 + PI / 4.0), 0, sin(k * PI / 2.0 + PI / 4.0))
 		_bar(bx, p + d * 0.27 + Vector3.UP * 0.02, p + d * 0.17 + Vector3.UP * 0.2, 0.018, 0.03, IRON, Boxes.METAL, 6)
-	bx.add_loft(Boxes.lathe(p, [[0.15, 0.2], [0.18, 0.235], [0.22, 0.235], [0.24, 0.2], [0.33, 0.225], [0.45, 0.25], [0.57, 0.225], [0.66, 0.185], [0.68, 0.215], [0.72, 0.215], [0.74, 0.18], [0.79, 0.07], [0.8, 0.066]], IRON, Boxes.METAL, 14))
+	_turn(bx, p, [[0.15, 0.2], [0.18, 0.235], [0.22, 0.235], [0.24, 0.2], [0.33, 0.225], [0.45, 0.25], [0.57, 0.225], [0.66, 0.185], [0.68, 0.215], [0.72, 0.215], [0.74, 0.18], [0.79, 0.07], [0.8, 0.066]], IRON, Boxes.METAL, 14)
 	_fb(bx, fi, 0, 0.45, 0.35 + 0.235, 0.2, 0.2, 0.05, Boxes.dark(IRON, 0.8), Boxes.METAL)   # its door
 	_fb(glow, fi, 0, 0.44, 0.35 + 0.2635, 0.13, 0.07, 0.01, Color(1.0, 0.4, 0.12))   # embers behind the grate
 	for k in 4:
