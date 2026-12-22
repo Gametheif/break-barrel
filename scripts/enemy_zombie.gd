@@ -491,7 +491,8 @@ class Shamble extends BodyAnim:
 			_leg(i, hang.lerp(edge, over), 0.0, -0.5 * (1.0 - over))
 		_write()
 
-## Grey-green skin, sunken dead eyes, a slack mouth, torn and faded clothes, a battered hat or none.
+
+## Grey-green skin, sunken dead eyes, a slack jaw, torn and faded clothes, a battered hat or none.
 func _build_meshes() -> Dictionary:
 	var skin: Color = Boxes.jit(SKINS_Z.pick_random(), 0.04)
 	var shirt: Color = (SHIRTS.pick_random() as Color).lerp(Color(0.42, 0.42, 0.37), 0.55).darkened(0.25)
@@ -500,44 +501,76 @@ func _build_meshes() -> Dictionary:
 	var pants: Color = (PANTS.pick_random() as Color).lerp(Color(0.3, 0.3, 0.27), 0.4).darkened(0.2)
 	var hair: Color = (HAIRS.pick_random() as Color).lerp(Color(0.4, 0.4, 0.36), 0.4)
 	var dirt := Color(0.36, 0.27, 0.19)
-	var body := [
-		[0, 0.87, 0, 0.4, 0.07, 0.22, Boxes.dark(LEATHER, 0.8)], [0, 0.87, -0.115, 0.08, 0.055, 0.015, Boxes.dark(EBRASS, 0.6)], [0, 0.79, 0, 0.32, 0.1, 0.15, pants],
-		[0, 1.12, 0, 0.4, 0.46, 0.22, shirt],
-		# a rip across the chest showing grey ribs
-		[0.07, 1.06, -0.117, 0.14, 0.15, 0.012, skin], [0.07, 1.09, -0.126, 0.11, 0.014, 0.006, ROT], [0.07, 1.05, -0.126, 0.1, 0.014, 0.006, ROT],
-		[0.07, 1.01, -0.126, 0.08, 0.014, 0.006, ROT],
-		# grave dirt caked on
-		[-0.1, 0.98, -0.118, 0.12, 0.08, 0.01, dirt], [0.12, 1.24, 0.117, 0.1, 0.1, 0.01, dirt],
-		[0, 1.37, 0, 0.1, 0.06, 0.1, skin], [0, 1.5, 0, 0.24, 0.25, 0.23, skin],
-		# sunken sockets with pale pinprick eyes, a slack open mouth, a rotted cheek
-		[-0.055, 1.53, -0.117, 0.055, 0.045, 0.006, SOCKET], [0.055, 1.53, -0.117, 0.055, 0.045, 0.006, SOCKET],
-		[-0.055, 1.53, -0.122, 0.016, 0.016, 0.004, DEAD_EYE], [0.058, 1.528, -0.122, 0.014, 0.014, 0.004, DEAD_EYE],
-		[0, 1.5, -0.122, 0.035, 0.045, 0.02, Boxes.dark(skin, 0.85)],
-		[0, 1.432, -0.117, 0.11, 0.05, 0.008, SOCKET], [0, 1.452, -0.123, 0.08, 0.012, 0.004, Color(0.75, 0.7, 0.5)],
-		[0.09, 1.47, -0.118, 0.045, 0.06, 0.006, ROT],
-		# stringy hair
-		[0, 1.52, 0.1, 0.22, 0.17, 0.04, hair], [-0.12, 1.52, 0.03, 0.01, 0.12, 0.12, hair], [0.12, 1.55, 0.04, 0.01, 0.08, 0.1, hair],
-	]
-	# tatters hanging below the shirt's hem
-	for x in [-0.15, -0.06, 0.04, 0.14]:
-		if randf() < 0.75:
-			var l := randf_range(0.05, 0.12)
-			body.append([x + randf_range(-0.02, 0.02), 0.89 - l / 2.0, -0.106, 0.06, l, 0.012, torn])
-	if randf() < 0.6:   # what's left of a vest: one panel and the back
-		body.append_array([[-0.115, 1.12, -0.116, 0.14, 0.44, 0.015, vest], [0, 1.12, 0.116, 0.4, 0.44, 0.015, vest]])
+	var G_ := GAUNT
+	var body := torso_parts(G_, shirt, pants, skin, Boxes.dark(LEATHER, 0.75), Boxes.dark(EBRASS, 0.6))
+	# the shirt hangs open over grey ribs, its hem in rags over the belt
+	body.append(Skel.strip(G_, [[1.33, 0.0, 0.03], [1.25, 0.012, 0.055], [1.14, 0.03, 0.075], [1.05, 0.045, 0.062], [0.985, 0.05, 0.012]], 0.007, skin, Boxes.SKIN, false, 0.0))
+	for k in 4:
+		var y := 1.2 - k * 0.048
+		var ring := []
+		for x in [-0.03, 0.03, 0.085]:
+			var p := Skel.spot(G_, y - absf(x - 0.02) * 0.2, Skel.angle_at(G_, y, x), 0.008)
+			ring.append([p.x, p.y, p.z, 0.014, 0.015 if x == 0.03 else 0.008])
+		body.append(Boxes.loft(ring, Boxes.dark(skin, 1.12), Boxes.SKIN, 2.0, 5))
+	for sd in [-1.0, 1.0]:     # the torn edges
+		body.append(Skel.strip(G_, [[1.33, 0.035 * sd, 0.012], [1.25, 0.012 + 0.062 * sd, 0.012], [1.14, 0.03 + 0.082 * sd, 0.014], [1.05, 0.045 + 0.066 * sd, 0.012], [0.98, 0.05 + 0.015 * sd, 0.01]], 0.014, torn, Boxes.CLOTH, false, 0.008))
+	body.append(Skel.robe(G_, [[0.945, 0.02, 0.006], [0.895, 0.035, 0.026], [0.815, 0.05, 0.036]], 13, torn, 0.006, true, 0, Boxes.CLOTH, 0.035))
+	body.append(Skel.strip(G_, [[1.27, 0.1, 0.03], [1.2, 0.07, 0.06], [1.1, 0.06, 0.03]], 0.007, dirt, Boxes.CLOTH, true, 0.0))
+	if randf() < 0.6:   # what's left of a vest: one side of it
+		body.append(Skel.robe(G_, [[1.335, 0.075, 0.012], [1.25, 0.08, 0.016], [1.12, 0.09, 0.018], [1.0, 0.09, 0.02], [0.93, 0.08, 0.03]], 8, vest, 0.01, true, -1, Boxes.CLOTH, 0.03))
 	var hat_l := []
-	if randf() < 0.6:   # a battered hat, brim torn, crown dented
-		var hat: Color = (HATS.pick_random() as Color).lerp(Color(0.3, 0.29, 0.26), 0.4)
-		hat_l = [[0, -0.05, 0.02, 0.4, 0.025, 0.36, hat], [0, 0.03, 0, 0.24, 0.13, 0.23, hat], [0, -0.025, 0, 0.246, 0.03, 0.236, Boxes.dark(hat, 0.45)],
-			[0.06, 0.09, -0.04, 0.06, 0.012, 0.06, Boxes.dark(hat, 0.3)], [-0.15, -0.055, -0.15, 0.12, 0.02, 0.08, hat]]
+	if randf() < 0.6:   # a battered hat
+		hat_l = hat_parts((HATS.pick_random() as Color).lerp(Color(0.3, 0.29, 0.26), 0.4), "slouch", Color(-1, 0, 0), 0.94)
 	else:   # bare-headed: a few wisps on a grey scalp
-		hat_l = [[0, -0.06, 0.02, 0.2, 0.03, 0.16, Boxes.dark(skin, 0.9)], [-0.06, -0.05, 0.03, 0.05, 0.03, 0.12, hair], [0.07, -0.05, 0.06, 0.04, 0.03, 0.08, hair]]
-	var leg := [[0, -0.36, 0, 0.14, 0.58, 0.16, pants], [0, -0.68, 0, 0.13, 0.06, 0.15, Boxes.dark(pants, 0.8)],
-		[0, -0.77, -0.02, 0.145, 0.14, 0.22, Boxes.dark(LEATHER, 0.75)], [0.02, -0.5, -0.082, 0.06, 0.08, 0.006, dirt]]
-	var arm := [[0, -0.15, 0, 0.12, 0.3, 0.13, shirt], [0.03, -0.32, 0.02, 0.06, 0.06, 0.12, torn],
-		[0, -0.39, 0, 0.085, 0.22, 0.085, skin], [0, -0.52, 0, 0.1, 0.09, 0.1, skin], [0, -0.59, -0.02, 0.09, 0.07, 0.05, Boxes.dark(skin, 0.8)]]
-	var head := []
-	var torso := []
-	for b in body:
-		(head if float(b[1]) >= 1.39 else torso).append(b)
-	return {"body": torso, "head": head, "hat": hat_l, "leg": leg, "arm_l": arm, "arm_r": arm}
+		hat_l = [Boxes.loft([[0, -0.085, 0.012, 0.2, 0.216], [0, -0.05, 0.012, 0.15, 0.16], [0, -0.028, 0.01, 0.06, 0.07]], Boxes.dark(skin, 0.94), Boxes.SKIN, 2.3, 10),
+			Boxes.loft([[-0.04, -0.04, -0.05, 0.04, 0.02], [-0.07, -0.04, 0.03, 0.05, 0.022], [-0.08, -0.1, 0.1, 0.04, 0.014]], hair, 0, 2.2, 6),
+			Boxes.loft([[0.04, -0.034, -0.03, 0.03, 0.02], [0.07, -0.045, 0.05, 0.05, 0.022], [0.06, -0.12, 0.11, 0.03, 0.014]], hair, 0, 2.2, 6)]
+	var leg := [
+		Boxes.loft([[0, 0.05, 0, 0.12, 0.14], [0, 0.0, 0, 0.158, 0.176], [0, -0.1, -0.002, 0.152, 0.168], [0, -0.24, -0.004, 0.13, 0.142], [0, -0.33, -0.006, 0.122, 0.136], [0, -0.42, 0.002, 0.116, 0.128], [0, -0.5, 0.004, 0.122, 0.136]], pants, Boxes.CLOTH, 2.3, 10),
+		Skel.robe([[-0.47, 0.12, 0.134, 0.004], [-0.62, 0.142, 0.16, 0.004]], [[-0.47, 0.0, 0.0], [-0.55, 0.0, 0.004], [-0.615, 0.0, 0.004]], 9, Boxes.dark(pants, 0.85), 0.006, true, 0, Boxes.CLOTH, 0.03),
+		Boxes.loft([[0, -0.5, 0.002, 0.075, 0.085], [0, -0.66, 0.004, 0.066, 0.078]], skin, Boxes.SKIN, 2.2, 8),
+		Boxes.loft([[0, -0.35, -0.06, 0.08, 0.075], [0, -0.35, -0.08, 0.055, 0.05]], skin, Boxes.SKIN, 2.2, 7)]      # a bare knee
+	leg.append_array(leg_parts(pants, Boxes.dark(LEATHER, 0.75), 1.0, false).slice(1))
+	var arms := []
+	for sd in [-1.0, 1.0]:
+		var arm := [
+			Boxes.loft([[0, 0.05, 0, 0.05, 0.055], [0, 0.034, 0, 0.1, 0.104], [0, 0.0, 0, 0.122, 0.128], [0, -0.08, 0, 0.112, 0.118], [0, -0.17, 0, 0.1, 0.106], [0, -0.21, 0, 0.102, 0.108]], shirt, Boxes.CLOTH, 2.2, 10),
+			Skel.robe([[-0.19, 0.104, 0.11, 0.0], [-0.33, 0.122, 0.13, 0.0]], [[-0.19, 0.0, 0.0], [-0.235, 0.0, 0.004], [-0.3, 0.0, 0.004]], 8, torn, 0.006, true, 0, Boxes.CLOTH, 0.035),
+			Boxes.loft([[0, -0.17, 0, 0.07, 0.076], [0, -0.25, 0.004, 0.074, 0.08], [0, -0.33, 0, 0.066, 0.07], [0, -0.44, 0, 0.044, 0.05], [0, -0.47, 0, 0.046, 0.052]], skin, Boxes.SKIN, 2.3, 8),
+			Boxes.loft([[0, -0.46, 0, 0.044, 0.052], [0, -0.5, 0, 0.05, 0.088], [0, -0.535, -0.002, 0.044, 0.092], [0, -0.55, -0.002, 0.034, 0.08]], skin, Boxes.SKIN, 2.6, 8)]
+		for k in 4:      # bony fingers, half curled, dark nails
+			var z := -0.036 + k * 0.024
+			var l := 0.085 - absf(k - 1.3) * 0.012
+			arm.append(Boxes.loft([[0, -0.54, z, 0.02, 0.02], [sd * 0.006, -0.54 - l * 0.55, z * 1.15, 0.021, 0.021], [-sd * 0.014, -0.54 - l, z * 1.2, 0.014, 0.014], [-sd * 0.03, -0.548 - l, z * 1.2, 0.006, 0.006]], Boxes.dark(skin, 0.86), Boxes.SKIN, 2.0, 5))
+		arm.append(Boxes.loft([[-sd * 0.012, -0.485, -0.036, 0.022, 0.024], [-sd * 0.03, -0.53, -0.062, 0.02, 0.02], [-sd * 0.036, -0.562, -0.066, 0.008, 0.008]], Boxes.dark(skin, 0.86), Boxes.SKIN, 2.0, 5))
+		arms.append(arm)
+	return {"body": body, "head": _dead_head(skin, hair), "hat": hat_l, "leg": leg, "arm_l": arms[0], "arm_r": arms[1]}
+
+
+## A skull under tight skin: deep sockets, cheekbones, a hole for a nose, the jaw hanging open.
+static func _dead_head(skin: Color, hair: Color) -> Array:
+	var dk := Boxes.dark(skin, 0.82)
+	const SKULL := [[1.668, 0.07, 0.08, 0.01], [1.65, 0.145, 0.16, 0.008], [1.612, 0.196, 0.216, 0.005], [1.568, 0.208, 0.234, 0.0], [1.527, 0.2, 0.212, 0.008],
+		[1.495, 0.188, 0.21, 0.004], [1.465, 0.15, 0.196, 0.0], [1.45, 0.128, 0.18, 0.0]]
+	var tooth := Color(0.74, 0.69, 0.5)
+	var out := [Skel.trunk(SKULL, skin, Boxes.SKIN, 14, 2.5),
+		Boxes.loft([[0, 1.47, 0.0, 0.112, 0.16], [0, 1.405, -0.008, 0.108, 0.146]], SOCKET, 0, 2.4, 10),          # the open mouth
+		Boxes.loft([[0, 1.43, 0.022, 0.156, 0.09], [0, 1.4, 0.0, 0.158, 0.13], [0, 1.385, -0.018, 0.142, 0.162], [0, 1.362, -0.026, 0.108, 0.13], [0, 1.352, -0.03, 0.05, 0.06]], skin, Boxes.SKIN, 2.5, 12),
+		Boxes.loft([[0, 1.545, -0.106, 0.024, 0.024], [0, 1.515, -0.117, 0.022, 0.022], [0, 1.502, -0.112, 0.02, 0.014]], dk, Boxes.SKIN, 2.2, 6),
+		Boxes.loft([[0, 1.497, -0.095, 0.034, 0.028], [0, 1.495, -0.107, 0.024, 0.02]], SOCKET, 0, 2.2, 6),
+		Skel.robe(HEAD, [[1.61, 0.085, 0.004], [1.56, 0.1, 0.006], [1.5, 0.102, 0.008], [1.42, 0.09, 0.016]], 9, hair, 0.008, true, 0, 0, 0.035)]
+	for k in 5:      # a few teeth, some gone
+		var x := (k - 2) * 0.018
+		if k != 1:
+			out.append(Boxes.loft([[x, 1.468, -0.09 + absf(x) * 0.25, 0.015, 0.014], [x, 1.444 + 0.004 * (k % 2), -0.092 + absf(x) * 0.25, 0.011, 0.009]], tooth, 0, 3.0, 4))
+		if k != 3:
+			out.append(Boxes.loft([[x, 1.41, -0.086 + absf(x) * 0.25, 0.01, 0.009], [x, 1.388, -0.086 + absf(x) * 0.25, 0.014, 0.014]], tooth, 0, 3.0, 4))
+	for sd in [-1.0, 1.0]:
+		var e := Vector3(sd * 0.047, 1.526, 0.0)
+		out.append(Boxes.loft([[e.x, e.y, -0.085, 0.064, 0.05], [e.x, e.y, -0.101, 0.052, 0.04]], SOCKET, 0, 2.2, 8))
+		out.append(Boxes.loft([[e.x, e.y, -0.095, 0.03, 0.03], [e.x, e.y, -0.108, 0.022, 0.022], [e.x, e.y, -0.112, 0.008, 0.008]], DEAD_EYE, 0, 2.0, 7))
+		out.append(Boxes.loft([[sd * 0.01, 1.55, -0.108, 0.026, 0.022], [sd * 0.05, 1.558, -0.108, 0.03, 0.026], [sd * 0.092, 1.54, -0.082, 0.026, 0.02]], skin, Boxes.SKIN, 2.2, 6))
+		out.append(Boxes.loft([[sd * 0.026, 1.49, -0.1, 0.02, 0.016], [sd * 0.062, 1.495, -0.094, 0.03, 0.026], [sd * 0.096, 1.505, -0.05, 0.03, 0.022]], skin, Boxes.SKIN, 2.2, 6))
+		out.append(Boxes.loft([[sd * 0.104, 1.49, 0.006, 0.018, 0.02], [sd * 0.112, 1.515, 0.004, 0.02, 0.038], [sd * 0.108, 1.545 if sd > 0.0 else 1.53, 0.006, 0.012, 0.02]], dk, Boxes.SKIN, 2.0, 6))
+	out.append(Boxes.loft([[0.078, 1.462, -0.04, 0.02, 0.05], [0.082, 1.43, -0.034, 0.012, 0.04]], ROT, Boxes.SKIN, 2.0, 6))
+	return out
