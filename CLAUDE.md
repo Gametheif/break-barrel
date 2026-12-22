@@ -64,6 +64,10 @@ Everything is created in code; `main.tscn` is just a Node3D with `scripts/main.g
   `shaders/blood_bar.gdshader`. `jug.gd` is the drink bottle (lathed meshes; back and front glass are separate materials).
 - `skel.gd` (`Skel`): the outlaws' 13 bones, shared by the living body (`Cowboy.bones`) and the ragdoll. Outfits are still
   written as box lists of a torso and four straight limbs; `Skel.cut()` saws them through at the joints.
+- `body_anim.gd` (`BodyAnim`, one per outlaw: `Cowboy.body`): the living body, worked out each frame: planted feet (IK), lean, aiming
+  with both hands, flinching by where it was hit, a hand on the wound. Looks only: aim, damage and movement never read it. Far or
+  off-screen outlaws update less often. The zombie has its own (`Shamble`). `Cowboy.pose_from_rag()` gets one up from where its
+  ragdoll lay; while `up_t > 0` it can't walk, aim or shoot. Tests: `--area=body_anim` (`--sheet=walk,hits,... --shot=` for pictures).
 - `ragdoll.gd` + `rag_part.gd`: 11 rigid bodies with muscles (our own take on what Euphoria does, no played-back animation).
   STAND (balances with real steps, holds the wound, kneels), FALL (hands to the ground, or whirling when thrown high), DOWN
   (writhes), LIMP. At most `Gfx.muscled` use their muscles at once, the rest just drop. Knees and elbows are limited hinges,
@@ -157,7 +161,7 @@ opens the game for the user. Two or three agents at a time is the sensible ceili
 | area | files |
 |---|---|
 | weapons | `player.gd`, `guns.gd`, `break_action.gd`, `projectile.gd`, `shockwave.gd`, `match.gd`, `shaders/shockwave.gdshader` |
-| enemies | `cowboy.gd`, `ragdoll.gd`, `rag_part.gd` |
+| enemies | `cowboy.gd`, `body_anim.gd`, `skel.gd`, `ragdoll.gd`, `rag_part.gd` |
 | world | `level.gd`, `level_gen.gd`, `houses.gd`, `glass.gd`, `barrel.gd`, `breakable.gd`, `jug.gd`, `tumbleweed.gd`, `shaders/world.gdshader`, `tests/gentest.gd` |
 | effects | `fx.gd`, `liquid.gd`, `fire.gd`, `dust.gd` |
 | audio | `sfx.gd` (voices and recipes) |
