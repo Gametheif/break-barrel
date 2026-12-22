@@ -90,8 +90,11 @@ Everything is created in code; `main.tscn` is just a Node3D with `scripts/main.g
   chimneys); walls use material 11/12 (siding/adobe without the shader's painted doors/windows).
   `Houses.plan()` picks 3-6 rectangular buildings to be enterable (`Level.hollow`, `Level.houses`): they stay
   solid to the generator (route guarantees unchanged) but are built as walls with a door gap, glass
-  windows, furniture and a lamp. Up to 2 get stairs (a ramp collision under the steps, `h.ramp`) to a roof
-  hatch, with roof cover and crates (Breakables at y=3).
+  windows, furniture and a lamp. Up to 3 get stairs (a ramp collision under the steps, `h.ramp`) to a roof
+  hatch, with roof cover and crates (Breakables at y=3). There must be floor before the first step (`STAND`) and a flat
+  landing at the top: a capsule cannot step up more than about 9 cm. 2-3 other houses get an open flight up an outside wall
+  (`Houses.outside`, `h.outer`): its 5 cells are "s" on the map, solid to the route search, kept only if the map still
+  passes. Tests: `--area=stairs` walks every flight up and down (`--count`, `--pics --look=SEED --shot=`).
 - `glass.gd` (`Glass`): a window pane. Shots go through it via `G.shot_ray()` (breaks each pane on the way);
   it cracks into radial/ring shards: physics `Glass.Shard` bodies, some stay stuck until shot. Explosions
   blow out nearby panes (`blast`).

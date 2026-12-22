@@ -26,6 +26,7 @@ $groups = @(     # (the slowest first)
     @('enemies',  "$T --area=enemies,body_anim",                "$base|$body|player|level|terrain|breakable|barrel", '^audio/vo/', 120),
     @('ragdoll',  "$T --area=ragdoll",                          "$base|$body|level|terrain", '', 120),
     @('town',     "$T --area=world,town",                       "$base|$land", '', 120),
+    @('stairs',   "$T --area=stairs",                           "$base|$land|feat_\w+|player", '', 150),
     @('land',     "$T --area=land,terrain",                     "$base|$land|feat_\w+|cowboy|player", '', 120),
     # (each set piece in a canyon that has it: on the classic map their building checks are left out)
     @('sets_a',   "$T --area=feat_bank,feat_mine --seed=2 --features=bank,mine",                 "$feat|feat_bank|feat_mine|houses|glass|rocks", '', 120),

@@ -7,7 +7,8 @@ class_name Houses extends RefCounted
 ## and every house at least 2x2 with a wall onto reachable ground is hollow (Level.hollow): walls
 ## with an open doorway and glass windows (Glass panes that shatter with physics), a furnished room
 ## lit by a lamp. Doors and windows in corner cells are moved off the corner (_shift). Up to three
-## have stairs up to a hatch in the roof, and cover up on the roof. Only town walls and shut-in
+## have stairs up to a hatch in the roof, and up to three more an open flight up an outside wall (outside(), on map
+## cells of their own: "s"); both get cover up on the roof. Only town walls and shut-in
 ## buildings stay solid; their windows get Glass panes too.
 ## Hollow houses are still solid to the map generator, so its walking-route guarantees still hold.
 
@@ -85,18 +86,23 @@ static func plan(lv: Level) -> Array:
 		if r.size.x >= 2 and r.size.y >= 2 and not _door_cells(lv, b, -1).is_empty():
 			ok.append(b)
 	_shuffle(ok, rng)
+	var outer := {}
+	for o: Dictionary in lv.outside:
+		outer[o.house] = o
 	var stairs_left := 3
 	for b: Dictionary in ok:
 		b["hollow"] = true
 		var r: Rect2i = b.rect
 		for c: Vector2i in b.cells:
 			lv.hollow[c] = true
-		# stairs need a long enough room (slope under 45 degrees), room beside them (3 wide) and a long
-		# wall with no rooftop rifleman
+		if outer.has(r):
+			b["outer"] = outer[r]
+		# stairs need a long enough room (slope under 45 degrees, and floor to stand on before the first step),
+		# room beside them (3 wide) and a long wall with no rooftop rifleman
 		var long_x := r.size.x >= r.size.y
 		var run := (r.size.x if long_x else r.size.y)
 		b["stairs"] = -1
-		if stairs_left > 0 and run >= 4 and mini(r.size.x, r.size.y) >= 3 and (rng.randf() < 0.75 or run >= 5):
+		if stairs_left > 0 and run >= 5 and mini(r.size.x, r.size.y) >= 3 and not outer.has(r):
 			var sides := [0, 1] if long_x else [2, 3]   # N/S walls along x, W/E walls along z
 			_shuffle(sides, rng)
 			for s: int in sides:
@@ -111,6 +117,84 @@ static func plan(lv: Level) -> Array:
 		b["door"] = doors[rng.randi() % doors.size()]
 		lv.houses.append(b)
 	return comps
+
+
+const OUT_RUN := 3.9     # length of an outside flight (3 m up: 37.6 degrees)
+const OUT_CELLS := 5     # map cells it takes along the wall: the landing, then the flight
+
+## Picks up to three houses for an outside flight of stairs (lv.outside) and marks the cells it stands on "s" on the
+## map: solid to the route search, level with the house. Kept only if the way to the tower stays 2 wide, nothing but those
+## cells gets cut off, and every house can still be entered.
+static func outside(lv: Level) -> void:
+	lv.outside.clear()
+	var start := Vector2i(-1, -1)
+	for j in lv.mh:
+		if String(lv.rows[j]).contains("S"):
+			start = Vector2i(String(lv.rows[j]).find("S"), j)
+	if start.x < 0 or LevelGen.validate(lv.rows) != "":
+		return
+	var rng := RandomNumberGenerator.new()
+	rng.seed = lv.map_seed * 13 + 5
+	var want := rng.randi_range(2, 3)
+	lv.houses.clear()
+	plan(lv)
+	var count := lv.houses.size()
+	var rects := Level.feature_rects(lv.features)
+	# houses with no stairs inside first
+	var list := lv.houses.filter(func(b: Dictionary) -> bool: return b.stairs < 0) + lv.houses.filter(func(b: Dictionary) -> bool: return b.stairs >= 0)
+	for b: Dictionary in list:
+		if lv.outside.size() >= want:
+			break
+		var reach := LevelGen._reach(lv.rows, start)
+		var spots := _outer_spots(lv, b, reach, rects)
+		_shuffle(spots, rng)
+		for o: Dictionary in spots.slice(0, 6):
+			var old := lv.rows.duplicate()
+			for c: Vector2i in o.cells:
+				var row := String(lv.rows[c.y])
+				lv.rows[c.y] = row.substr(0, c.x) + "s" + row.substr(c.x + 1)
+			lv.outside.append(o)
+			lv.houses.clear()
+			if LevelGen._reach(lv.rows, start).size() == reach.size() - OUT_CELLS and LevelGen.validate(lv.rows) == "":
+				plan(lv)
+			if lv.houses.size() == count:
+				break
+			lv.rows = old
+			lv.outside.pop_back()
+
+
+## Where an outside flight fits along house b: {house, side, top (the roof cell you step onto), dir (down the
+## flight), cells, foot (the open cell before the first step)} each.
+static func _outer_spots(lv: Level, b: Dictionary, reach: Dictionary, rects: Array) -> Array:
+	var out := []
+	var r: Rect2i = b.rect
+	for top: Vector2i in b.cells:
+		if lv.ch(top.x, top.y) == "R":
+			continue
+		for s in 4:
+			if r.has_point(top + DIRS[s]):
+				continue
+			for dir: Vector2i in ([Vector2i(1, 0), Vector2i(-1, 0)] if s < 2 else [Vector2i(0, 1), Vector2i(0, -1)]):
+				if not r.has_point(top + dir * 2):   # (at least three cells of it against the wall)
+					continue
+				var cells: Array[Vector2i] = []
+				var ok := true
+				for k in OUT_CELLS + 1:
+					var c: Vector2i = top + DIRS[s] + dir * k
+					ok = ok and reach.has(c) and (lv.ch(c.x, c.y) == "." or k == OUT_CELLS)
+					ok = ok and absi(c.x - int(lv.spine.get(c.y, -9))) > 1 and not rects.any(func(q: Rect2i) -> bool: return q.grow(1).has_point(c))
+					for sec: Array in Level.SECTIONS.slice(1):   # (not in the gaps of the town walls)
+						ok = ok and (lv.spine.is_empty() or absi(c.y - int(sec[1])) > 1)
+					for dj in range(-2, 3):   # (nor under the water tower)
+						for di in range(-2, 3):
+							ok = ok and lv.ch(c.x + di, c.y + dj) != "T"
+					if not ok:
+						break
+					if k < OUT_CELLS:
+						cells.append(c)
+				if ok:
+					out.append({"house": r, "side": s, "top": top, "dir": dir, "cells": cells, "foot": top + DIRS[s] + dir * OUT_CELLS})
+	return out
 
 
 ## Cuts a block of building cells into rectangles: from the top-left free cell, as wide as it goes,
@@ -417,7 +501,7 @@ static func _exterior(lv: Level, bx: Boxes, glow: Boxes, b: Dictionary, lk: Arra
 		var up := int(b.get("stairs", -1))
 		for c: Vector2i in b.cells:
 			for s in 4:
-				if s == up or (up >= 0 and _on_strip(b.rect, up, c)):
+				if s == up or (up >= 0 and _on_strip(b.rect, up, c)) or lv.ch(c.x + DIRS[s].x, c.y + DIRS[s].y) == "s":
 					nowin[_k(c, s)] = true
 		var dc: Vector2i = b.door[0]
 		var ds: int = b.door[1]
@@ -442,7 +526,7 @@ static func _exterior(lv: Level, bx: Boxes, glow: Boxes, b: Dictionary, lk: Arra
 				continue   # against another building or the canyon rock: nothing to see
 			var f := _face(c, s)
 			var ex := 0.0 if absf((f.n as Vector3).z) > 0.5 else 0.015
-			if not wood and rng.randf() < 0.7:   # adobe: the ends of the roof beams stick out
+			if not wood and rng.randf() < 0.7 and lv.ch(nb.x, nb.y) != "s":   # adobe: the ends of the roof beams stick out
 				for u in [-0.25, 0.25]:
 					var r := g.randf_range(0.048, 0.062)
 					_bar(bx, _pt(f, u + g.randf_range(-0.03, 0.03), 2.56 + ex, -0.05), _pt(f, u, 2.55 + ex, g.randf_range(0.24, 0.36)), r, r * 0.94,
@@ -495,7 +579,7 @@ static func _exterior(lv: Level, bx: Boxes, glow: Boxes, b: Dictionary, lk: Arra
 		_awning(bx, over_door[0], 2.4, over_door[1], st, float(over_door[1]) > 1.0 and not openings.has(_k(c + side_n, s)) and not openings.has(_k(c - side_n, s)))
 	# a chimney (adobe) or stovepipe (wood) on the roof
 	# (not on a building that gets a false front: the pipe's cap could sit in the plane of its trim)
-	if int(b.get("stairs", -1)) == -1 and rng.randf() < 0.5 and not _gets_false_front(b, wood):
+	if int(b.get("stairs", -1)) == -1 and not b.has("outer") and rng.randf() < 0.5 and not _gets_false_front(b, wood):
 		var c: Vector2i = b.cells[rng.randi() % b.cells.size()]
 		var p := Vector3(c.x + rng.randf_range(0.3, 0.7), 3.0, c.y + rng.randf_range(0.3, 0.7))
 		b["chimney"] = p   # (a stove inside keeps its roof pipe clear of it)
@@ -640,7 +724,10 @@ static func _clad(lv: Level, bx: Boxes, b: Dictionary, openings: Dictionary, hol
 					for e in [[run.m0, run.p, -1.0], [run.m1, run.p + run.t * run.len, 1.0]]:   # its ends, past the corners
 						if e[0]:
 							var a: Vector3 = e[1] + run.n * -0.06 + Vector3.UP * mid
-							_bar(bx, a - run.t * e[2] * 0.02, a + run.t * e[2] * g.randf_range(0.17, 0.24), 0.133, 0.125, tone, Boxes.OLDWOOD, 8, 2, Color(0.66, 0.49, 0.31))
+							var past := g.randf_range(0.17, 0.24)
+							if b.has("outer") and Vector3(DIRS[b.outer.side].x, 0, DIRS[b.outer.side].y).dot(run.t * e[2]) > 0.5:
+								past = 0.09   # (sawn off where the stairs go by)
+							_bar(bx, a - run.t * e[2] * 0.02, a + run.t * e[2] * past, 0.133, 0.125, tone, Boxes.OLDWOOD, 8, 2, Color(0.66, 0.49, 0.31))
 			BATTEN:
 				var count := roundi(run.len * 4.0)
 				for k in count:
@@ -654,8 +741,9 @@ static func _clad(lv: Level, bx: Boxes, b: Dictionary, openings: Dictionary, hol
 				for e: Array in _cut(run, hs, 0.0, 0.6):
 					_sweep(bx, _path(run, e[0], e[1], rnd), PackedVector2Array([Vector2(0.1, -0.06), Vector2(0.088, 0.08), Vector2(0.055, 0.24), Vector2(0.018, 0.42), Vector2(0.0, 0.6)]),
 						col, Boxes.PLASTER, true, true, PackedFloat32Array(), PackedFloat32Array([0.7, 0.8, 0.88, 0.95, 1.0]))   # (dirtier towards the ground)
-				_sweep(bx, _path(run, 0.0, run.len, rnd), PackedVector2Array([Vector2(0.0, 2.62), Vector2(0.045, 2.7), Vector2(0.085, 2.8), Vector2(0.1, 2.92), Vector2(0.085, 3.03),
-					Vector2(0.03, 3.1), Vector2(-0.05, 3.125), Vector2(-0.13, 3.1), Vector2(-0.19, 3.04)]), Boxes.dark(col, 0.97), Boxes.PLASTER, true)
+				for part in _but_landing(b, run):
+					_sweep(bx, _path(part, 0.0, part.len, rnd), PackedVector2Array([Vector2(0.0, 2.62), Vector2(0.045, 2.7), Vector2(0.085, 2.8), Vector2(0.1, 2.92), Vector2(0.085, 3.03),
+						Vector2(0.03, 3.1), Vector2(-0.05, 3.125), Vector2(-0.13, 3.1), Vector2(-0.19, 3.04)]), Boxes.dark(col, 0.97), Boxes.PLASTER, true, part.len < run.len)
 		if st.kind == MUD:
 			continue
 		if st.kind != LOGS:   # a foot: bricks, or a wide board
@@ -663,7 +751,34 @@ static func _clad(lv: Level, bx: Boxes, b: Dictionary, openings: Dictionary, hol
 			for e: Array in _cut(run, hs, 0.0, 0.24):
 				_sweep(bx, _path(run, e[0], e[1]), foot, _hue(g, BRICK, 0.08) if st.brick else Boxes.dark(col, 0.6), Boxes.PLASTER if st.brick else Boxes.OLDWOOD, false, true,
 					PackedFloat32Array([2.0, 2.0, 2.0, 2.0]) if st.brick else PackedFloat32Array())
-		_eave(bx, run, st)
+		for part in _but_landing(b, run):
+			_eave(bx, part, st)
+
+
+## The run without the stretch where you step from an outside flight onto the roof (the roof's edge is open there).
+static func _but_landing(b: Dictionary, run: Dictionary) -> Array:
+	if not b.has("outer") or run.s != b.outer.side:
+		return [run]
+	var top: Vector2i = b.outer.top
+	var q0 := float(top.x if run.s < 2 else top.y) - float(run.w)
+	if q0 < -0.5 or q0 > run.len - 0.5:
+		return [run]
+	var out := []
+	var a := maxf(q0, 0.21 if run.m0 else 0.0)   # (a corner keeps its bend)
+	var z := minf(q0 + 1.0, run.len - (0.21 if run.m1 else 0.0))
+	if a > 0.1:
+		var p := run.duplicate()
+		p.len = a
+		p.m1 = false
+		out.append(p)
+	if z < run.len - 0.1:
+		var p := run.duplicate()
+		p.p = run.p + run.t * z
+		p.w = float(run.w) + z
+		p.len = run.len - z
+		p.m0 = false
+		out.append(p)
+	return out
 
 
 ## The edge of a wooden building's roof: rows of shingles on a little slope, or a boxed cornice on brackets.
@@ -1022,6 +1137,8 @@ static func _false_fronts(lv: Level, bx: Boxes, comps: Array, looks: Dictionary)
 				var nb: Vector2i = c + DIRS[s]
 				if not _is_bld(lv, nb) and b.reach.has(nb):
 					cnt += 1
+			if b.has("outer") and b.outer.side == s:
+				continue   # (the stairs come up there)
 			if cnt > best_n:
 				best_n = cnt
 				best = s
@@ -1227,6 +1344,78 @@ static func _hollow(lv: Level, bx: Boxes, glow: Boxes, b: Dictionary, lk: Array,
 	light.position = lamp + Vector3.DOWN * 0.2
 	lv.add_child(light)
 	_furnish(lv, bx, glow, b, rng, openings, hole)
+	if b.has("outer"):
+		_outer_stairs(lv, bx, b)
+		_roof_cover(lv, bx, b, rng, Rect2(Vector2(b.outer.top), Vector2.ONE))
+
+
+## The open flight up an outside wall: a landing level with the roof on posts, treads between two stringers, a handrail,
+## and a smooth ramp to walk on. In the frame of the landing's wall face: u down the flight, o out from the wall.
+static func _outer_stairs(lv: Level, bx: Boxes, b: Dictionary) -> void:
+	const H := 3.0
+	const IN := 0.11      # the treads' inner and outer ends
+	const OUT := 0.9      # (clear of what sticks out of a house across a lane)
+	var o: Dictionary = b.outer
+	var g := RandomNumberGenerator.new()
+	g.seed = int(b.rng_seed) + 91
+	var f := _face(o.top, o.side)
+	var down := Vector3(o.dir.x, 0, o.dir.y)
+	var sg := signf((f.t as Vector3).dot(down))
+	var wood: Color = [Color(0.5, 0.35, 0.22), Color(0.44, 0.33, 0.24), Color(0.56, 0.41, 0.27)][g.randi() % 3]
+	var dark := Boxes.dark(wood, 0.72)
+	var cut := Color(0.62, 0.47, 0.31)
+	var mid := (IN + OUT) / 2.0
+	var line := func(u: float) -> float: return H * (1.0 - (u - 0.5) / OUT_RUN)   # height of the ramp at u
+	# the landing
+	for k in 5:
+		_fb(bx, f, sg * (-0.4 + k * 0.198), 3.022 + k % 2 * 0.006, 0.465 + 0.006 * (k % 3), 0.19, 0.05, 0.9, _hue(g, wood, 0.1), Boxes.OLDWOOD)
+	for u: float in [-0.44, 0.4]:
+		_fb(bx, f, sg * u, 2.86, 0.44, 0.075, 0.27, 0.85, dark, Boxes.OLDWOOD)
+	_fb(bx, f, sg * -0.02, 2.87, 0.83, 0.76, 0.2, 0.06, dark, Boxes.OLDWOOD)
+	_col_box(lv, _pt(f, 0.0, H - 0.075, 0.5), (Vector3(1.0, 0.15, 1.0)))
+	# the treads
+	const N := 15
+	var tread := OUT_RUN / N
+	for k in range(1, N):
+		_fb(bx, f, sg * (0.5 + tread * (k - 0.5)), H * (N - k) / N + 0.012, mid + g.randf_range(-0.008, 0.008), tread + 0.035, 0.05, OUT - IN, _hue(g, wood, 0.11), Boxes.OLDWOOD)
+	# stringers: a board on edge down either side
+	var ang := atan2(H, OUT_RUN)
+	var ln := sqrt(H * H + OUT_RUN * OUT_RUN)
+	for q: Array in [[IN + 0.035, 0.0], [OUT - 0.035, 0.004]]:
+		_ft(bx, f, Vector3(sg * (0.5 + OUT_RUN / 2.0 - 0.06), H / 2.0 - 0.17, q[0]), Vector3(ln - 0.16, 0.22 + q[1], 0.055), Vector3(0, 0, -sg * ang), dark, Boxes.OLDWOOD, true)
+	# the ramp: its top runs from the landing's edge down into the ground
+	var a := _pt(f, sg * 0.5, H, 0.5)
+	var x := (down * OUT_RUN + Vector3.DOWN * H).normalized()
+	var z: Vector3 = f.n
+	if z.cross(x).y < 0.0:
+		z = -z
+	var basis := Basis(x, z.cross(x), z)
+	_col_box(lv, a + x * (ln + 0.12) / 2.0 - basis.y * 0.08, Vector3(ln + 0.12, 0.16, 1.0), basis)
+	# posts from the ground up to the handrail: [u, where the rail meets it]
+	var rail := 0.88
+	for q: Array in [[-0.44, H, true], [0.44, H, true], [1.75, line.call(1.75), true], [3.0, line.call(3.0), true], [4.2, line.call(4.2), false]]:
+		var top: float = q[1] + rail + 0.05
+		_bar(bx, _pt(f, sg * q[0], -0.12, OUT + 0.0), _pt(f, sg * q[0], top, OUT), 0.058, 0.046, _hue(g, dark, 0.1), Boxes.OLDWOOD, 8, 2, cut)
+		_col_box(lv, _pt(f, sg * q[0], top / 2.0, OUT), Vector3(0.1, top, 0.1))
+	for u: float in [-0.44, 0.44]:   # and two against the wall, under the landing
+		_bar(bx, _pt(f, sg * u, -0.12, 0.2), _pt(f, sg * u, 2.76, 0.2), 0.055, 0.05, _hue(g, dark, 0.1), Boxes.OLDWOOD, 8, 0)
+	for q: Array in [[0.3, 2.65, -0.44, 0.44], [2.65, 0.3, -0.44, 0.44]]:   # braced crosswise
+		_bar(bx, _pt(f, sg * q[2], q[0], OUT + (0.045 if q[0] < 1.0 else -0.045)), _pt(f, sg * q[3], q[1], OUT + (0.045 if q[0] < 1.0 else -0.045)), 0.03, 0.028, dark, Boxes.OLDWOOD, 6, 3, cut)
+	# the handrail and a rail halfway, along the landing's far end, its front and down the flight
+	for y: float in [rail, 0.44]:
+		var r := 0.042 if y == rail else 0.03
+		var c0 := _pt(f, sg * -0.44, H + y, OUT)
+		var c1 := _pt(f, sg * 0.44, H + y, OUT)
+		var c2 := _pt(f, sg * 4.26, float(line.call(4.26)) + y, OUT)
+		_bar(bx, _pt(f, sg * -0.44, H + y + 0.012, 0.08), c0 + Vector3.UP * 0.012, r, r, wood, Boxes.OLDWOOD, 8, 3, cut)
+		_bar(bx, c0 - down * 0.05, c1 + down * 0.03, r, r, wood, Boxes.OLDWOOD, 8, 3, cut)
+		_bar(bx, c1, c2, r, r * 0.92, wood, Boxes.OLDWOOD, 8, 3, cut)
+		_col_box(lv, (c0 + c1) / 2.0, Vector3(0.94 if o.side < 2 else 0.07, 0.07, 0.07 if o.side < 2 else 0.94))
+		var e := _pt(f, sg * -0.44, H + y, 0.52)
+		_col_box(lv, e, Vector3(0.07 if o.side < 2 else 0.88, 0.07, 0.88 if o.side < 2 else 0.07))
+		_col_box(lv, (c1 + c2) / 2.0, Vector3((c2 - c1).length(), 0.07, 0.07), basis)
+	_bar(bx, _pt(f, sg * -0.44, 3.0, 0.08), _pt(f, sg * -0.44, 3.0 + rail + 0.05, 0.08), 0.046, 0.042, dark, Boxes.OLDWOOD, 8, 2, cut)
+	b["outer_ramp"] = [_pt(f, sg * (0.5 + OUT_RUN), 0.0, 0.5), a]
 
 
 ## A hanging oil lamp: tin shade, glass, brass bowl.
@@ -1290,6 +1479,8 @@ static func _bars(bx: Boxes, f: Dictionary, trim: Color) -> void:
 	_fs(bx, f, 0, 1.35, -0.1, 0.03, 0.82, 0.065, trim)
 
 
+const STAND := 0.85    # floor between the end wall and the first step (a person is 0.6 across)
+
 ## Stairs along one long wall up to a hatch; returns the hatch rectangle (x, z).
 static func _stairs(lv: Level, bx: Boxes, b: Dictionary, rng: RandomNumberGenerator) -> Rect2:
 	var r: Rect2i = b.rect
@@ -1306,6 +1497,17 @@ static func _stairs(lv: Level, bx: Boxes, b: Dictionary, rng: RandomNumberGenera
 	else: l0 = r.end.x - WALL - 0.95
 	var lc := l0 + 0.475
 	var up := rng.randf() < 0.5   # which end is the top
+	# at the top a landing against the end wall, level with the roof, so you walk off sideways without a hop; before the
+	# first step there is floor to walk on (STAND or more)
+	var land := clampf(run - STAND - 3.4, 0.35, 0.6)
+	var end := a1 if up else a0
+	run = minf(run - STAND - land, 4.0)
+	if up:
+		a1 -= land
+		a0 = a1 - run
+	else:
+		a0 += land
+		a1 = a0 + run
 	var steps := int(ceil(3.0 / 0.2))
 	var wood := Color(0.42, 0.28, 0.17)
 	for k in steps:
@@ -1325,6 +1527,12 @@ static func _stairs(lv: Level, bx: Boxes, b: Dictionary, rng: RandomNumberGenera
 		bx.sharp = true
 		bx.add(rise, Vector3(seg, top - 0.08, 0.93) if along_x else Vector3(0.93, top - 0.08, seg), Boxes.dark(wood, 0.62), Boxes.PLANKS)
 		bx.sharp = false
+	var lm := (end + (a1 if up else a0)) / 2.0
+	bx.add(Vector3(lm, 2.973, lc) if along_x else Vector3(lc, 2.973, lm), Vector3(land, 0.08, 0.94) if along_x else Vector3(0.94, 0.08, land), Boxes.jit(wood, 0.07), Boxes.OLDWOOD)
+	bx.sharp = true
+	bx.add(Vector3(lm, 1.465, lc) if along_x else Vector3(lc, 1.465, lm), Vector3(land, 2.93, 0.92) if along_x else Vector3(0.92, 2.93, land), Boxes.dark(wood, 0.62), Boxes.PLANKS)
+	bx.sharp = false
+	_col_box(lv, Vector3(lm, 2.88, lc) if along_x else Vector3(lc, 2.88, lm), Vector3(land, 0.24, 0.95) if along_x else Vector3(0.95, 0.24, land))
 	# a handrail on the open side, from a third of the way up
 	var inn := Vector3(-DIRS[s].x, 0, -DIRS[s].y)
 	var rail := []
@@ -1335,11 +1543,12 @@ static func _stairs(lv: Level, bx: Boxes, b: Dictionary, rng: RandomNumberGenera
 		rail.append(foot + Vector3.UP * 0.86)
 	var go: Vector3 = (rail[3] - rail[0]).normalized()
 	_bar(bx, rail[0] - go * 0.12, rail[3] + go * 0.05, 0.034, 0.034, Boxes.dark(wood, 1.1), Boxes.OLDWOOD, 8)
-	# a smooth ramp to walk on from the floor to roof level (its top runs on into the end wall)
-	var len3 := sqrt(run * run + 9.0) + 0.4
+	# a smooth ramp to walk on from the floor (it runs on a little under it) to the landing
+	var len3 := sqrt(run * run + 9.0) + 0.2
 	var ang := atan2(3.0, run)
-	var mid := (a0 + a1) / 2.0
-	var c := Vector3(mid, 1.5 - 0.12 / cos(ang), lc) if along_x else Vector3(lc, 1.5 - 0.12 / cos(ang), mid)
+	var mid := (a0 + a1) / 2.0 + (-0.1 if up else 0.1) * cos(ang)
+	var c := Vector3(mid, 1.5 - 0.1 * sin(ang), lc) if along_x else Vector3(lc, 1.5 - 0.1 * sin(ang), mid)
+	c += Vector3(0.12 * sin(ang) * (1.0 if up else -1.0) if along_x else 0.0, -0.12 * cos(ang), 0.0 if along_x else 0.12 * sin(ang) * (1.0 if up else -1.0))
 	var basis: Basis
 	if along_x:
 		basis = Basis(Vector3.BACK, ang if up else -ang)
@@ -1350,9 +1559,9 @@ static func _stairs(lv: Level, bx: Boxes, b: Dictionary, rng: RandomNumberGenera
 	var lo := a0 if up else a1
 	var hi := a1 if up else a0
 	b["ramp"] = [Vector3(lo, 0, lc) if along_x else Vector3(lc, 0, lo), Vector3(hi, 3.0, lc) if along_x else Vector3(lc, 3.0, hi)]
-	# the hatch: open above the upper 70% of the stairs (room for your head on the way up)
-	var h0 := a0 + run * 0.28 if up else a0
-	var h1 := a1 if up else a1 - run * 0.28
+	# the hatch: open above the upper three quarters of the stairs (room for your head on the way up)
+	var h0 := a0 + run * 0.24 if up else end
+	var h1 := end if up else a1 - run * 0.24
 	if along_x:
 		return Rect2(h0, l0, h1 - h0, 0.95)
 	return Rect2(l0, h0, 0.95, h1 - h0)
@@ -1374,7 +1583,7 @@ static func _rect_minus(a: Rect2, hole: Rect2) -> Array:
 	return out
 
 
-## The cells beside the bottom of the stairs, where you step onto them (empty without stairs).
+## The cells beside the floor before the first step, where you come round onto the stairs (empty without stairs).
 static func stairs_foot(b: Dictionary) -> Array[Vector2i]:
 	var out: Array[Vector2i] = []
 	if int(b.get("stairs", -1)) < 0 or not b.has("ramp"):
@@ -1382,7 +1591,8 @@ static func stairs_foot(b: Dictionary) -> Array[Vector2i]:
 	var r: Rect2i = b.rect
 	var lo: Vector3 = b.ramp[0]
 	var hi: Vector3 = b.ramp[1]
-	var bottom := Vector2i(floori(lo.x), floori(lo.z))
+	var before := lo - (Vector3(hi.x - lo.x, 0, hi.z - lo.z)).normalized() * STAND / 2.0
+	var bottom := Vector2i(floori(before.x), floori(before.z))
 	bottom = Vector2i(clampi(bottom.x, r.position.x, r.end.x - 1), clampi(bottom.y, r.position.y, r.end.y - 1))
 	var inward: Vector2i = -DIRS[b.stairs]
 	var dv := hi - lo
@@ -1430,6 +1640,8 @@ static func _furnish(lv: Level, bx: Boxes, glow: Boxes, b: Dictionary, rng: Rand
 	for c: Vector2i in b.cells:
 		if b.stairs >= 0 and _on_strip(r, b.stairs, c):
 			used[c] = true
+	if b.has("outer"):   # (no stovepipe where you step onto the roof)
+		used[b.outer.top] = true
 	# step inside the door is kept clear too, and where you step onto the stairs
 	used[dc - DIRS[b.door[1]]] = true
 	for c in stairs_foot(b):

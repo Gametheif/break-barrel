@@ -327,6 +327,15 @@ func _torso(delta: float) -> void:
 			var on_it := maxf(0.0, -mid * sd) * w
 			hip.y -= (0.05 + 0.07 * on_it) * e
 			pel.z -= 0.13 * sd * on_it * e
+	var bad := maxf(c.lame[0], c.lame[1])
+	if bad > 0.0:   # a limp: dips and leans over the bad leg, and is quickly off it again
+		var sd := -1.0 if c.lame[0] >= c.lame[1] else 1.0
+		var on_it := maxf(0.0, -mid * sd) * w * bad
+		hip.y -= (0.02 * w + 0.06 * on_it) * (1.0 - 0.6 * cr)
+		pel.z -= 0.1 * sd * on_it
+		che.x -= (0.06 + 0.1 * on_it) * bad * (1.0 - aw)
+		che.z += 0.12 * sd * on_it * (1.0 - aw)
+		hip.x -= 0.03 * sd * bad * still * (1.0 - cr)      # standing: its weight on the good one
 	_style()
 	var knock := ch
 	if pain_t < 1.7:
@@ -500,17 +509,17 @@ func _feet(delta: float) -> void:
 
 
 ## The share of a cycle this foot is on the ground.
-func _duty(_i: int) -> float:
-	return duty
+func _duty(i: int) -> float:
+	return duty - 0.13 * cb.lame[i]
 
 
 ## (zombies drag a foot: how far forward it comes, and how high)
-func _drag(_i: int) -> float:
-	return 1.0
+func _drag(i: int) -> float:
+	return 1.0 - 0.3 * cb.lame[i]
 
 
-func _clear(_i: int) -> float:
-	return 1.0
+func _clear(i: int) -> float:
+	return 1.0 - 0.55 * cb.lame[i]
 
 
 func _lift(i: int, k: float) -> void:
@@ -893,7 +902,7 @@ func nurse(bone: String, at: Vector3) -> void:
 	if cb.gun_mi == null:
 		return
 	wound_t = CLUTCH_IN
-	wound_len = rng.randf_range(2.0, 3.8)
+	wound_len = rng.randf_range(2.8, 5.5)
 	hurting = 1.0
 	lw = 1.0
 	match bone:
