@@ -283,6 +283,8 @@ func _column(key: int, gx: int, gz: int, inward: Vector2, prof: Array, most: flo
 		o = clampf(o, -(most if up >= 1.0 else low_most), most_out)
 		if tuck:
 			o = -most
+		elif blocked and q[0] < 3.5:
+			o = -0.04        # (flat against the building, so nothing behind can be seen between them: hide())
 		var y: float = float(q[0]) * k
 		if n > 1 and n < last:
 			y += shift
@@ -828,7 +830,7 @@ static func _pear(s: Soup, petals: Soup, c: Vector3, col: Color, rng: RandomNumb
 
 ## A far butte: a sloping skirt of fallen rock, a layered cliff on it and a flat top. r: radius of the cliff.
 static func butte(b: ChunkBoxes, c: Vector3, r: Vector2, high: float, rng: RandomNumberGenerator) -> void:
-	const SIDES := 26
+	const SIDES := 20
 	# [share of the height, of the radius, layer, how much the outline's flutes show]
 	var prof := [[-0.03, 1.95, 0, 0.3], [0.13, 1.6, 0, 0.6], [0.3, 1.24, 0, 0.9], [0.42, 1.04, 2, 1.0], [0.45, 0.97, 3, 1.0], [0.63, 0.94, 3, 1.0],
 		[0.65, 0.88, 4, 1.0], [0.70, 0.87, 4, 1.0], [0.72, 0.92, 5, 1.0], [0.96, 0.88, 5, 1.0], [1.0, 0.82, 5, 0.9]]
@@ -866,8 +868,7 @@ static func butte(b: ChunkBoxes, c: Vector3, r: Vector2, high: float, rng: Rando
 	var mid := c + Vector3.UP * high * 1.01
 	for k in SIDES:
 		s.tri(mid, before[k][0], before[(k + 1) % SIDES][0], DUST, before[k][1], before[(k + 1) % SIDES][1])
-	s.put(b.big, Boxes.ROCK)
-	b.big_used = true
+	s.put(b.far, Boxes.ROCK)
 
 
 # ------------------------------------------------------------------------------------- hiding what is behind
@@ -895,6 +896,36 @@ func hide() -> void:
 				_block(i, i + 1, j, j)
 			if rock(i, j + 1) and not (rock(i - 1, j) and rock(i - 1, j + 1)) and not (rock(i + 1, j) and rock(i + 1, j + 1)):
 				_block(i, i, j, j + 1)
+
+
+	# lone columns: as wide as the waist
+	for c: int in small:
+		var gx := c % w * 2 + 1
+		var gz := c / w * 2 + 1
+		var mid := _xz(gx, gz)
+		var half := 0.48
+		for z in range(-1, 2):
+			for x in range(-1, 2):
+				for p: Vector3 in cols.get((gz + z) * gw + gx + x, PackedVector3Array()):
+					half = minf(half, maxf(absf(p.x - mid.x) if x else 0.0, absf(p.z - mid.y) if z else 0.0) if x * z == 0 else minf(absf(p.x - mid.x), absf(p.z - mid.y)))
+		if half > 0.06:
+			var high := lv.ground_at(mid.x, mid.y) + 5.6
+			lv.occluder(Vector3(mid.x, high / 2.0, mid.y), Vector3(half * 2.0, high, half * 2.0))
+	# and up to the walls of buildings that stand against it
+	for j in range(1, lv.mh - 1):
+		for i in range(1, lv.mw - 1):
+			if rock(i, j) or lv.static_h(i, j) == 0.0:
+				continue
+			for d: Vector2i in Houses.DIRS:
+				if not rock(i + d.x, j + d.y):
+					continue
+				var mid := Vector3(i + 0.5 + d.x * 0.78, 0, j + 0.5 + d.y * 0.78)     # (0.54 .. 1.02 m from the building's middle)
+				var lo := INF
+				for z in 2:
+					for x in 2:
+						lo = minf(lo, lv.ground_at(i + d.x + x, j + d.y + z))
+				mid.y = (lo + 2.8) / 2.0
+				lv.occluder(mid, Vector3(0.1 + absf(d.x) * 0.38, lo + 2.8, 0.1 + absf(d.y) * 0.38))
 
 
 ## An occluder from the middle of cell (i0, j0) to the middle of cell (i1, j1).
