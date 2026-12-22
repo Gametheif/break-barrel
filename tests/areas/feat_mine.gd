@@ -250,6 +250,13 @@ func shots(t, m, p, path: String) -> void:
 		return
 	ModMenu.god = true
 	var fr := FM.FB.frame(d)
+	var F := func(u: float, y: float, dd: float) -> Vector3: return FM.FB._p(fr, u, y, dd)
+	await preload("res://tests/areas/feat_bank.gd").studio(t, m, p, d, [["s_front", F.call(0.6, 1.9, -3.4), F.call(0, 2.6, 3)], ["s_left", F.call(-3.0, 1.7, -1.4), F.call(0.4, 1.3, 3)],
+		["s_right", F.call(3.0, 1.7, -1.4), F.call(-0.4, 1.3, 3)], ["s_mouth", F.call(0.2, 1.7, 1.2), F.call(0, 1.6, 8)], ["s_end", F.call(0.3, 1.8, 5.6), F.call(-0.1, 1.2, 9)],
+		["s_cart", F.call(0.95, 1.6, 6.3), F.call(0, 0.6, 7.55)], ["s_a", F.call(2.0, 1.8, 6.5), F.call(-1.6, 1.0, 9.6)], ["s_b", F.call(-2.0, 1.8, 6.5), F.call(1.6, 1.0, 9.6)],
+		["s_out", F.call(0.7, 1.7, 9.4), F.call(-0.2, 1.3, 4)], ["s_tools", F.call(1.2, 1.2, 1.0), F.call(2.4, 0.6, 2.8)], ["s_tools2", F.call(-1.2, 1.2, 1.0), F.call(-2.4, 0.6, 2.8)], ["s_high", F.call(4.0, 10.5, -4.5), F.call(0, 3.0, 6)]], path)
+	if "--looks" in OS.get_cmdline_user_args():
+		return
 	var up := Vector3.UP * (G.level.get_node("Mine") as Node3D).global_position.y
 	var P := func(u: float, y: float, dd: float) -> Vector3: return FM.FB._p(fr, u, y, dd) + up
 	for v: Array in [["front", P.call(0.6, 0.2, -2.6), P.call(0, 2.0, 3)], ["left", P.call(-3.2, 0.1, -1.0), P.call(0.4, 1.3, 3)], ["right", P.call(3.2, 0.1, -1.0), P.call(-0.4, 1.3, 3)],
