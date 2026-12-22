@@ -78,6 +78,11 @@ func shots(t, _m, p, path: String) -> void:
 				pos = mid + off * len_
 		pos.y = lv.ground_at(pos.x, pos.z) + 1.65
 		views.append([e[0], pos, Vector3(e[3], atan2(pos.x - mid.x, pos.z - mid.z), 0)])
+	for f: Dictionary in lv.features:   # where the rock meets a waterfall
+		if f.has("pool"):
+			var foot := Vector3(f.rock.x + 0.5 + f.t.x * 0.5, 0, f.rock.y + 0.5 + f.t.y * 0.5)
+			var off := Vector3(f.d.x, 0, f.d.y) * 6.0 + Vector3(f.t.x, 0, f.t.y) * 1.5
+			views.append(["fall", lv.on_ground(foot + off) + Vector3.UP * 1.65, Vector3(0.2, atan2(off.x, off.z), 0)])
 	var hz := lv.mh * 0.62
 	var hx := lv.path_x(hz)
 	views.append(["horizon", Vector3(hx, lv.ground_at(hx, hz) + 1.65, hz), Vector3(0.3, 0.2, 0)])

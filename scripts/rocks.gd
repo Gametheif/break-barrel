@@ -18,7 +18,7 @@ const PROFILE := [[-0.4, -0.05, 0.78, 0], [0.56, -0.17, 0.82, 0], [0.7, 0.05, 0.
 	[2.72, -0.26, 0.8, 2], [2.84, 0.07, 1.0, 3], [4.36, -0.03, 1.08, 3], [4.46, -0.32, 0.8, 4], [4.95, -0.34, 0.8, 4],
 	[5.06, 0.1, 1.04, 5], [6.25, -0.03, 1.12, 5], [6.6, -0.24, 1.18, 5]]
 ## a lone column: a broad foot, a worn waist and a cap
-const HOODOO := [[-0.4, 0.13, 0.8, 0], [0.4, 0.06, 0.86, 0], [0.55, -0.13, 1.0, 1], [1.3, -0.1, 1.04, 1], [1.4, 0.0, 0.98, 1],
+const HOODOO := [[-0.4, 0.13, 0.84, 0], [0.28, 0.06, 0.92, 0], [0.62, -0.08, 1.0, 1], [1.3, -0.12, 1.04, 1], [1.4, 0.0, 0.98, 1],
 	[2.25, -0.08, 1.02, 1], [2.4, -0.28, 0.82, 2], [3.15, -0.35, 0.8, 2], [3.3, -0.2, 1.0, 3], [4.45, -0.27, 1.04, 3],
 	[4.6, -0.37, 0.8, 4], [5.1, 0.13, 1.0, 5], [6.5, -0.05, 1.12, 5]]
 const LAYERS := [Color(0.69, 0.42, 0.31), Color(0.82, 0.51, 0.35), Color(0.6, 0.31, 0.24), Color(0.87, 0.58, 0.4), Color(0.57, 0.29, 0.23), Color(0.92, 0.67, 0.47)]
@@ -262,7 +262,7 @@ func _column(key: int, gx: int, gz: int, inward: Vector2, prof: Array, most: flo
 	var last := prof.size() - 1
 	var low_most := minf(most, 0.32)
 	var most_out := -0.04 if blocked else OUT
-	var cut := 0.0 if not corner else (0.05 if tiny else 0.13)
+	var cut := 0.0 if not corner else (0.2 if tiny else 0.13)   # (a lone column is round)
 	var was := -1
 	var wob := 0.0
 	var shift := 0.0
@@ -525,7 +525,7 @@ func _drift(s: Soup, c: Vector2i, d: Vector2i) -> void:
 func _drift_row(g: Vector2i, key: int) -> Array:
 	var out: Vector3 = outd.get(key, Vector3.ZERO)
 	var at := _xz(g.x, g.y)
-	var hd := 0.06 + maxf(0.0, n1.get_noise_2d(at.x * 2.0 + 90.0, at.y * 2.0) + 0.25) * 0.55
+	var hd := 0.1 + maxf(0.0, n1.get_noise_2d(at.x * 2.0 + 90.0, at.y * 2.0) + 0.25) * 0.55
 	for z in range((g.y - 1) / 2, g.y / 2 + 1):     # nothing where a wall or a set piece begins
 		for x in range((g.x - 1) / 2, g.x / 2 + 1):
 			if deep[z * w + x] == 0 and not sandy.has(Vector2i(x - PAD, z - PAD)):
