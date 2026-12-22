@@ -160,7 +160,7 @@ func tests(t, m, p) -> void:
 	print("  INFO mine seed %d rect %s face %d section %d outlaws %d" % [lv.map_seed, r, d.face, d.sec, d.outlaws])
 	var mks := lv.markers.filter(func(mk): return mk.get("feat", "") == "mine")
 	t.check("mine_outlaws", mks.size() >= 3 and mks.size() <= 5 and mks.all(func(mk): return mk.sec == d.sec and Rect2(r).has_point(Vector2(mk.pos.x, mk.pos.z)))
-		and mks.any(func(mk): return FM.FB._p(fr, 0, 0, FM.AP + FM.TUN).distance_to(mk.pos) < 4.5), "%d" % mks.size())
+		and mks.any(func(mk): return (FM.FB._p(fr, 0, 0, FM.AP + FM.TUN) + up).distance_to(mk.pos) < 4.5), "%d" % mks.size())
 	var bs := bad_spots(mks, base)
 	t.check("mine_outlaws_on_ground", bs == "", bs)
 	# closed: from the chamber and the tunnel every ray that doesn't go out of the adit hits rock, within a few metres
