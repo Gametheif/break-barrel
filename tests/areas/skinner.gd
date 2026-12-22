@@ -49,6 +49,11 @@ func tests(t, m, p) -> void:
 	p.fire()
 	t.check("skinner_takes_the_skin", a.skinned and not b.skinned and a.meshes.chest != was and a.burn_t > 0.0 and a.flames == null, "burn %.1f" % a.burn_t)
 	t.check("skinner_leaves_others_dressed", b.meshes.chest != a.meshes.chest)
+	var secs := 9.0
+	for c in m.get_children():
+		if c is Flay and not c.spat and c.victim == a:
+			secs = c.secs
+	t.check("skinner_is_quick", secs < 0.4, "%.2f s" % secs)
 	p.start_reload()
 	t.check("skinner_waits_for_the_hide", s.reload == 0.0)
 	var said := a.burn_voice.begins_with("fire")

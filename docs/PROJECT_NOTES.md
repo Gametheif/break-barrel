@@ -124,7 +124,7 @@ Suggested next, not asked for yet: better explosions, thick powder smoke from th
 ## The Skinner (gun 6, on branch `misc`)
 The owner asked for a black double barrel with two larger barrels and blued steel accents whose two vacuum shots rip clothes and skin off an outlaw,
 who then screams and runs like a burning one; the skin flies into the barrel that fired and out of the breech with the shell at the
-reload. The peel had to look like cloth physics but be made beforehand, so that it costs little. How it works: `CLAUDE.md`.
+reload. The owner then asked for the sucking to go twice as fast (`Flay.secs`, about 0.35 s, 2026-12-22). The peel had to look like cloth physics but be made beforehand, so that it costs little. How it works: `CLAUDE.md`.
 
 ## Working from several computers
 Pull before you start, push when the tests pass. Never force-push. If `main` moved meanwhile, merge it and test again.

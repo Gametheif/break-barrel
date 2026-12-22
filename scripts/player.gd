@@ -426,7 +426,7 @@ func _vacuum(g: Dictionary, s: Dictionary, chamber: int, eye: Vector3, f: Vector
 	for k in 5:
 		var from := eye + f * minf(far, 9.0) * randf_range(0.35, 1.0) + Vector3(randf_range(-1, 1), randf_range(-0.8, 0.8), randf_range(-1, 1)) * 0.9
 		var to := at - from
-		Fx.burst(from, 3, Color(0.8, 0.7, 0.55, 0.16), to.length() * 2.2, 0.4, 0.05, {"dir": to.normalized(), "spread": 3.0, "grav": 0.0, "radius": 0.3})
+		Fx.burst(from, 3, Color(0.8, 0.7, 0.55, 0.16), to.length() * 4.4, 0.2, 0.05, {"dir": to.normalized(), "spread": 3.0, "grav": 0.0, "radius": 0.3})
 	for k in 3:
 		Fx.air_trail(eye + f * minf(far, 12.0) + Vector3(randf_range(-0.5, 0.5), randf_range(-0.5, 0.5), randf_range(-0.5, 0.5)), at, 0.5)
 	if c == null:
