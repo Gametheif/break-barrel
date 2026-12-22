@@ -7,6 +7,9 @@ const MT := preload("res://tests/areas/feat_mine.gd")     # the helpers both set
 
 
 func tests(t, m, p) -> void:
+	preload("res://tests/areas/feat_bank.gd").looks_tests(t, "gallows")
+	if "--looks" in OS.get_cmdline_user_args():
+		return
 	if "--pics" in OS.get_cmdline_user_args():
 		return
 	var res := MT.try_many(FG, "gallows", FG.CH)

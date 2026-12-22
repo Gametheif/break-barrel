@@ -230,6 +230,9 @@ static func look(p, pos: Vector3, at: Vector3, from: Vector3) -> void:
 
 
 func tests(t, m, p) -> void:
+	preload("res://tests/areas/feat_bank.gd").looks_tests(t, "train")
+	if "--looks" in OS.get_cmdline_user_args():
+		return
 	var t0 := Time.get_ticks_msec()
 	var pr := probe(FT, "train", FT.CH)
 	t.check("train_placed", pr[0] >= 27 and pr[1] == "", "placed %d of 30 %s %dms %s" % [pr[0], pr[2], Time.get_ticks_msec() - t0, pr[1]])

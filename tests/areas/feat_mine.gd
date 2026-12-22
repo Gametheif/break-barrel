@@ -141,6 +141,9 @@ static func sentries(t, m, p, mks: Array, near: Vector3) -> Array:
 
 
 func tests(t, m, p) -> void:
+	preload("res://tests/areas/feat_bank.gd").looks_tests(t, "mine")
+	if "--looks" in OS.get_cmdline_user_args():
+		return
 	if "--pics" in OS.get_cmdline_user_args():     # (only the pictures: with --shot=)
 		return
 	var res := try_many(FM, "mine", FM.CH)
