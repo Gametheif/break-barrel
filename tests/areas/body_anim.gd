@@ -396,7 +396,7 @@ func shots(t, m, p, path: String) -> void:
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--sheet="):
 			only = a.substr(8) if a != "--sheet=all" else ""
-	for n in ["walk", "run", "sides", "idle", "crouch", "aim", "hits", "front", "back", "zombie", "climb", "panic", "slope", "fight", "faces", "hands", "looks"]:
+	for n in ["walk", "limp", "run", "sides", "idle", "crouch", "aim", "hits", "front", "back", "zombie", "climb", "panic", "slope", "fight", "faces", "hands", "looks"]:
 		if only == "" or n in only.split(","):
 			t._clear(m)
 			await t.frames(1)
@@ -426,6 +426,18 @@ func _s_walk(t, m, _p, path: String) -> void:
 		_go(c, Vector3(0, 0, 1.4), 8)
 		await _pic(t, c, FRONT)
 	_save(path, "walk")
+
+
+## Shot in the left leg, walking on.
+func _s_limp(t, m, _p, path: String) -> void:
+	var c := _spawn(m, "gunslinger", base + Vector3(0, 0, -9))
+	c.lame[0] = 1.0
+	_go(c, Vector3(0, 0, 1.4), 60)
+	for from in [SIDE, FRONT]:
+		for i in 6:
+			_go(c, Vector3(0, 0, 1.4), 8)
+			await _pic(t, c, from)
+	_save(path, "limp")
 
 
 func _s_run(t, m, _p, path: String) -> void:
