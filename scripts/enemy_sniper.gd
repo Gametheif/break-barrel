@@ -35,10 +35,12 @@ func _init() -> void:
 
 func _ready() -> void:
 	super._ready()
-	muzzle.position = Vector3(0, -1.37, -0.03)
+	body.grip = 0.7
+	body.keep_hands = true
+	muzzle.position = Vector3(0, -1.37 + Skel.ELBOW, -0.03)
 	scope = Node3D.new()
-	scope.position = Vector3(0, -0.8, -0.075)
-	arm_r.add_child(scope)
+	scope.position = Vector3(0, -0.8 + Skel.ELBOW, -0.075)
+	bones.fore_r.add_child(scope)
 	if glint_red == null:
 		glint_red = Fx.glow_mat(Color(2.6, 0.35, 0.22), false, true)
 		line_mat = Fx.glow_mat(Color(2.0, 0.15, 0.1, 0.5))
@@ -91,6 +93,10 @@ func _start_aim() -> void:
 	if not told and G.hud:
 		told = true
 		G.hud.show_banner("SNIPER", "red glint · the pan can't stop his rounds · get off the red line, or shoot him down", 3.5)
+
+
+func _aims() -> bool:
+	return snipe_t > 0.0
 
 
 func _target() -> Vector3:
@@ -174,9 +180,6 @@ func _process(delta: float) -> void:
 		if not dead and rag == null and burn_t <= 0.0:
 			glint.visible = false
 		return
-	# both hands on the long rifle
-	var aim_k := clampf((arm_a - 0.5) / 1.1, 0.0, 1.0)
-	arm_l.rotation = Vector3(arm_a * 0.92, -0.45 * aim_k, 0)
 	var cam_pos: Vector3 = G.player.cam.global_position
 	var k := 1.0 - snipe_t / AIM_T
 	var sp := scope.global_position
@@ -214,7 +217,7 @@ func _build_meshes() -> Dictionary:
 	var red := Color(0.62, 0.08, 0.06)
 	var eye := Color(0.08, 0.06, 0.05)
 	var body := [
-		[0, 0.87, 0, 0.4, 0.07, 0.22, LEATHER], [0, 0.87, -0.115, 0.08, 0.055, 0.015, EBRASS],
+		[0, 0.87, 0, 0.4, 0.07, 0.22, LEATHER], [0, 0.87, -0.115, 0.08, 0.055, 0.015, EBRASS], [0, 0.79, 0, 0.32, 0.1, 0.15, pants],
 		[-0.22, 0.74, 0.0, 0.07, 0.22, 0.11, LEATHER],
 		[0, 1.12, 0, 0.4, 0.46, 0.22, shirt],
 		[-0.115, 1.12, -0.116, 0.14, 0.44, 0.015, vest], [0.115, 1.12, -0.116, 0.14, 0.44, 0.015, vest], [0, 1.12, 0.116, 0.4, 0.44, 0.015, vest],
@@ -253,4 +256,4 @@ func _build_meshes() -> Dictionary:
 	var torso := []
 	for b in body:
 		(head if float(b[1]) >= 1.39 else torso).append(b)
-	return {"body": Boxes.mesh(torso), "head": Boxes.mesh(head), "hat": Boxes.mesh(hat_l), "leg": Boxes.mesh(leg), "arm_l": Boxes.mesh(arm), "arm_r": Boxes.mesh(arm_gun)}
+	return {"body": torso, "head": head, "hat": hat_l, "leg": leg, "arm_l": arm, "arm_r": arm_gun}

@@ -67,6 +67,13 @@ var leg_l: Node3D
 var leg_r: Node3D
 var arm_l: Node3D
 var arm_r: Node3D
+var last_at := Vector3.INF     # where the last bullet went in (INF: a blast), for the ragdoll
+var bones := {}           # bone name (Skel.BONES) -> Node3D; the limbs above are some of them
+var body: BodyAnim        # moves them (looks only)
+var up_t := 0.0           # seconds left of getting up off the ground (pose_from_rag); it can't do anything else then
+var up_len := 1.0
+var gun_mi: MeshInstance3D      # in the right hand (null: bare hands)
+var hat_mi: MeshInstance3D
 var muzzle: Node3D
 var glint: Node3D
 var mis: Array[MeshInstance3D] = []
@@ -202,16 +209,11 @@ func _ready() -> void:
 	vis = Node3D.new()
 	vis.scale = Vector3.ONE * s
 	add_child(vis)
-	_mi(vis, meshes.body, Vector3.ZERO)
-	head_mi = _mi(vis, meshes.head, Vector3.ZERO)
-	_mi(vis, meshes.hat, Vector3(0, 1.695, 0))
-	leg_l = _limb(Vector3(-0.1, 0.84, 0), meshes.leg)
-	leg_r = _limb(Vector3(0.1, 0.84, 0), meshes.leg)
-	arm_l = _limb(Vector3(-0.26, 1.32, 0), meshes.arm_l)
-	arm_r = _limb(Vector3(0.26, 1.32, 0), meshes.arm_r)
+	_make_bones()
 	muzzle = Node3D.new()
-	muzzle.position = Vector3(0, EGUNS[T.gun].muzzle, -0.03)
-	arm_r.add_child(muzzle)
+	muzzle.position = Vector3(0, float(EGUNS[T.gun].muzzle) + Skel.ELBOW, -0.03)
+	bones.fore_r.add_child(muzzle)
+	body = _make_anim()
 	glint = _make_glint()
 	cd = randf_range(1.2, 2.6)
 	rotation.y = yaw
@@ -274,23 +276,46 @@ func _mi(parent: Node3D, mesh: Mesh, pos: Vector3) -> MeshInstance3D:
 	return m
 
 
-func _limb(pivot: Vector3, mesh: Mesh) -> Node3D:
-	var n := Node3D.new()
-	n.position = pivot
-	vis.add_child(n)
-	_mi(n, mesh, Vector3.ZERO)
-	return n
+## One Node3D per bone, each under its parent bone and turning about its joint.
+func _make_bones() -> void:
+	for b: String in Skel.BONES:
+		var up: String = Skel.BONES[b][0]
+		var at: Vector3 = Skel.BONES[b][1]
+		var n := Node3D.new()
+		n.position = at - (Skel.BONES[up][1] as Vector3) if up != "" else at
+		((bones[up] as Node3D) if up != "" else vis).add_child(n)
+		bones[b] = n
+		var mi := _mi(n, meshes[Skel.mesh_key(b)], Skel.mesh_at(b))
+		if b == "head":
+			head_mi = mi
+	hat_mi = _mi(bones.head, meshes.hat, Vector3(0, 1.695, 0) + Skel.mesh_at("head"))
+	if meshes.gun:
+		gun_mi = _mi(bones.fore_r, meshes.gun, Skel.mesh_at("fore_r"))
+	leg_l = bones.leg_l
+	leg_r = bones.leg_r
+	arm_l = bones.arm_l
+	arm_r = bones.arm_r
+
+
+func _make_anim() -> BodyAnim:
+	return BodyAnim.new(self)
+
+
+## Is the gun up and pointing at you?
+func _aims() -> bool:
+	return aim_t > 0.0
 
 
 func _variant() -> Dictionary:
 	if not variants.has(type):
 		var list := []
 		for k in 4:
-			list.append(_build_meshes())
+			list.append(Skel.cut(_build_meshes()))
 		variants[type] = list
 	return variants[type].pick_random()
 
 
+## Box lists of one outfit: a torso, a head, a hat and straight limbs (Skel.cut makes the joints).
 func _build_meshes() -> Dictionary:
 	var shirt: Color = SHIRTS.pick_random()
 	var vest: Color = VESTS.pick_random()
@@ -303,7 +328,7 @@ func _build_meshes() -> Dictionary:
 	var sleeve := coat if T.get("coat", false) else shirt
 	var eye := Color(0.08, 0.06, 0.05)
 	var body := [
-		[0, 0.87, 0, 0.4, 0.07, 0.22, LEATHER], [0, 0.87, -0.115, 0.08, 0.055, 0.015, EBRASS],
+		[0, 0.87, 0, 0.4, 0.07, 0.22, LEATHER], [0, 0.87, -0.115, 0.08, 0.055, 0.015, EBRASS], [0, 0.79, 0, 0.32, 0.1, 0.15, pants],
 		[-0.22, 0.74, 0.0, 0.07, 0.22, 0.11, LEATHER], [0.22, 0.8, 0.0, 0.04, 0.06, 0.13, LEATHER],
 		[0, 1.12, 0, 0.4, 0.46, 0.22, shirt],
 		[-0.115, 1.12, -0.116, 0.14, 0.44, 0.015, vest], [0.115, 1.12, -0.116, 0.14, 0.44, 0.015, vest], [0, 1.12, 0.116, 0.4, 0.44, 0.015, vest],
@@ -333,7 +358,7 @@ func _build_meshes() -> Dictionary:
 	var torso := []
 	for b in body:
 		(head if float(b[1]) >= 1.39 else torso).append(b)
-	return {"body": Boxes.mesh(torso), "head": Boxes.mesh(head), "hat": Boxes.mesh(hat_l), "leg": Boxes.mesh(leg), "arm_l": Boxes.mesh(arm), "arm_r": Boxes.mesh(arm_gun)}
+	return {"body": torso, "head": head, "hat": hat_l, "leg": leg, "arm_l": arm, "arm_r": arm_gun}
 
 
 func _make_glint() -> Node3D:
@@ -381,6 +406,7 @@ func hurt(dmg: float, dir: Vector3, knock: float, head := false, at := Vector3.I
 	if head:
 		head_dmg += eff
 	bleed(center() if at == Vector3.INF else at, dir, dmg)
+	last_at = at
 	hp -= dmg
 	under_fire = 2.5
 	_know(G.player.global_position)
@@ -389,6 +415,7 @@ func hurt(dmg: float, dir: Vector3, knock: float, head := false, at := Vector3.I
 	flash = 0.1
 	blast += dmg
 	blast_dir = dir
+	body.struck(dmg, dir, at)
 	if knock > 0.0:
 		if rag:
 			rag.push(dir * knock)
@@ -596,6 +623,7 @@ func _make_rag(imp: Vector3) -> void:
 	collision_layer = 0
 	collision_mask = 0
 	aim_t = 0.0
+	up_t = 0.0
 	_release()
 	act = null
 
@@ -616,7 +644,57 @@ func stand_up(pos: Vector3) -> void:
 	crouch_want = 0.0
 	_apply_crouch()
 	act = null
+	up_t = 0.0
+	body.reset()
 	G.dust.push(global_position, 1.2, 1.5, 1.0)
+
+
+const UP_FRONT := 0.9             # getting up off its front, off its back (s)
+const UP_BACK := 1.0
+
+
+## Call right after stand_up() with where the ragdoll's bones were as it ended (bone name -> global Transform3D at the
+## joint; some may be missing): it gets up from that very pose, in about a second. Off its front it pushes itself up
+## on its hands; off its back it sits up and rolls over a hip; then one knee, and up. Until then it doesn't walk, aim
+## or shoot. An empty p does nothing: it just stands there.
+func pose_from_rag(p: Dictionary) -> void:
+	if dead or rag != null or not (p.has("chest") or p.has("pelvis")):
+		return
+	var tb: Basis = ((p.chest if p.has("chest") else p.pelvis) as Transform3D).basis.orthonormalized()
+	var on_back := tb.z.y < 0.0        # (it faces -Z)
+	# off its front it comes up facing where its head points, off its back where its feet point
+	var head := Vector3(tb.y.x, 0, tb.y.z) * (-1.0 if on_back else 1.0)
+	if head.length() > 0.2:
+		yaw = atan2(-head.x, -head.z)
+		rotation.y = yaw
+	up_len = UP_BACK if on_back else UP_FRONT
+	up_t = up_len
+	aim_t = 0.0
+	arm_a = 0.0
+	recoil = 0.0
+	crouch = 1.0
+	crouch_want = 0.0
+	_apply_crouch()
+	body.lie(p, on_back)
+
+
+## Getting up: it stays where it is (it can still be shoved, shot, burnt or knocked down again).
+func _get_up(delta: float) -> void:
+	up_t = maxf(0.0, up_t - delta)
+	crouch = 1.0 - smoothstep(0.5, 1.0, 1.0 - up_t / up_len)
+	_apply_crouch()
+	aim_t = 0.0
+	if is_on_floor():
+		var a := minf(1.0, delta * 8.0)
+		velocity.x = lerpf(velocity.x, 0.0, a)
+		velocity.z = lerpf(velocity.z, 0.0, a)
+	velocity.y -= 22.0 * delta
+	move_and_slide()
+	if is_on_floor():
+		floor_y = global_position.y
+		fell = false
+	else:
+		_fall_check(global_position + Vector3.UP * 0.3)
 
 
 ## Shockwave hit: thrown into the air (still standing, not ragdolled).
@@ -708,6 +786,9 @@ func _physics_process(delta: float) -> void:
 	if rag:
 		global_position = rag.torso.global_position - Vector3.UP * 1.0 * s
 		_fall_check(rag.torso.global_position)
+		return
+	if up_t > 0.0:
+		_get_up(delta)
 		return
 	var to := G.player.global_position - global_position
 	var dist := Vector2(to.x, to.z).length() + 0.001
@@ -1573,26 +1654,14 @@ func _process(delta: float) -> void:
 		flashing = flash > 0.0
 		for m in mis:
 			m.set_instance_shader_parameter("tint", Color(1, 1, 1, 0.7) if flashing else Color(0, 0, 0, 0))
-	var hs := minf(1.0, Vector2(velocity.x, velocity.z).length() / 1.5)
-	var sw := sin(walk) * 0.55 * hs
-	var fold := 1.28 * crouch   # crouched: thighs forward, feet still on the ground
-	leg_l.rotation.x = sw * (1.0 - crouch) + fold
-	leg_r.rotation.x = -sw * (1.0 - crouch) + fold * 0.8
-	if burn_t > 0.0 or panic:   # flailing: both arms thrown up and whirling, out of step with each other
+	if burn_t > 0.0 or panic:
 		if burn_t > 0.0:
 			burn_anim += delta
 		flail_t += delta
-		var b := flail_t
-		arm_l.rotation = Vector3(2.2 + sin(b * 17.0) * 1.1, sin(b * 9.0) * 0.5, -0.5 + sin(b * 13.0) * 0.7)
-		arm_r.rotation = Vector3(2.0 + sin(b * 15.0 + 1.7) * 1.2, sin(b * 11.0 + 0.6) * 0.5, 0.5 + sin(b * 12.0 + 2.2) * 0.7)
-		vis.rotation.z = sin(b * 7.0) * 0.12
+	body.update(delta)
+	if burn_t > 0.0 or panic:
 		glint.visible = false
 		return
-	vis.rotation.z = 0.0
-	var two: bool = EGUNS[T.gun].two and aim_t > 0.0
-	var aim_k := clampf((arm_a - 0.5) / 1.1, 0.0, 1.0)
-	arm_l.rotation = Vector3(arm_a * 0.92 if two else -sw * 0.7, -0.45 * aim_k if two else 0.0, 0)
-	arm_r.rotation.x = arm_a + recoil * 0.45 + (sw * 0.6 if arm_a < 0.3 else 0.0)
 	glint.visible = aim_t > 0.0
 	if glint.visible:
 		var k := 1.0 - aim_t / G.AIM

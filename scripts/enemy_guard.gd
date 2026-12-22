@@ -12,10 +12,10 @@ extends Cowboy
 
 const STATS := {"s": 1.08, "hp": 60.0, "speed": 2.2, "range": Vector2(3.5, 9.0), "cd": Vector2(2.0, 3.2), "dmg": 16.0,
 		"acc": 0.85, "bounty": 140, "gun": "shotgun"}
-## piece -> [body part, armour hp, limb it rides on, centre in that limb's space]
+## piece -> [body part, armour hp, bone it rides on, centre in the space of that bone's mesh (Skel.mesh_at)]
 const PIECES := {
-	"helmet": ["head", 30.0, "vis", Vector3(0, 1.6, 0)],
-	"breastplate": ["chest", 50.0, "vis", Vector3(0, 1.12, 0)],
+	"helmet": ["head", 30.0, "head", Vector3(0, 1.6, 0)],
+	"breastplate": ["chest", 50.0, "chest", Vector3(0, 1.12, 0)],
 	"pauldron_l": ["arm_l", 24.0, "arm_l", Vector3(0, -0.02, 0)],
 	"pauldron_r": ["arm_r", 24.0, "arm_r", Vector3(0, -0.02, 0)],
 	"cuisse_l": ["leg_l", 24.0, "leg_l", Vector3(0, -0.22, 0)],
@@ -45,18 +45,16 @@ func _ready() -> void:
 		Sfx.streams["clang"] = Sfx._render(CLANG)
 		Sfx.streams["clunk"] = Sfx._render(CLUNK)
 	super._ready()
-	for m in vis.get_children():
-		if m is MeshInstance3D and (m as MeshInstance3D).mesh == meshes.hat:
-			cap_mi = m
+	cap_mi = hat_mi
 	_meshes()
 	for pname: String in PIECES:
 		var p: Array = PIECES[pname]
-		var parent: Node3D = vis if p[2] == "vis" else get(p[2])
+		var parent: Node3D = bones[p[2]]
 		var mi := MeshInstance3D.new()
 		mi.mesh = piece_meshes[pname]
 		mi.material_override = G.mat
 		mi.layers = 2
-		mi.position = p[3]
+		mi.position = (p[3] as Vector3) + Skel.mesh_at(p[2])
 		parent.add_child(mi)
 		mis.append(mi)
 		armour[p[0]] = {"name": pname, "mi": mi, "hp": float(p[1])}
@@ -105,6 +103,7 @@ func _clank(z: String, dmg: float, dir: Vector3, pos: Vector3) -> void:
 	under_fire = 2.5
 	_know(G.player.global_position)
 	velocity += Vector3(dir.x, 0, dir.z) * 0.4
+	body.struck(minf(dmg, 5.0), dir, pos)   # it jolts under the plate, unhurt
 	G.hud.hitmark(false)
 	if float(a.hp) <= 0.0:
 		knock_off(z, dir)
@@ -184,22 +183,21 @@ func stand_up(pos: Vector3) -> void:
 	for z: String in armour:
 		var p: Array = PIECES[armour[z].name]
 		var mi: MeshInstance3D = armour[z].mi
-		var parent: Node3D = vis if p[2] == "vis" else get(p[2])
+		var parent: Node3D = bones[p[2]]
 		mi.get_parent().remove_child(mi)
 		parent.add_child(mi)
-		mi.transform = Transform3D(Basis.IDENTITY, p[3])
+		mi.transform = Transform3D(Basis.IDENTITY, (p[3] as Vector3) + Skel.mesh_at(p[2]))
 	_cap()
 
 
-## The plates still on ride on the ragdoll's parts (same spaces: torso = body space, limbs = limb space).
+## The plates still on ride on the ragdoll's parts (each part's mesh keeps its own space, see Skel.mesh_at).
 func _onto_rag() -> void:
 	if rag == null:
 		return
-	var idx := {"vis": 0, "leg_l": 1, "leg_r": 2, "arm_l": 3, "arm_r": 4}
 	for z: String in armour:
 		var p: Array = PIECES[armour[z].name]
 		var mi: MeshInstance3D = armour[z].mi
-		var part: Node3D = rag.parts[idx[p[2]]]
+		var part: Node3D = rag.part[p[2]]
 		var host: Node3D = part.get_child(0)
 		if mi.get_parent() == host:
 			continue
@@ -221,7 +219,7 @@ func _build_meshes() -> Dictionary:
 	var boot := Color(0.1, 0.08, 0.07)
 	var eye := Color(0.08, 0.06, 0.05)
 	var body := [
-		[0, 0.87, 0, 0.4, 0.07, 0.22, LEATHER], [0, 0.87, -0.115, 0.08, 0.055, 0.015, EBRASS],
+		[0, 0.87, 0, 0.4, 0.07, 0.22, LEATHER], [0, 0.87, -0.115, 0.08, 0.055, 0.015, EBRASS], [0, 0.79, 0, 0.32, 0.1, 0.15, pants],
 		[-0.22, 0.74, 0.0, 0.07, 0.22, 0.11, LEATHER], [0.22, 0.8, 0.0, 0.04, 0.06, 0.13, LEATHER],
 		[0, 1.12, 0, 0.4, 0.46, 0.22, coat], [0, 1.355, 0, 0.26, 0.04, 0.2, Boxes.dark(coat, 0.7)],
 		[0, 1.37, 0, 0.1, 0.06, 0.1, skin], [0, 1.5, 0, 0.24, 0.25, 0.23, skin],
@@ -243,8 +241,7 @@ func _build_meshes() -> Dictionary:
 	var torso := []
 	for b in body:
 		(head if float(b[1]) >= 1.39 else torso).append(b)
-	return {"body": Boxes.mesh(torso), "head": Boxes.mesh(head), "hat": Boxes.mesh(hat_l), "leg": Boxes.mesh(leg),
-		"arm_l": Boxes.mesh(arm), "arm_r": Boxes.mesh(arm_gun)}
+	return {"body": torso, "head": head, "hat": hat_l, "leg": leg, "arm_l": arm, "arm_r": arm_gun}
 
 
 ## Plate meshes, each centred on its piece's centre (so the thrown RigidBody spins about it).

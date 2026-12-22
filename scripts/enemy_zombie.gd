@@ -69,6 +69,10 @@ func _ready() -> void:
 	_bury()
 
 
+func _make_anim() -> BodyAnim:
+	return Shamble.new(self)
+
+
 func _bury() -> void:
 	state = BURIED
 	position = grave - Vector3.UP * DEPTH
@@ -106,7 +110,8 @@ func _finish_rise() -> void:
 	state = WALK
 	position = grave
 	vis.position = Vector3.ZERO
-	vis.rotation = Vector3.ZERO
+	body.reset()
+	body.melt(0.3)
 	collision_layer = G.L_ENEMY
 	collision_mask = G.L_WORLD | G.L_ENEMY | G.L_PROP | G.L_PLAYER
 	velocity = Vector3.ZERO
@@ -218,6 +223,11 @@ func _physics_process(delta: float) -> void:
 			return
 	if rag:
 		global_position = rag.torso.global_position - Vector3.UP * 1.0 * s
+		return
+	if up_t > 0.0:
+		atk_t = 0.0
+		strike = 0.0
+		_get_up(delta)
 		return
 	var pp := G.player.global_position
 	var to := pp - global_position
@@ -356,34 +366,112 @@ func _process(delta: float) -> void:
 	if state == BURIED:
 		return
 	if state == RISING:
-		var u := clampf(rise_t / RISE_T, 0.0, 1.0)
-		var t := rise_t
-		# arms first: clawing up out of the dirt, then dragging itself onto the ground
-		var reach := lerpf(2.9, 1.3, clampf((u - 0.45) / 0.5, 0.0, 1.0))
-		arm_l.rotation = Vector3(reach + sin(t * 8.0) * 0.35, 0.1, -0.15)
-		arm_r.rotation = Vector3(reach + sin(t * 8.0 + 2.2) * 0.35, -0.1, 0.15)
-		leg_l.rotation.x = 0.0
-		leg_r.rotation.x = 0.0
-		vis.rotation = Vector3(-0.35 * (1.0 - u) - 0.15, 0, sin(t * 5.0) * 0.1)
+		(body as Shamble).climb(clampf(rise_t / RISE_T, 0.0, 1.0), rise_t, (grave.y - position.y) / s)
 		return
-	super._process(delta)   # hit flash, charring, the big-blast knockdown, legs; flailing when on fire
-	if dead or rag or burn_t > 0.0:
-		return
-	var sw := sin(walk)
-	leg_r.rotation.x *= 0.45   # drags one foot
-	vis.rotation = Vector3(-0.16, 0, sw * 0.11)
-	if atk_t > 0.0:   # wind-up: both arms raised high and back
-		var k := 1.0 - atk_t / WIND
-		arm_l.rotation = Vector3(lerpf(1.4, 2.8, k), 0.15, -0.2)
-		arm_r.rotation = Vector3(lerpf(1.4, 2.9, k), -0.15, 0.2)
-	elif strike > 0.0:   # the rake down
-		var x := lerpf(0.5, 2.8, strike * strike)
-		arm_l.rotation = Vector3(x, 0.3 * strike, -0.1)
-		arm_r.rotation = Vector3(x + 0.15, -0.3 * strike, 0.1)
-	else:   # arms out in front, swaying, out of step
-		arm_l.rotation = Vector3(1.35 + sin(walk * 0.5 + 1.0) * 0.14, 0.12, -0.06)
-		arm_r.rotation = Vector3(1.22 + sin(walk * 0.5) * 0.16, -0.1, 0.06)
+	super._process(delta)   # hit flash, charring, the big-blast knockdown, then the body (Shamble)
 
+
+## How the dead move: bent forward, head lolling, elbows bent and hands out in front, one foot dragging.
+class Shamble extends BodyAnim:
+	var z: Cowboy      # (its own script's variables are read through get-by-name: this class is inside that script)
+
+	func _init(c: Cowboy) -> void:
+		super(c)
+		z = c
+		two = false
+
+	## In step with its lurching walk (enemy_zombie: a surge every so often), short steps.
+	func _phase(_delta: float) -> void:
+		cycle = PI / 3.0 / cb.s
+		duty = 0.62
+		run = 0.0
+		ph = fposmod(cb.walk / PI, 1.0)
+
+	## It hurries off the bad leg.
+	func _duty(i: int) -> float:
+		return 0.68 if i == 0 else 0.5
+
+	func _drag(i: int) -> float:
+		return 1.0 if i == 0 else 0.75
+
+	func _clear(i: int) -> float:
+		return 1.0 if i == 0 else 0.12
+
+	func _style() -> void:
+		var limp := maxf(0.0, -cos(ph * TAU - PI * duty)) * w    # on the bad leg
+		pel.x -= 0.1
+		pel.z -= 0.1 * limp
+		che.x -= 0.2 + 0.05 * limp
+		che.z += sin(cb.walk) * 0.09 - 0.06 * limp
+		hip.y -= 0.025 + 0.035 * limp
+		var atk: float = z.atk_t
+		if atk > 0.0:      # rears back, then falls on you with the swipe
+			che.x += 0.3 * (1.0 - atk / WIND)
+		else:
+			che.x -= 0.3 * float(z.strike)
+
+	func _torso(delta: float) -> void:
+		super(delta)
+		q[HEAD] = q[HEAD] * Quaternion.from_euler(Vector3(-0.08, 0, 0.24 + sin(clock * 0.9) * 0.1))
+
+	func _arms(_delta: float) -> void:
+		var wk := cb.walk
+		var atk: float = z.atk_t
+		var st: float = z.strike
+		var a := Vector3(0.85 + sin(wk * 0.5 + 1.0) * 0.14, 0.12, -0.12)
+		var b := Vector3(0.68 + sin(wk * 0.5) * 0.18, -0.1, 0.12)
+		var ea := 0.6 + sin(wk * 0.5 + 2.1) * 0.12 + sin(clock * 2.3) * 0.05
+		var eb := 0.75 + sin(wk * 0.5 + 1.2) * 0.12
+		if atk > 0.0:      # both arms up and back, elbows cocked
+			var k := smoothstep(0.0, 0.8, 1.0 - atk / WIND)
+			a = a.lerp(Vector3(2.45, 0.15, -0.25), k)
+			b = b.lerp(Vector3(2.55, -0.15, 0.25), k)
+			ea = lerpf(ea, 1.2, k)
+			eb = lerpf(eb, 1.1, k)
+		elif st > 0.0:     # raked down
+			var x := lerpf(0.55, 2.45, st * st)
+			a = Vector3(x, 0.3 * st, -0.12)
+			b = Vector3(x + 0.15, -0.3 * st, 0.12)
+			ea = 0.3 + 0.8 * st * st
+			eb = ea
+		shoulder_l = SHOULDER_AT * Vector3(-1, 1, 1)
+		var ci := cq.inverse()
+		q[ARM_L] = ci * _turn(al) * Quaternion.from_euler(a)
+		q[ARM_R] = ci * _turn(ar) * Quaternion.from_euler(b)
+		q[FORE_L] = Quaternion(Vector3.RIGHT, ea)
+		q[FORE_R] = Quaternion(Vector3.RIGHT, eb)
+
+	## Climbing out of the grave: u 0 .. 1, t seconds of it, up: how far above its feet the ground is (body metres).
+	## The hands claw at the edge one after the other and push down on it, then a foot comes up over it.
+	func climb(u: float, t: float, up: float) -> void:
+		clock = t
+		got = 0.0
+		got_dir = Vector3.ZERO
+		got_most = 0.0
+		got_at = Vector3.INF
+		w = 0.0
+		var late := smoothstep(0.7, 1.0, u)
+		hip = Vector3(sin(t * 5.0) * 0.03, 0.86, 0.04)
+		pq = Quaternion.from_euler(Vector3(-0.4 * (1.0 - u) - 0.12, sin(t * 4.0) * 0.12, sin(t * 5.0) * 0.1))
+		cq = Quaternion.from_euler(Vector3(-0.5 * sin(PI * clampf(u, 0.0, 1.0)) - 0.2, sin(t * 4.0 + 0.5) * 0.2 * (1.0 - late), sin(t * 5.0 + 0.7) * 0.12))
+		q[PELVIS] = pq
+		q[CHEST] = pq.inverse() * cq
+		q[HEAD] = cq.inverse() * Quaternion.from_euler(Vector3(0.45 * (1.0 - late), 0, 0.24))
+		chest_at = hip + pq * CHEST_AT
+		_arms(0.0)
+		for i in 2:
+			var sd := -1.0 if i == 0 else 1.0
+			var claw := sin(t * 7.0 + i * 2.6)
+			_reach(chest_at + cq * (SHOULDER_AT * Vector3(sd, 1, 1)), Vector3(0.3 * sd, up + 0.05 + maxf(0.0, claw) * 0.3, -0.36 - 0.12 * claw), Vector3(0.8 * sd, 0.3, 0.5))
+			var n := ARM_L + i * 2
+			q[n] = (cq.inverse() * ik_a).slerp(q[n], late)
+			q[n + 1] = Quaternion(Vector3.RIGHT, ik_b).slerp(q[n + 1], late)
+			# hanging below, then up over the edge: the left one first
+			var over := 1.0 - (smoothstep(0.42, 0.62, up) if i == 0 else smoothstep(0.06, 0.3, up))
+			var hang := Vector3(0.1 * sd, SOLE + 0.03 + 0.05 * sin(t * 6.0 + i * 3.0), 0.1)
+			var edge := Vector3(0.13 * sd, up + SOLE, (-0.3 if i == 0 else 0.15) * smoothstep(0.0, 0.4, up) - 0.02)
+			_leg(i, hang.lerp(edge, over), 0.0, -0.5 * (1.0 - over))
+		_write()
 
 ## Grey-green skin, sunken dead eyes, a slack mouth, torn and faded clothes, a battered hat or none.
 func _build_meshes() -> Dictionary:
@@ -395,7 +483,7 @@ func _build_meshes() -> Dictionary:
 	var hair: Color = (HAIRS.pick_random() as Color).lerp(Color(0.4, 0.4, 0.36), 0.4)
 	var dirt := Color(0.36, 0.27, 0.19)
 	var body := [
-		[0, 0.87, 0, 0.4, 0.07, 0.22, Boxes.dark(LEATHER, 0.8)], [0, 0.87, -0.115, 0.08, 0.055, 0.015, Boxes.dark(EBRASS, 0.6)],
+		[0, 0.87, 0, 0.4, 0.07, 0.22, Boxes.dark(LEATHER, 0.8)], [0, 0.87, -0.115, 0.08, 0.055, 0.015, Boxes.dark(EBRASS, 0.6)], [0, 0.79, 0, 0.32, 0.1, 0.15, pants],
 		[0, 1.12, 0, 0.4, 0.46, 0.22, shirt],
 		# a rip across the chest showing grey ribs
 		[0.07, 1.06, -0.117, 0.14, 0.15, 0.012, skin], [0.07, 1.09, -0.126, 0.11, 0.014, 0.006, ROT], [0.07, 1.05, -0.126, 0.1, 0.014, 0.006, ROT],
@@ -434,4 +522,4 @@ func _build_meshes() -> Dictionary:
 	var torso := []
 	for b in body:
 		(head if float(b[1]) >= 1.39 else torso).append(b)
-	return {"body": Boxes.mesh(torso), "head": Boxes.mesh(head), "hat": Boxes.mesh(hat_l), "leg": Boxes.mesh(leg), "arm_l": Boxes.mesh(arm), "arm_r": Boxes.mesh(arm)}
+	return {"body": torso, "head": head, "hat": hat_l, "leg": leg, "arm_l": arm, "arm_r": arm}

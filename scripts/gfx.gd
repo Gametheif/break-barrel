@@ -29,6 +29,7 @@ static var pieces := 60          # new glass shards per frame
 static var stains := 1000        # blood stains kept
 static var wet := 500            # oil stains kept
 static var fire_lights := 6
+static var muscled := 8          # ragdolls using their muscles at once (the rest just drop)
 static var waves := true         # the bent-air rings are drawn
 
 static var full_code := ""       # world.gdshader as written
@@ -96,6 +97,7 @@ static func _limits() -> void:
 	stains = 120 if u else (400 if mode == LOW else 1000)
 	wet = 100 if u else 500
 	fire_lights = 1 if u else 6
+	muscled = 3 if u else (5 if mode == LOW else 8)
 	waves = not u
 	Engine.max_physics_steps_per_frame = 3 if u else 8   # too slow a computer: slow motion, not a slideshow
 

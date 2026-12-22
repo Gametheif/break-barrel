@@ -2,7 +2,7 @@
 
 For any person or agent picking the project up on another computer or in the cloud. `CLAUDE.md` explains how the code
 works and how to test it; this file holds what the code can't tell you. **Keep it up to date:** when something is
-merged, or the owner decides or approves something, add it here in the same push. (Last update: 2026-12-18.)
+merged, or the owner decides or approves something, add it here in the same push. (Last update: 2026-12-22.)
 
 ## Getting and opening the game
 - Repo: `https://github.com/Gametheif/break-barrel`, private, branch `main`. You need to be signed in to that account.
@@ -63,6 +63,16 @@ Measured there on 2026-12-21, 1280x720, canyon 6, once the ambience had finished
 Low loses soft corner shading and bloom. Ultra low also loses shadows, lamp light, wood grain and the bent-air rings, draws
 480 lines, and has about a third of the particles. In Low and Ultra low the ambience is rendered on one core instead of all.
 
+## Living bodies (2026-12-22)
+The owner asked for enemies with more joints and "a euphoria ragdoll and animation engine like the one used in the newer gta
+games and red dead redemption 2". Euphoria is closed and commercial; this is our own version of the idea, with no
+played-back animation: `skel.gd` (the bones), `body_anim.gd` (alive), `ragdoll.gd` (knocked down or dying).
+- What it does by wound: chest staggers and spins, belly folds over, a leg gives way, a head shot drops at once.
+- Tuning, all in `ragdoll.gd`: how long they stagger (`max_steps`, and `state_t` / `stable_t` at the end of `_stand`), how long they
+  writhe (`fade`), how hard a shot shoves (`push`). How many use muscles at once: `Gfx.muscled`.
+- Known looks: coats are stiff boxes, so shirt shows at the waist when a back bends hard; feet are part of the shin in a ragdoll.
+- Speed with it, same test as the table above (walking / big fight): High 25 / 23 fps, Low 113 / 48, Ultra low 142 / 96: no slower.
+- Not yet judged by the owner. The owner also said not to push to GitHub before they say so.
 ## Where the sounds stand
 | Sound | State on 2026-12-18 |
 |---|---|
