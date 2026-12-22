@@ -10,7 +10,7 @@ static var next_seed := 0        # set by Regenerate: the seed main.gd uses for 
 static var autostart := false    # after Regenerate, go straight into play (no title screen)
 
 const W := 430.0
-const TALL := 366.0
+const TALL := 412.0
 
 var panel := Sheet.new(4.0)
 var god_btn: Sheet.Choice

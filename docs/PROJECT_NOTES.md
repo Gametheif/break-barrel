@@ -139,3 +139,11 @@ request, unless the owner asks for it straight on `main`.
 The owner found the old UI too clean and AI-like (the health bar was fine and is unchanged). It is now nailed-up printed posters,
 scraps of paper and a leather shell belt; see the ui lines in CLAUDE.md. The parry ring turns from ochre to pale when it is time.
 
+
+## FSR (2026-12-22)
+The owner asked for FSR to make the game run better. Walking / big fight on their GeForce 930MX at 1280x720, FSR Off -> Quality -> Performance:
+High 21/19 -> 30/28 -> 39/29 fps, Low 76/46 -> 87/57 -> 101/63, Ultra low 122/82 -> 111/89 -> 115/87 (there the processor is the limit:
+FSR only makes it sharper). Quality is the default. The upscaler is written after AMD's FSR 1 (MIT): keep `docs/THIRD_PARTY.md`.
+
+Ultra low has half the particles, glass pieces, blood drops and dust it had (owner's request, 2026-12-22). `Gfx.fx` thins bursts;
+`Gfx.steady` halves flames, smoke, jets and lamp oil. Oil drops then carry double fuel (`Liquid._oil`), so the Kindling Coach is as strong.

@@ -63,15 +63,15 @@ func _picture() -> bool:
 func _lay() -> void:
 	if lines.is_empty():
 		return
-	var u := maxf(0.6, minf(size.x / 1280.0, size.y / 720.0))
-	_h = 58.0 + 108.0 * lines.size() + (166.0 if _picture() else 0.0) + (0.0 if G.state == "menu" else 74.0) + 190.0
+	_h = 58.0 + 108.0 * lines.size() + (166.0 if _picture() else 0.0) + (0.0 if G.state == "menu" else 74.0) + 234.0
+	var u := maxf(0.5, minf(size.x / 1280.0, minf(size.y / 720.0, size.y / (_h + 30.0))))
 	var with_keys := G.state in ["menu", "paused", "play"]
 	keys.visible = with_keys
 	var x := size.x * 0.5 - (BILL_W + 390.0) * 0.5 * u if with_keys else (size.x - BILL_W * u) * 0.5
 	bill.fit(Vector2(x, (size.y - _h * u) * 0.5), Vector2(BILL_W, _h), u, -1.1 if G.state != "over" else 1.4)
 	keys.fit(Vector2(x + (BILL_W + 34.0) * u, size.y * 0.5 - 205.0 * u), Vector2(356, 452), u, 1.7)
 	picker.fit(u, TEXT_W * u)
-	picker.position = Vector2(TEXT_X, _h - 84.0) * u
+	picker.position = Vector2(TEXT_X, _h - 128.0) * u
 
 
 func _print_bill(_c: Control) -> void:
@@ -97,7 +97,7 @@ func _print_bill(_c: Control) -> void:
 		for row: Array in [["Outlaws put down", str(G.kills)], ["Bounty", "$%d" % G.bounty]]:
 			s.leader(row[0], row[1], TEXT_X + 40.0, y, 16, TEXT_W - 80.0)
 			y += 24.0
-	var bottom := _h - 96.0
+	var bottom := _h - 140.0
 	s.type(go, MID, lerpf(y - 12.0, bottom, 0.5) - 13.0, 25.0, Sheet.RED, minf(TEXT_W, WoodType.width(go, 25.0)))
 	s.hair(TEXT_X, bottom, TEXT_W)
 
