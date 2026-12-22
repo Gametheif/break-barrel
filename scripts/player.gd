@@ -269,7 +269,7 @@ func _animate_viewmodel(delta: float, real: float, g: Dictionary, s: Dictionary)
 	pr_xf.origin += Vector3(bx * 0.7 + sway.x, by * 0.7 + sway.y - drop * 0.05 - ka * 0.1 - hk * 0.45, 0)
 	pan.transform = pr_xf
 	pan_glow = maxf(0.0, pan_glow - real * 2.5)
-	var fill := 0.3 if Gfx.mode == Gfx.ULTRA else 0.0
+	var fill := 0.5 if Gfx.mode == Gfx.ULTRA else 0.0
 	if fill != vm_fill:
 		vm_fill = fill
 		boot.set_instance_shader_parameter("glow", fill)
