@@ -80,6 +80,12 @@ played-back animation: `skel.gd` (the bones), `body_anim.gd` (alive), `ragdoll.g
   (`Cowboy._tumbles`, `Ragdoll.tumble`); not after its own jump, and not running down a slope.
 - Keys: E shoots, Q parries, X last gun (the mouse still works).
 - Not yet judged by the owner. The owner also said not to push to GitHub before they say so.
+## The new look (2026-12-22)
+The owner asked to "completely redo all the games visuals because they all look too blocky and bad. keep the same general style of a bit
+of blockiness but not that much". Everything was remodelled: enemies, town, landscape, five guns with hand, pan and boot, and the
+eight set pieces. Looks only: collision, map generation and gameplay stayed the same. Rules and tools: `docs/LOOK.md`.
+- The kick used to show the leg upside down; that is turned round. Not yet judged by the owner, like the rest of the new look.
+- Tests the same day: the owner wants them fast, and only what a change needs: `tests/check.ps1`.
 ## Where the sounds stand
 | Sound | State on 2026-12-18 |
 |---|---|

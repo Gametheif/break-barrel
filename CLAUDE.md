@@ -14,6 +14,13 @@ open the game on another computer. Add to it when something is merged or decided
 Test with the fastest check that covers the change. The user wants debugging and testing fast; only run
 the frame-based autotest (~1 min) or windowed screenshots when the change touches gameplay, physics,
 effects or anything bound to time/fps.
+- **`tests/check.ps1` is the normal way to test** (`powershell -ExecutionPolicy Bypass -File tests/check.ps1`): it runs only the
+  test groups whose files changed since they last passed in this checkout, three at a time, on a simulated clock (`--fixed-fps 60`;
+  sound keeps the real one). `-List` only says what would run, `-Only guns,ui` picks groups (names in the script), `-All` runs everything
+  (~3 min on the owner's laptop): do that before merging into `main`. New test area: add it to a group there (else it runs by itself).
+  It prints `CHECK DONE <fails>`; UNSTEADY means a test failed beside others and passed alone. Pictures and speed tests are still by hand.
+  For one area by hand: `--headless --fixed-fps 60 --path . -- --autotest --area=NAME`; a set piece's area needs a canyon that has it
+  (`--seed=2 --features=bank,mine`), or its building checks are left out.
 - `tests/run.ps1 -GodotArgs ... -Timeout 30` runs GODOT with a hard timeout. Use it: a GDScript error
   makes Godot hang instead of exiting.
   It also makes every run silent (`--audio-driver Dummy`). The window opens in the middle of the screen, as the user
@@ -143,6 +150,10 @@ Everything is created in code; `main.tscn` is just a Node3D with `scripts/main.g
   The player's guns and the hits/head bursts are layered offline by `tools/gun_bake.gd` and `tools/hit_bake.gd`. Some
   sources are CC-BY: their credit lines in `sounds/CREDITS.txt` must stay (and go on a credits screen if there is one).
 
+- The look (`docs/LOOK.md`: aim, tools, budgets): softened boxes and round, tapered shapes, all in box lists. `Boxes.loft/rod/lathe/blob`,
+  `add_sweep`, `add_turned`, `add_slab`, `add_bar`, `put_in`. Canyon rock, cactus and bushes: `rocks.gd` (`Rocks`); sky: `shaders/sky.gdshader`.
+  A corner needs a real direction: one of zero length, or a triangle whose corners face opposite ways, gives white or black
+  specks (`town_no_dead_normals`). Where a shape gathers to a point, borrow the direction of the row beside it.
 - Graphics modes (`gfx.gd`, `Gfx`): High (Forward+), Low and Ultra low (both the Compatibility/OpenGL renderer), picked on the
   title/pause screen or in the F1 menu (`Gfx.Picker`). Saved in `user://graphics.cfg`; going to or from High restarts the
   game (`override.cfg` next to project.godot, not in git) on the same canyon. Tests always run in High unless given
