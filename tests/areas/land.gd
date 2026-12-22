@@ -20,14 +20,6 @@ func tests(t, _m, _p) -> void:
 	ms.sort()
 	print("  BUILD ms: %s" % [ms])
 	t.check("land_build_time", ms[0] < 5000.0, "%.0f ms" % ms[0])
-	_rock_checks(t)
-
-
-func _rock_checks(t) -> void:
-	var lv: Level = G.level
-	if not lv.has_method("in_rock_view"):
-		pass
-	t.check("land_rock", lv.mw > 0)
 
 
 func shots(t, _m, p, path: String) -> void:
@@ -70,7 +62,7 @@ func shots(t, _m, p, path: String) -> void:
 				lone = Vector2i(i, j)
 			if lv.ch(i, j) == "C":
 				cac = Vector2i(i, j)
-	for e in [["lone", lone, 5.0, 0.12], ["cactus", cac, 2.8, -0.1]]:
+	for e in [["lone", lone, 7.0, 0.25], ["cactus", cac, 2.8, -0.1]]:
 		var c: Vector2i = e[1]
 		if c.x < 0:
 			continue

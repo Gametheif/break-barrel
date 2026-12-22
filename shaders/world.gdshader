@@ -101,10 +101,8 @@ void fragment() {
 		float far = fz(px, 5.0);
 		base *= mix(0.74 + 0.26 * hash(vec2(c, 3.1)), 0.87, far) * mix(0.86 + 0.14 * noise(vec2(hc * 20.0, p.y * 2.5)), 0.93, fz(px, 20.0));
 		if (side) base *= mix(mix(0.4, 1.0, aaband(fx, 0.09, px * 5.0)), 0.9, far);
-	} else if (mat < 7.5) {          // cactus: waxy skin with pale spines (the ribs are in the mesh, rocks.gd)
-		float sp = noise(vec2((p.x + p.z) * 34.0, p.y * 15.0));
+	} else if (mat < 7.5) {          // cactus: waxy skin (the ribs are in the mesh, rocks.gd)
 		base *= 0.88 + 0.16 * noise(vec2(hc * 5.0, p.y * 3.0));
-		base = mix(base, vec3(0.62, 0.55, 0.32), 0.55 * smoothstep(0.8, 0.95, sp) * (1.0 - fz(px, 20.0)));
 		rough = 0.7;
 	} else if (mat < 8.5) {          // roof shingles
 		float row = floor(p.x * 3.0);
@@ -159,10 +157,12 @@ void fragment() {
 		float strata = mix(noise(vec2(wy * 2.7, 4.0)), 0.5, fz(px, 2.7));
 		float fine = mix(noise(vec2(al * 0.5, wy * 11.0)), 0.5, fz(px, 11.0));
 		float up = clamp(abs(n.y) * 1.6 - 0.4, 0.0, 1.0);         // (tops show no layers)
-		base *= mix(mix(vec3(0.84, 0.72, 0.68), vec3(1.08, 1.07, 1.04), strata), vec3(0.98), up);
+		base *= mix(mix(vec3(0.8, 0.66, 0.62), vec3(1.1, 1.1, 1.08), strata), vec3(0.98), up);
 		base *= 0.84 + 0.2 * mix(fine, 0.6, up);
-		float ck = noise(vec2(al * 1.15, p.y * 0.3 + 9.0));       // long cracks down the face
-		base *= 1.0 - 0.38 * (1.0 - smoothstep(0.012, 0.035 + px, abs(ck - 0.5))) * (1.0 - up) * (1.0 - fz(px, 9.0));
+		float cc = floor(al * 0.7);                               // here and there a long thin crack down the face
+		float cx = 0.2 + 0.6 * hash(vec2(cc, 5.0)) + 0.1 * (noise(vec2(p.y * 1.7, cc)) - 0.5);
+		float cw = 0.03 * smoothstep(0.45, 0.8, noise(vec2(p.y * 0.55, cc + 31.0)));
+		base *= 1.0 - 0.45 * (1.0 - smoothstep(cw * 0.4, cw + px * 0.7, abs(fract(al * 0.7) - cx))) * step(0.001, cw) * (1.0 - up) * (1.0 - fz(px, 14.0));
 	}	if (details && !plainwall && side && mat > 0.5 && mat < 2.5) {   // doors, windows, cornice
 		vec2 cell = floor(vloc.xz - n.xz * 0.5);
 		float h = hash(cell * 1.37 + n.xz * 7.3);

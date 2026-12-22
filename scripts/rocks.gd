@@ -9,7 +9,7 @@ class_name Rocks extends RefCounted
 ##   - no point stands more than OUT into a cell you can walk in, and none more than IN behind the edge
 ##   - so the middle of every rock cell is solid: that is what hide() puts its occluders in
 
-const PAD := 4               # cells of rock drawn past the map's edge
+const PAD := 3               # cells of rock drawn past the map's edge
 const OUT := 0.13            # m, see above
 const IN := 0.44
 
@@ -18,10 +18,10 @@ const PROFILE := [[-0.4, -0.05, 0.78, 0], [0.56, -0.17, 0.82, 0], [0.7, 0.05, 0.
 	[2.72, -0.26, 0.8, 2], [2.84, 0.07, 1.0, 3], [4.36, -0.03, 1.08, 3], [4.46, -0.32, 0.8, 4], [4.95, -0.34, 0.8, 4],
 	[5.06, 0.1, 1.04, 5], [6.25, -0.03, 1.12, 5], [6.6, -0.24, 1.18, 5]]
 ## a lone column: a broad foot, a worn waist and a cap
-const HOODOO := [[-0.4, 0.1, 0.8, 0], [0.5, -0.04, 0.84, 0], [0.8, 0.0, 1.0, 1], [2.1, -0.13, 1.04, 1], [2.3, -0.25, 0.8, 2],
-	[3.1, -0.31, 0.78, 2], [3.3, -0.23, 1.0, 3], [4.4, -0.27, 1.06, 3], [4.6, -0.33, 0.76, 4], [4.95, -0.3, 0.78, 4],
-	[5.2, 0.12, 1.0, 5], [6.05, 0.1, 1.12, 5], [6.6, -0.16, 1.2, 5]]
-const LAYERS := [Color(0.72, 0.43, 0.31), Color(0.80, 0.49, 0.34), Color(0.66, 0.35, 0.26), Color(0.83, 0.53, 0.37), Color(0.62, 0.33, 0.26), Color(0.87, 0.60, 0.42)]
+const HOODOO := [[-0.4, 0.13, 0.8, 0], [0.4, 0.06, 0.86, 0], [0.55, -0.13, 1.0, 1], [1.3, -0.1, 1.04, 1], [1.4, 0.0, 0.98, 1],
+	[2.25, -0.08, 1.02, 1], [2.4, -0.28, 0.82, 2], [3.15, -0.35, 0.8, 2], [3.3, -0.2, 1.0, 3], [4.45, -0.27, 1.04, 3],
+	[4.6, -0.37, 0.8, 4], [5.1, 0.13, 1.0, 5], [6.5, -0.05, 1.12, 5]]
+const LAYERS := [Color(0.69, 0.42, 0.31), Color(0.82, 0.51, 0.35), Color(0.6, 0.31, 0.24), Color(0.87, 0.58, 0.4), Color(0.57, 0.29, 0.23), Color(0.92, 0.67, 0.47)]
 const DUST := Color(0.91, 0.70, 0.49)      # sand lying on ledges
 
 var lv: Level
@@ -39,6 +39,7 @@ var colc := {}                   # ... their colours
 var outd := {}                   # ... which way is out
 var n1 := FastNoiseLite.new()
 var n2 := FastNoiseLite.new()
+var far := PackedByteArray()      # per grid point: 3 cells or more into the rock
 var drifts := {}                 # grid point on the edge -> _drift_row
 var soups := {}                  # tile -> Soup
 
@@ -58,6 +59,43 @@ class Soup:
 		N.append((f + na).normalized())
 		N.append((f + nb).normalized())
 		N.append((f + nc).normalized())
+		C.append(ca)
+		C.append(cb)
+		C.append(cc)
+
+	## a, b up the left side, d, c up the right; na, nb: which way its left and right side bend.
+	func quad(a: Vector3, b: Vector3, c: Vector3, d: Vector3, ca: Color, cb: Color, cc: Color, cd: Color, na: Vector3, nb: Vector3) -> void:
+		var f := (d - a).cross(b - a).normalized()
+		var g := (c - d).cross(b - d).normalized()
+		var fb := (f + nb).normalized()
+		var ga := (g + na).normalized()
+		P.append(a)
+		P.append(b)
+		P.append(d)
+		P.append(d)
+		P.append(b)
+		P.append(c)
+		N.append((f + na).normalized())
+		N.append(ga)
+		N.append(fb)
+		N.append(fb)
+		N.append(ga)
+		N.append((g + nb).normalized())
+		C.append(ca)
+		C.append(cb)
+		C.append(cd)
+		C.append(cd)
+		C.append(cb)
+		C.append(cc)
+
+	## One hard facet.
+	func facet(a: Vector3, b: Vector3, c: Vector3, ca: Color, cb: Color, cc: Color, f: Vector3) -> void:
+		P.append(a)
+		P.append(b)
+		P.append(c)
+		N.append(f)
+		N.append(f)
+		N.append(f)
 		C.append(ca)
 		C.append(cb)
 		C.append(cc)
@@ -107,11 +145,14 @@ func _depths() -> void:
 	deep.resize(w * h)
 	var ring := PackedInt32Array()
 	for j in h:
+		var row: String = lv.rows[clampi(j - PAD, 0, lv.mh - 1)]
 		for i in w:
 			var c := j * w + i
-			deep[c] = 255 if rock(i - PAD, j - PAD) else 0
-			if deep[c] == 0:
+			var mi := i - PAD
+			if mi > 0 and mi < lv.mw - 1 and j > PAD and j < h - PAD - 1 and row[mi] != "^":
 				ring.append(c)
+			else:
+				deep[c] = 255
 	var d := 1
 	while not ring.is_empty():
 		var next := PackedInt32Array()
@@ -159,16 +200,20 @@ func _columns() -> void:
 				for e in range(-1, 2):
 					tuck[c + (f.t as Vector2i) * e] = true
 	for gz in range(1, gh - 1):
+		var oz := gz & 1
+		var z0 := (gz - 1) / 2
+		var z1 := gz / 2
 		for gx in range(1, gw - 1):
 			var ox := gx & 1
-			var oz := gz & 1
-			if ox + oz == 2:
-				continue
 			# the cells round this point
 			var x0 := (gx - 1) / 2
 			var x1 := gx / 2
-			var z0 := (gz - 1) / 2
-			var z1 := gz / 2
+			var a := deep[z0 * w + x0]
+			var c := deep[z1 * w + x1]
+			if (a > 0) == (c > 0) and (deep[z0 * w + x1] > 0) == (a > 0) and (deep[z1 * w + x0] > 0) == (a > 0):
+				continue     # open ground, or inside the rock
+			if ox + oz == 2:
+				continue
 			var inward := Vector2.ZERO
 			var rocks := 0
 			var all := 0
@@ -184,8 +229,6 @@ func _columns() -> void:
 					else:
 						var mc := Vector2i(x - PAD, z - PAD)
 						blocked = blocked or lv.static_h(mc.x, mc.y) > 0.0 or lv.ch(mc.x, mc.y) == "M"
-			if rocks == 0 or rocks == all:
-				continue
 			inward = inward.normalized()
 			# rock only one cell thick here cannot be worn back as far
 			var most := IN
@@ -259,7 +302,10 @@ func _tops() -> void:
 		topc[key] = colc[key][pts.size() - 1]
 	var ter := lv.terrain
 	var tw := lv.mw + 1
-	for gz in gh:
+	far.resize(gw * gh)
+	var near := PackedInt32Array()   # (points a spike could stand on)
+	var order := range(0, gh, 2) + range(1, gh, 2)
+	for gz: int in order:
 		var oz := gz & 1
 		var z0 := maxi(gz - 1, 0) / 2 * w
 		var z1 := mini(gz / 2, h - 1) * w
@@ -273,14 +319,20 @@ func _tops() -> void:
 			var c := deep[z1 + x0]
 			var e := deep[z1 + x1]
 			var d := mini(mini(a, b), mini(c, e))
-			if d == 0 or (d >= 3 and ox + oz > 0 and d < 250 and _between(gx, gz)):
-				continue        # (open ground or the edge; or it is left out, see _far)
+			if d == 0:
+				continue        # (open ground or the edge)
 			var key := gz * gw + gx
+			if d >= 3:          # far inside, one flat square a cell is enough: the points between are left out
+				far[key] = 1
+				if d > 3 and ox + oz == 2:
+					continue
+			else:
+				near.append(key)
 			var d2 := maxi(maxi(a, b), maxi(c, e))
 			var s := d * 2      # half metres from the edge
 			if ox + oz == 2 or (ox + oz == 1 and d == d2):
 				s -= 1
-			if d2 < 2:          # (the ridge of a thin wall: no spikes)
+			if d == 1 and int(a > 1) + int(b > 1) + int(c > 1) + int(e > 1) < 2:   # (a thin wall's ridge)
 				s = 1
 			var at := Vector2(gx * 0.5 - PAD, gz * 0.5 - PAD)
 			var g := ter.y[j * tw + clampi(gx / 2 - PAD, 0, lv.mw)] if ter else 0.0
@@ -300,31 +352,27 @@ func _tops() -> void:
 			if edge <= 1:       # the outside of the canyon: down to the desert
 				y = -0.8 - g if edge == 0 else y * 0.6
 			top[key] = Vector3(at.x + (r >> 8 & 255) * 0.00094 - 0.12, g + y, at.y + (r >> 16 & 255) * 0.00094 - 0.12)
-			topc[key] = Boxes.dark(LAYERS[3 if s < 4 else 5], bright * (0.94 + jag * 0.12))	# far inside, one flat square a cell is enough: the points between lie on it
-	for j in h + 1:
-		for i in w + 1:
-			var a := (j * 2) * gw + i * 2
-			for o: Vector2i in [Vector2i(1, 0), Vector2i(0, 1)]:
-				if i + o.x > w or j + o.y > h:
-					continue
-				if _far(i, j) and _far(i + o.x, j + o.y):
-					var b := (j + o.y) * 2 * gw + (i + o.x) * 2
-					top[(a + b) / 2] = (top[a] + top[b]) / 2.0
-
-
-## Is this half-way point on a side between two far corners, or in the middle of four?
-func _between(gx: int, gz: int) -> bool:
-	return _far(gx / 2, gz / 2) and _far((gx + 1) / 2, (gz + 1) / 2) and _far(gx / 2, (gz + 1) / 2) and _far((gx + 1) / 2, gz / 2)
-
-
-## Is the corner (i, j) of a cell 3 cells or more into the rock?
-func _far(i: int, j: int) -> bool:
-	for z in range(maxi(j - 1, 0), mini(j, h - 1) + 1):
-		for x in range(maxi(i - 1, 0), mini(i, w - 1) + 1):
-			if deep[z * w + x] < 3:
-				return false
-	return true
-
+			topc[key] = Boxes.dark(LAYERS[3 if s < 4 else 5], bright * (0.94 + jag * 0.12))	# no lone spikes: nothing stands far above the second highest thing round it
+	for key in near:
+		var hi := -INF
+		var hi2 := -INF
+		for o: int in [key - 1, key + 1, key - gw, key + gw]:
+			var y := top[o].y
+			if y > hi:
+				hi2 = hi
+				hi = y
+			elif y > hi2:
+				hi2 = y
+		if top[key].y > hi2 + 0.35 and hi2 > 0.0:
+			top[key].y = hi2 + 0.35
+	# the half-way points beside a flat square lie on its sides
+	for gz in gh:
+		for gx in range(1 - (gz & 1), gw, 2):
+			var key := gz * gw + gx
+			if far[key] == 1:
+				var o := 1 if gx & 1 else gw
+				if far[key - o] == 1 and far[key + o] == 1:
+					top[key] = (top[key - o] + top[key + o]) / 2.0
 
 func _soup(x: float, z: float) -> Soup:
 	var k := Vector2i(floori(x / ChunkBoxes.TILE), floori(z / ChunkBoxes.TILE))
@@ -343,14 +391,16 @@ func _draw() -> void:
 			var s := _soup(mx + 0.5, mz + 0.5)
 			var a := j * 2 * gw + i * 2
 			# the top
-			if _far(i, j) and _far(i + 1, j) and _far(i, j + 1) and _far(i + 1, j + 1):
+			var m := a + gw + 1
+			if far[a] == 1 and far[a + 2] == 1 and far[a + gw * 2] == 1 and far[a + gw * 2 + 2] == 1:
 				_flat(s, a, a + 2, a + 2 + gw * 2)
 				_flat(s, a, a + 2 + gw * 2, a + gw * 2)
 			else:
-				var m := a + gw + 1
 				var ring := [a, a + 1, a + 2, a + 2 + gw, a + 2 + gw * 2, a + 1 + gw * 2, a + gw * 2, a + gw]
-				for k in 8:
-					_flat(s, m, ring[k], ring[(k + 1) % 8])
+				var last := a + gw
+				for k: int in ring:
+					_flat(s, m, last, k)
+					last = k
 			# the walls
 			if _open(i, j - 1):
 				_wall(s, a + 2, a + 1)
@@ -379,7 +429,7 @@ func _flat(s: Soup, a: int, b: int, c: int) -> void:
 	var pc := top[c]
 	var f := (pc - pa).cross(pb - pa).normalized()
 	var k := smoothstep(0.55, 0.95, f.y) * 0.6
-	s.tri(pa, pb, pc, topc[a].lerp(DUST, k), topc[b].lerp(DUST, k), topc[c].lerp(DUST, k))
+	s.facet(pa, pb, pc, topc[a].lerp(DUST, k), topc[b].lerp(DUST, k), topc[c].lerp(DUST, k), f)
 
 
 ## The wall between two neighbouring columns; a is on the left, seen from outside.
@@ -391,21 +441,11 @@ func _wall(s: Soup, a: int, b: int) -> void:
 	var na: Vector3 = outd[a] * 0.35
 	var nb: Vector3 = outd[b] * 0.35
 	for n in pa.size() - 1:
-		# (split along the shorter diagonal)
-		if pa[n].distance_squared_to(pb[n + 1]) < pb[n].distance_squared_to(pa[n + 1]):
-			s.tri(pa[n], pa[n + 1], pb[n + 1], ca[n], ca[n + 1], cb[n + 1], na, na, nb)
-			s.tri(pa[n], pb[n + 1], pb[n], ca[n], cb[n + 1], cb[n], na, nb, nb)
-		else:
-			s.tri(pa[n], pa[n + 1], pb[n], ca[n], ca[n + 1], cb[n], na, na, nb)
-			s.tri(pb[n], pa[n + 1], pb[n + 1], cb[n], ca[n + 1], cb[n + 1], nb, na, nb)
-
+		s.quad(pa[n], pa[n + 1], pb[n + 1], pb[n], ca[n], ca[n + 1], cb[n + 1], cb[n], na, nb)
 
 # ------------------------------------------------------------------------------------- at the foot of the rock
 
-const GROWS := ".WgrbS"      # cells whose sand drifts up against the rock
-
-func _sandy(i: int, j: int) -> bool:
-	return lv.ch(i, j) in GROWS and not lv.in_feature(Vector2i(i, j))
+var sandy := {}              # map cells of open sand
 
 
 ## Rubble, sand blown against the wall, dry bushes; and pebbles all over the open ground.
@@ -415,7 +455,10 @@ func _feet() -> void:
 	var sand := {}      # tile -> Soup
 	var loose := {}
 	var plant := {}
-	for c: Vector2i in lv.sand_cells():
+	var cells := lv.sand_cells()
+	for c in cells:
+		sandy[c] = true
+	for c in cells:
 		var tk := Vector2i(floori(c.x / ChunkBoxes.TILE), floori(c.y / ChunkBoxes.TILE))
 		for d: Dictionary in [sand, loose, plant]:
 			if not d.has(tk):
@@ -424,7 +467,7 @@ func _feet() -> void:
 		var ls: Soup = loose[tk]
 		var by_rock := false
 		for d: Vector2i in Houses.DIRS:
-			if not rock(c.x + d.x, c.y + d.y):
+			if deep[(c.y + d.y + PAD) * w + c.x + d.x + PAD] == 0:
 				continue
 			by_rock = true
 			var out := Vector3(-d.x, 0, -d.y)
@@ -478,7 +521,7 @@ func _drift_row(g: Vector2i, key: int) -> Array:
 	var hd := 0.06 + maxf(0.0, n1.get_noise_2d(at.x * 2.0 + 90.0, at.y * 2.0) + 0.25) * 0.55
 	for z in range((g.y - 1) / 2, g.y / 2 + 1):     # nothing where a wall or a set piece begins
 		for x in range((g.x - 1) / 2, g.x / 2 + 1):
-			if deep[z * w + x] == 0 and not _sandy(x - PAD, z - PAD):
+			if deep[z * w + x] == 0 and not sandy.has(Vector2i(x - PAD, z - PAD)):
 				hd = -0.06
 	var gn := lv.terrain.normal(at.x + out.x * 0.4, at.y + out.z * 0.4) if lv.terrain else Vector3.UP
 	var tone := Terrain.tone(gn, Level.SAND, Level.ROCK)
@@ -514,7 +557,10 @@ static func stone(s: Soup, c: Vector3, r: Vector3, col: Color, rng: RandomNumber
 	for i in range(0, tri.size(), 3):
 		var k := rng.randf_range(0.93, 1.05)
 		var cc := Color(col.r * k, col.g * k, col.b * k)
-		s.tri(p[tri[i]], p[tri[i + 1]], p[tri[i + 2]], cc, cc, cc)
+		var a := p[tri[i]]
+		var b := p[tri[i + 1]]
+		var e := p[tri[i + 2]]
+		s.facet(a, b, e, cc, cc, cc, (e - a).cross(b - a).normalized())
 
 
 ## A pebble lying on the ground (no underside).
@@ -530,10 +576,9 @@ static func pebble(s: Soup, c: Vector3, r: float, rng: RandomNumberGenerator) ->
 		hi.append(c + d * r * 0.62 + Vector3(0, hh, 0))
 	for k in 5:
 		var m := (k + 1) % 5
-		s.tri(lo[k], lo[m], hi[m], col, col, col)
-		s.tri(lo[k], hi[m], hi[k], col, col, col)
+		s.quad(lo[k], lo[m], hi[m], hi[k], col, col, col, col, Vector3.ZERO, Vector3.ZERO)
 	for k in [1, 2, 3]:
-		s.tri(hi[0], hi[k], hi[k + 1], col, col, col)
+		s.facet(hi[0], hi[k], hi[k + 1], col, col, col, Vector3.UP)
 
 
 ## A twig through the points, three-sided, thinning to r1 at the end.
