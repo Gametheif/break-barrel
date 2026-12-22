@@ -6,7 +6,8 @@ extends Node
 ## Add  --shots-only  too to skip the tests and only take the pictures (much faster).
 ## Add  --seed=N  to test procedural canyon N instead: walks the path through every section
 ## (with --shot=, one screenshot per section).
-## Add  --area=NAME  to run only the tests (and with --shot=, the pictures) in tests/areas/NAME.gd.
+## Add  --area=core  for only the tests in this file; tests/check.ps1 runs everything needed, side by side.
+## Add  --area=NAME[,NAME]  to run only the tests (and with --shot=, the pictures) in tests/areas/NAME.gd.
 ##
 ## Area test files: every tests/areas/*.gd (not starting with "_") is run after the core tests. Each
 ## agent working on one area of the game adds its tests there, so parallel work never edits this file.
@@ -46,7 +47,7 @@ func _ready() -> void:
 		get_tree().quit(0)
 		return
 	var only := _arg("--area=")
-	if only != "":   # one area's tests (and pictures) only: fast, for work on that area
+	if only != "" and only != "core":   # one area's tests (and pictures) only: fast, for work on that area
 		await _run_areas(m, p, only, shot0)
 		print("AUTOTEST DONE %d" % fails)
 		get_tree().quit(1 if fails > 0 else 0)
@@ -93,7 +94,7 @@ func _ready() -> void:
 		await frames(1)
 		if c.rag:
 			ragged = true
-	check("kick_barrel_ragdoll", ragged and c.hp < 140.0, "hp=%d" % c.hp)
+	check("kick_barrel_ragdoll", ragged and c.hp < float(c.T.hp), "hp=%d" % c.hp)
 	await frames(240)
 	check("ragdoll_gets_up", is_instance_valid(c) and c.rag == null and not c.dead)
 	_clear(m)
@@ -352,7 +353,8 @@ func _ready() -> void:
 			runs = maxi(runs, Array(lq.S).count(1))
 	check("liquid_runs_down_wall", runs > 0, "runners=%d wall=%s" % [runs, wall.get("position", "none")])
 
-	await _run_areas(m, p, "", "")
+	if only != "core":
+		await _run_areas(m, p, "", "")
 
 	var shot := ""
 	for a in OS.get_cmdline_user_args():
@@ -887,11 +889,12 @@ func _arg(prefix: String) -> String:
 func _run_areas(m, p: Player, only: String, path: String, shots_only := false) -> void:
 	var names := []
 	for fn in DirAccess.get_files_at("res://tests/areas"):
-		if fn.ends_with(".gd") and not fn.begins_with("_") and (only == "" or fn == only + ".gd"):
+		if fn.ends_with(".gd") and not fn.begins_with("_") and (only == "" or fn.trim_suffix(".gd") in only.split(",")):
 			names.append(fn)
 	names.sort()
-	if only != "" and names.is_empty():
-		check("area_exists", false, "no tests/areas/%s.gd" % only)
+	for a in only.split(",", false):
+		if not a + ".gd" in names:
+			check("area_exists", false, "no tests/areas/%s.gd" % a)
 	for fn: String in names:
 		var obj = load("res://tests/areas/" + fn).new()
 		_clear(m)

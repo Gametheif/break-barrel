@@ -15,6 +15,9 @@ func _bank(lv: Level) -> Dictionary:
 
 
 func tests(t, m, p) -> void:
+	looks_tests(t, "bank")
+	if "--looks" in OS.get_cmdline_user_args():
+		return
 	_gen_tests(t)
 	var bank := _bank(G.level)
 	if not bank.is_empty():
@@ -91,6 +94,7 @@ func _level_tests(t, m, p, bank: Dictionary) -> void:
 		var n := int(ceilf(a.distance_to(b) / 0.1))
 		for i in n + 1:
 			var pt := a.lerp(b, float(i) / maxf(n, 1))
+			pt.y = maxf(pt.y, G.level.ground_at(pt.x, pt.z) + 0.05)   # (the road outside may slope up from the doors)
 			q.transform = Transform3D(Basis.IDENTITY, pt + Vector3.UP * 1.0)
 			if not space.intersect_shape(q, 1).is_empty():
 				blocked.append(pt.snapped(Vector3.ONE * 0.1))
@@ -127,7 +131,7 @@ func _guard_tests(t, m, p) -> void:
 	await t.frames(3)
 	c.set_physics_process(false)   # stand still: the shots go where the plates are
 	c.cd = 99.0
-	t.check("guard_spawns", c.type == "guard" and c.armour.size() == 6 and not c.roof and c.hp == 60.0,
+	t.check("guard_spawns", c.type == "guard" and c.armour.size() == 6 and not c.roof and c.hp == 120.0,
 		"armour=%d hp=%s" % [c.armour.size(), c.hp])
 	var zones := {}
 	for z: String in c.armour:
@@ -235,6 +239,15 @@ func shots(t, m, p, path: String) -> void:
 		var n: Vector3 = fr.n
 		var tt: Vector3 = fr.t
 		var front: Vector3 = fr.c
+		var I := func(u: float, y: float, d: float) -> Vector3: return FB._p(fr, u, y, d)
+		var vd: float = fr.D - FB.E - FB.WB
+		await studio(t, m, p, bank, [["face", I.call(0, 1.7, -7.5), I.call(0, 2.9, 0)], ["high", I.call(5.5, 7.5, -5.5), I.call(0, 3.0, 2)], ["side", I.call(8.5, 1.7, -4.0), I.call(1, 2.4, 2.5)],
+				["back", I.call(-6.5, 3.0, fr.D + 5.0), I.call(0, 2.2, 3)], ["entry", I.call(0.4, 1.6, -1.8), I.call(0, 2.2, 0.9)], ["column", I.call(-0.4, 2.4, -1.6), I.call(-1.5, 3.3, 0.4)],
+				["sign", I.call(0.6, 4.6, -3.4), I.call(0, 5.4, 0)], ["counter", I.call(-1.3, 1.65, 1.4), I.call(0.4, 1.1, 2.7)],
+				["vault", I.call(0.5, 1.6, vd - 2.1), I.call(-0.1, 1.2, vd)], ["safe", I.call(-0.6, 1.6, vd - 1.3), I.call(1.9, 0.9, vd)], ["safe2", I.call(0.6, 1.6, vd - 1.3), I.call(-1.9, 0.9, vd)],
+				["teller", I.call(-1.6, 1.8, vd - 0.4), I.call(1.0, 1.0, vd - 1.9)]], path)
+		if "--looks" in OS.get_cmdline_user_args():
+			return
 		var down := front + n * 2.2 + tt * 5.5
 		await _look(p, down, front + Vector3.UP * 2.6)
 		await t._snap(path, "bank_out", func(): pass, 20)
@@ -274,3 +287,115 @@ func shots(t, m, p, path: String) -> void:
 		b.queue_free()
 	t._clear(m)
 	stage.queue_free()
+
+
+# ------------------------------------------------------------------------------------- what a set piece is made of
+
+## Triangles of set piece d and everything about it you can touch (as text), found by building it once more on its own.
+## Used by the tests of all the set pieces. Looks may change; the text must not.
+static func measure(lv: Level, d: Dictionary) -> Dictionary:
+	var kept := [lv.stacks.duplicate(), lv.heights.duplicate(), lv.floor_cells.duplicate()]
+	var n := lv.get_child_count()
+	var nb := lv.body.get_child_count()
+	var nm := lv.markers.size()
+	var bx := ChunkBoxes.new()
+	bx.keep = true
+	var glow := ChunkBoxes.new()
+	var data := d.duplicate(true)
+	Features.script_of(d.name).build(lv, data, bx, glow)
+	var tris := 0
+	for c: ChunkBoxes in [bx, glow]:
+		for b: Boxes in c.tiles.values() + [c.big]:
+			tris += b.I.size() / 3
+			for k in range(0, b.I.size(), 3):   # (a corner that faces nowhere, or two that face opposite ways: a sparkling spot)
+				var n0 := b.N[b.I[k]]
+				var n1 := b.N[b.I[k + 1]]
+				var n2 := b.N[b.I[k + 2]]
+				if not (n0.length_squared() > 0.5 and n1.length_squared() > 0.5 and n2.length_squared() > 0.5 and minf(n0.dot(n1), minf(n1.dot(n2), n2.dot(n0))) > -0.98):
+					data["bad_normal"] = b.P[b.I[k]]
+	var out := PackedStringArray()
+	var gone := []
+	for i in range(n, lv.get_child_count()):
+		var c := lv.get_child(i)
+		gone.append(c)
+		if c is OmniLight3D:
+			out.append("light %s %s %s" % [c.position.snappedf(0.001), c.light_energy, c.omni_range])
+		elif not c is OccluderInstance3D:
+			out.append("%s %s" % [c.get_script().resource_path if c.get_script() else c.get_class(), (c as Node3D).transform if c is Node3D else ""])
+	for i in range(nb, lv.body.get_child_count()):
+		var c: CollisionShape3D = lv.body.get_child(i)
+		gone.append(c)
+		var s := c.shape
+		var what: String = str(s.size) if s is BoxShape3D else (str(s.points) if s is ConvexPolygonShape3D else ("%s %s" % [s.radius, s.height] if s is CylinderShape3D else s.get_class()))
+		out.append("solid %s %s" % [c.transform, what])
+	for i in range(nm, lv.markers.size()):
+		out.append("marker %s" % lv.markers[i])
+	for c: Node in gone:
+		c.get_parent().remove_child(c)
+		c.queue_free()
+	lv.markers.resize(nm)
+	lv.stacks = kept[0]
+	lv.heights = kept[1]
+	lv.floor_cells = kept[2]
+	return {"tris": tris, "solid": "\n".join(out), "boxes": bx.kept, "bad": data.get("bad_normal", null)}
+
+
+## The checks on looks all the set pieces share. --solid=C:/dir writes what you can touch there, to compare before and after.
+static func looks_tests(t, fname: String, most := 40000) -> void:
+	for d: Dictionary in G.level.features:
+		if d.name != fname:
+			continue
+		var got := measure(G.level, d)
+		print("  TRIS %s seed %d: %d, solid %d" % [fname, G.level.map_seed, got.tris, (got.solid as String).hash()])
+		for a in OS.get_cmdline_user_args():
+			if a.begins_with("--solid="):
+				var f := FileAccess.open(a.substr(8) + "/%s_%d.txt" % [fname, G.level.map_seed], FileAccess.WRITE)
+				f.store_string(got.solid)
+		var zf: Array = t.zfight(got.boxes)
+		for line: String in zf[1]:
+			print("  ZF ", line)
+		t.check(fname + "_alone_no_zfighting", zf[0] == 0, "faces=%d" % zf[0])
+		t.check(fname + "_triangles", got.tris <= most and got.bad == null, "%d of at most %d, dead normal at %s" % [got.tris, most, got.bad])
+
+
+## Pictures of set piece d standing alone on a sand floor. views: [name, from, at] each, the ground at 0. --only=a,b to pick.
+static func studio(t, m, p, d: Dictionary, views: Array, path: String) -> void:
+	var real: Level = G.level
+	real.visible = false
+	G.hud.visible = false
+	m.get_viewport().use_occlusion_culling = false
+	var lv := Level.new()
+	lv.map_seed = real.map_seed
+	lv.rows = real.rows
+	lv.mw = real.mw
+	lv.mh = real.mh
+	m.add_child(lv)
+	lv.body = StaticBody3D.new()
+	lv.add_child(lv.body)
+	var bx := ChunkBoxes.new()
+	var glow := ChunkBoxes.new()
+	bx.add(Vector3(20, -0.5, 60), Vector3(300, 1, 300), Level.SAND, Boxes.SAND)
+	Features.script_of(d.name).build(lv, d.duplicate(true), bx, glow)
+	bx.make(lv, G.level_mat)
+	glow.make(lv, G.level_mat, 1.5)
+	var cam := Camera3D.new()
+	cam.far = 300.0
+	m.add_child(cam)
+	var only := ""
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--only="):
+			only = a.substr(7)
+	await t.frames(3)
+	for v: Array in views:
+		if only != "" and not Array(only.split(",")).any(func(o: String) -> bool: return String(v[0]).begins_with(o)):
+			continue
+		cam.global_position = v[1]
+		cam.look_at(v[2])
+		await t._snap(path, v[0], func(): cam.make_current(), 4)
+	cam.queue_free()
+	lv.queue_free()
+	real.visible = true
+	G.hud.visible = true
+	m.get_viewport().use_occlusion_culling = true
+	p.cam.make_current()
+	await t.frames(2)

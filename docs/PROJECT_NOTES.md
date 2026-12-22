@@ -72,7 +72,21 @@ played-back animation: `skel.gd` (the bones), `body_anim.gd` (alive), `ragdoll.g
   writhe (`fade`), how hard a shot shoves (`push`). How many use muscles at once: `Gfx.muscled`.
 - Known looks: coats are stiff boxes, so shirt shows at the waist when a back bends hard; feet are part of the shin in a ragdoll.
 - Speed with it, same test as the table above (walking / big fight): High 25 / 23 fps, Low 113 / 48, Ultra low 142 / 96: no slower.
+- Asked for next (2026-12-22): more physics, double health, holding the place they were shot "as if they feel pain", "just like in red
+  dead redemption 2". A hit of `STAGGER_DMG` or more that doesn't kill makes a living one stumble as a ragdoll and hold the wound,
+  then carry on hunched over it (`Cowboy.stagger`, `Ragdoll.hold`, `BodyAnim.take` / `nurse`). At most once in about 3 s each. The
+  sniper only flinches; zombies stumble but hold nothing. A parried bullet still kills everyone but the sniper (`PARRY_DMG`).
+- Falling, also asked for: with half a metre of air under it an outlaw flails at once and lands as a soft ragdoll
+  (`Cowboy._tumbles`, `Ragdoll.tumble`); not after its own jump, and not running down a slope.
+- Keys: E shoots, Q parries, X last gun (the mouse still works).
 - Not yet judged by the owner. The owner also said not to push to GitHub before they say so.
+## The new look (2026-12-22)
+The owner asked to "completely redo all the games visuals because they all look too blocky and bad. keep the same general style of a bit
+of blockiness but not that much". Everything was remodelled: enemies, town, landscape, five guns with hand, pan and boot, and the
+eight set pieces. Looks only: collision, map generation and gameplay stayed the same. Rules and tools: `docs/LOOK.md`.
+- The kick used to show the leg upside down; that is turned round. Not yet judged by the owner, like the rest of the new look.
+- Speed, walking / big fight, on the owner's laptop (before -> after): High 26 / 21 -> 21 / 19 fps, Low 115 / 52 -> 83 / 44, Ultra low 140 / 88 -> 138 / 88.
+- Tests the same day: the owner wants them fast, and only what a change needs: `tests/check.ps1`.
 ## Where the sounds stand
 | Sound | State on 2026-12-18 |
 |---|---|

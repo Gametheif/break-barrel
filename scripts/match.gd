@@ -7,8 +7,8 @@ extends Node3D
 const LIT := 4.0                # seconds it keeps burning
 const MASK := 1 | 4 | 8         # G.L_WORLD | G.L_ENEMY | G.L_PROP
 
-static var stick_mesh: BoxMesh
-static var head_mesh: BoxMesh
+static var stick_mesh: CylinderMesh
+static var head_mesh: SphereMesh
 static var stick_mat: StandardMaterial3D
 static var head_mat: StandardMaterial3D
 static var flame_mat: StandardMaterial3D
@@ -29,21 +29,30 @@ func setup(pos: Vector3, v: Vector3) -> void:
 
 func _ready() -> void:
 	if stick_mesh == null:
-		stick_mesh = BoxMesh.new()
-		stick_mesh.size = Vector3(0.006, 0.006, 0.06)
-		head_mesh = BoxMesh.new()
-		head_mesh.size = Vector3(0.011, 0.011, 0.014)
+		stick_mesh = CylinderMesh.new()   # a split stick: five-sided, a little thinner at the end you hold
+		stick_mesh.top_radius = 0.0034
+		stick_mesh.bottom_radius = 0.0027
+		stick_mesh.height = 0.062
+		stick_mesh.radial_segments = 5
+		stick_mesh.rings = 0
+		head_mesh = SphereMesh.new()
+		head_mesh.radius = 0.0062
+		head_mesh.height = 0.0165
+		head_mesh.radial_segments = 8
+		head_mesh.rings = 4
 		stick_mat = Fx.color_mat(Color(0.85, 0.72, 0.5))
 		head_mat = Fx.color_mat(Color(0.25, 0.08, 0.05))
 		flame_mat = Fx.glow_mat(Color(1.6, 0.9, 0.35, 0.9), false, true)
 	var s := MeshInstance3D.new()
 	s.mesh = stick_mesh
 	s.material_override = stick_mat
+	s.rotation.x = -PI * 0.5   # its top towards -Z, where the head is
 	add_child(s)
 	var h := MeshInstance3D.new()
 	h.mesh = head_mesh
 	h.material_override = head_mat
 	h.position = Vector3(0, 0, -0.03)
+	h.rotation.x = -PI * 0.5
 	add_child(h)
 	flame = MeshInstance3D.new()
 	var q := QuadMesh.new()

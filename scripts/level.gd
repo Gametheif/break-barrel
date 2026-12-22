@@ -119,7 +119,6 @@ var body: StaticBody3D
 var hollow := {}        # Vector2i -> true: cells of enterable houses (solid to the generator, built hollow)
 var boxes: Array = []   # every box of the level mesh (Transform3D), for the overlapping-face check
 var houses := []        # the enterable houses (see Houses.plan): rect, door [cell, side], stairs side
-var rock_noise: FastNoiseLite   # canyon rock heights
 var buildings := []     # every building (Houses.plan): rect, cells, hollow (enterable) or not
 var terrain: Terrain    # the hilly ground of a procedural canyon (null: flat, y = 0)
 var ground_body: StaticBody3D   # its collision, on its own so a ray can leave it out
@@ -285,7 +284,7 @@ func build() -> void:
 	_shape(WorldBoundaryShape3D.new(), Vector3(0, 0.0 if terrain == null else -1.0, 0))   # (under hills: only a safety net)
 	var bx := ChunkBoxes.new()   # (in tiles, so what is out of view or behind rock is not drawn)
 	bx.keep = true
-	bx.add(Vector3(mw / 2.0, -0.5 if terrain == null else -0.7, mh / 2.0), Vector3(240, 1, 240), SAND, Boxes.SAND)
+	bx.add(Vector3(mw / 2.0, -0.5 if terrain == null else -0.7, mh / 2.0), Vector3(420, 1, 420), SAND, Boxes.SAND)
 	var looks := _building_looks()
 	var comps := Houses.plan(self)
 	buildings = comps
@@ -296,31 +295,28 @@ func build() -> void:
 				continue
 			heights[Vector2i(i, j)] = h
 			var gy := cell_y(Vector2i(i, j))
-			if is_border(i, j):
-				if not _near_open(i, j, 2):
-					continue   # behind canyon rock: never seen
-				bx.add(Vector3(i + 0.5, (h + gy) / 2.0, j + 0.5), Vector3(1, h + gy, 1), Boxes.jit(ROCK, 0.03), Boxes.ROCK)
-				var out := Vector3(-1 if i == 0 else (1 if i == mw - 1 else 0), 0, -1 if j == 0 else (1 if j == mh - 1 else 0))
-				# heights on a 5 cm grid plus a per-cell 0-4 cm that always differs between neighbours,
-				# so two pillars side by side never have their tops in one plane
-				var hh := snappedf(randf_range(6.5, 11.0) + gy, 0.05) + float((i * 7 + j * 13) % 5) * 0.01
-				bx.add(Vector3(i + 0.5, hh / 2.0, j + 0.5) + out * randf_range(1.12, 1.28), Vector3(randf_range(1.5, 1.7), hh, randf_range(1.5, 1.7)), Boxes.jit(ROCK, 0.06), Boxes.ROCK)
-			elif ch(i, j) == "^":
-				_rock(bx, i, j)
-			elif not hollow.has(Vector2i(i, j)):
+			if is_rock(i, j):
+				continue   # (drawn all at once, below)
+			if not hollow.has(Vector2i(i, j)):
 				var lk: Array = looks[Vector2i(i, j)]
 				# (+10: the wall material without the old painted-on doors and windows; Houses adds real ones)
-				bx.add(Vector3(i + 0.5, gy + h / 2.0, j + 0.5), Vector3(1, h, 1), lk[1], lk[0] + 10)
-				bx.add(Vector3(i + 0.5, gy + h + 0.03, j + 0.5), Vector3(1.0, 0.06, 1.0), ROOF, Boxes.SHINGLES)
+				var mud: bool = lk[0] == Boxes.ADOBE
+				bx.sharp = true
+				bx.add(Vector3(i + 0.5, gy + h / 2.0, j + 0.5), Vector3(1, h, 1), lk[1] if mud else Color(0.26, 0.18, 0.12), Boxes.PLASTER if mud else lk[0] + 10)   # (dark behind the upright logs)
+				bx.add(Vector3(i + 0.5, gy + h + 0.03, j + 0.5), Vector3(1.0, 0.06, 1.0), Boxes.dark(lk[1], 0.8) if mud else ROOF, Boxes.PLASTER if mud else Boxes.SHINGLES)
+				bx.sharp = false
+	Rocks.build(self, bx).hide()
 	_merge_collision()
 	var glow := ChunkBoxes.new()   # lamp-lit windows and lanterns: drawn self-lit
 	glow.keep = true
 	Houses.build(self, bx, glow, looks, comps)
-	for k in 14:   # distant mesas on the horizon
-		var a := randf() * TAU
-		var r := randf_range(70, 110)
-		var hh := randf_range(8, 22)
-		bx.add(Vector3(mw / 2.0 + cos(a) * r, hh / 2.0, mh / 2.0 + sin(a) * r), Vector3(randf_range(12, 30), hh, randf_range(12, 30)), Boxes.jit(ROCK, 0.08), Boxes.ROCK, Vector3(0, randf() * TAU, 0))
+	var far := RandomNumberGenerator.new()
+	far.seed = map_seed * 53 + 7
+	for k in 13:   # distant buttes on the horizon
+		var a := (k + far.randf_range(-0.35, 0.35)) * TAU / 13.0
+		var r := Vector2(far.randf_range(7, 17), far.randf_range(7, 14))
+		var d := far.randf_range(88, 135) + r.x
+		Rocks.butte(bx, Vector3(mw / 2.0 + cos(a) * d, 0, mh / 2.0 + sin(a) * d), r, far.randf_range(17, 36), far)
 	var tower_done := false
 	for j in mh:
 		for i in mw:
@@ -468,7 +464,8 @@ func _merge_collision() -> void:
 			var bs := BoxShape3D.new()
 			bs.size = Vector3(k - i + 1, h + hi, 1)
 			_shape(bs, Vector3((i + k + 1) / 2.0, (h + hi) / 2.0, j + 0.5))
-			occluder(Vector3((i + k + 1) / 2.0, (h + lo) / 2.0, j + 0.5), Vector3(k - i + 1, h + lo, 1))
+			if h < 6.0:   # (rock has its own: Rocks.hide)
+				occluder(Vector3((i + k + 1) / 2.0, (h + lo) / 2.0, j + 0.5), Vector3(k - i + 1, h + lo, 1))
 			i = k + 1
 
 
@@ -483,6 +480,11 @@ func occluder(pos: Vector3, size: Vector3) -> void:
 	add_child(oi)
 
 
+## Raw and weathered timber, and faded paint: whitewash, barn red, sage, slate blue, mustard.
+const WOOD_LOOKS := [Color(0.62, 0.42, 0.26), Color(0.52, 0.4, 0.31), Color(0.5, 0.33, 0.22), Color(0.76, 0.69, 0.56), Color(0.52, 0.23, 0.17), Color(0.46, 0.5, 0.39), Color(0.4, 0.45, 0.48), Color(0.7, 0.53, 0.3)]
+const ADOBE_LOOKS := [Color(0.88, 0.68, 0.5), Color(0.82, 0.56, 0.42), Color(0.92, 0.8, 0.63), Color(0.78, 0.62, 0.5)]
+
+
 ## Each building (connected wall cells) gets either wood siding or adobe, and one colour.
 func _building_looks() -> Dictionary:
 	var looks := {}
@@ -491,9 +493,9 @@ func _building_looks() -> Dictionary:
 			var k := Vector2i(i, j)
 			if looks.has(k) or is_border(i, j) or not (ch(i, j) in ["#", "R"]):
 				continue
-			var look := [Boxes.SIDING, Boxes.jit([Color(0.62, 0.42, 0.26), Color(0.55, 0.4, 0.3), Color(0.5, 0.33, 0.22)].pick_random(), 0.05)]
+			var look := [Boxes.SIDING, Boxes.jit(WOOD_LOOKS.pick_random(), 0.05)]
 			if randf() < 0.5:
-				look = [Boxes.ADOBE, Boxes.jit([Color(0.88, 0.68, 0.5), Color(0.85, 0.6, 0.45), Color(0.92, 0.78, 0.6)].pick_random(), 0.04)]
+				look = [Boxes.ADOBE, Boxes.jit(ADOBE_LOOKS.pick_random(), 0.04)]
 			looks[k] = look
 			var q := [k]
 			while q.size() > 0:
@@ -507,104 +509,85 @@ func _building_looks() -> Dictionary:
 	return looks
 
 
-## Is there ground that isn't rock within r cells (Chebyshev) of (i, j)?
-func _near_open(i: int, j: int, r: int) -> bool:
-	for dj in range(-r, r + 1):
-		for di in range(-r, r + 1):
-			var x := i + di
-			var z := j + dj
-			if x >= 0 and z >= 0 and x < mw and z < mh and not is_rock(x, z):
-				return true
-	return false
+## Where sand and pebbles lie: open ground, not in a set piece, a doorway or water.
+func sand_cells() -> Array[Vector2i]:
+	var rects := feature_rects(features)
+	var out: Array[Vector2i] = []
+	for j in range(1, mh - 1):
+		for i in range(1, mw - 1):
+			if String(rows[j])[i] in ".Wgrb" and not rects.any(func(r: Rect2i) -> bool: return r.has_point(Vector2i(i, j))):
+				out.append(Vector2i(i, j))
+	return out
 
 
-## A cell of canyon rock: a cell-sized column (deeper cells rise higher, so the wall steps back
-## up), and where it faces open ground, a turned, leaning boulder at its foot and a tall slab, so the
-## wall reads as broken rock, not a grid of blocks. Rock that can't be seen (2+ cells behind the
-## face) has collision only.
-func _rock(bx: Boxes, i: int, j: int) -> void:
-	if not _near_open(i, j, 2):
-		return
-	var edge := _near_open(i, j, 1)
-	if rock_noise == null:
-		rock_noise = FastNoiseLite.new()
-		rock_noise.seed = map_seed
-		rock_noise.frequency = 0.09
-	# heights from smooth noise, stepped into 0.6 m ledges like layered mesa rock (deeper cells a ledge
-	# higher), plus a per-cell 0-4 cm that always differs between neighbours, so two columns side by
-	# side never have their tops in one plane
-	var n := rock_noise.get_noise_2d(i, j) * 0.5 + 0.5
-	var gy := cell_y(Vector2i(i, j))
-	var hh := snappedf(gy + 6.1 + n * 4.0 + (0.0 if edge else 1.2) + randf_range(-0.25, 0.25), 0.6) + float((i * 7 + j * 13) % 5) * 0.01
-	bx.add(Vector3(i + 0.5, hh / 2.0, j + 0.5), Vector3(1, hh, 1), Boxes.jit(ROCK, 0.05), Boxes.ROCK)
-	var away := Vector3.ZERO   # from the open ground into the rock
-	for d: Vector2i in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
-		if not is_rock(i + d.x, j + d.y):
-			away -= Vector3(d.x, 0, d.y)
-	if away == Vector3.ZERO:
-		if edge:
-			_outcrop_foot(bx, i, j, gy)
-		return
-	else:
-		away = away.normalized()
-	# (turned boxes: never flush with the column, and the z-fighting check skips them)
-	var c := Vector3(i + 0.5, 0, j + 0.5) + away * 0.3
-	c.y = ground_at(c.x, c.z) - (0.0 if terrain == null else 0.15)
-	var low := Vector3(randf_range(0.6, 0.9), randf_range(0.6, 1.8), randf_range(0.6, 0.9))
-	bx.add(c + Vector3(0, low.y / 2.0 - 0.1, 0), low, Boxes.jit(ROCK.darkened(0.08), 0.06), Boxes.ROCK,
-			Vector3(randf_range(-0.15, 0.15), randf() * TAU, randf_range(-0.15, 0.15)))
-	if randf() < 0.7:
-		var tall := Vector3(randf_range(0.55, 0.8), (hh - gy) * randf_range(0.5, 0.95), randf_range(0.55, 0.8))
-		bx.add(c + Vector3(0, tall.y / 2.0, 0), tall, Boxes.jit(ROCK.lightened(0.04), 0.07), Boxes.ROCK,
-				Vector3(randf_range(-0.03, 0.03), randf() * TAU, randf_range(-0.03, 0.03)))
-
-
-## A lone column of rock out in the open: slabs leaning on every side of it and boulders at its foot, so it
-## reads as a broken-off spur, not a pillar.
-func _outcrop_foot(bx: Boxes, i: int, j: int, gy: float) -> void:
-	for d: Vector2i in Houses.DIRS:
-		if is_rock(i + d.x, j + d.y):
-			continue
-		var out := Vector3(d.x, 0, d.y)
-		var side := Vector3(-d.y, 0, d.x)
-		var c := on_ground(Vector3(i + 0.5, 0, j + 0.5) + out * 0.42 + side * randf_range(-0.2, 0.2))
-		var s := Vector3(randf_range(0.6, 0.85), randf_range(1.6, 5.2), randf_range(0.6, 0.85))
-		bx.add(c + Vector3(0, s.y / 2.0 - 0.3, 0), s, Boxes.jit(ROCK, 0.08), Boxes.ROCK, Vector3(randf_range(-0.07, 0.07), randf() * TAU, randf_range(-0.07, 0.07)))
-		var b := randf_range(0.35, 0.65)
-		var p := on_ground(Vector3(i + 0.5, 0, j + 0.5) + out * 0.7 + side * randf_range(-0.6, 0.6))
-		bx.add(p + Vector3(0, b * 0.25, 0), Vector3(b, b * 0.8, b * 0.9), Boxes.jit(ROCK.darkened(0.1), 0.08), Boxes.ROCK, Vector3(randf_range(-0.4, 0.4), randf() * TAU, randf_range(-0.4, 0.4)))
-
-
-func _cactus(bx: Boxes, x: float, z: float, y := 0.0) -> float:
-	var hgt := randf_range(2.0, 2.6)
-	var base := Transform3D(Basis(Vector3.UP, randf() * TAU), Vector3(x, y, z))
-	for e in [[0, hgt / 2, 0, 0.34, hgt, 0.34], [0, hgt + 0.04, 0, 0.24, 0.08, 0.24], [-0.3, 0.95, 0, 0.3, 0.2, 0.2],
-			[-0.42, 1.32, 0, 0.2, 0.62, 0.2], [0.28, 1.3, 0, 0.26, 0.18, 0.18], [0.38, 1.6, 0, 0.18, 0.5, 0.18]]:
-		bx.add_xf(base * Transform3D(Basis.from_scale(Vector3(e[3], e[4], e[5])), Vector3(e[0], e[1], e[2])), CACTUS, Boxes.CACTUS)
-	bx.add_xf(base * Transform3D(Basis.from_scale(Vector3(0.1, 0.07, 0.1)), Vector3(0, hgt + 0.1, 0)), Color(1.0, 0.45, 0.55))
+## Puts up the cactus at (x, y, z); returns its height.
+func _cactus(bx: ChunkBoxes, x: float, z: float, y := 0.0) -> float:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = hash(Vector3i(floori(x), floori(z), map_seed))
+	var hgt := rng.randf_range(2.0, 2.6)
+	Rocks.cactus(bx, Vector3(x, y, z), hgt, rng)
 	return hgt
 
 
 func _tower(bx: Boxes, c: Vector3) -> void:
-	var wood := Color(0.45, 0.3, 0.18)
-	var beam := Color(0.4, 0.26, 0.15)
+	var wood := Color(0.47, 0.33, 0.21)
+	var beam := Color(0.41, 0.28, 0.17)
+	var cut := Color(0.62, 0.46, 0.3)   # end grain
 	for l in [Vector2(-0.85, -0.85), Vector2(0.85, -0.85), Vector2(-0.85, 0.85), Vector2(0.85, 0.85)]:
-		bx.add(c + Vector3(l.x, 2.1, l.y), Vector3(0.18, 4.2, 0.18), wood, Boxes.PLANKS)
+		var at := c + Vector3(l.x, 0, l.y)
+		Houses._bar(bx, at - Vector3.UP * 0.1, at + Vector3.UP * 4.1, 0.115, 0.098, wood, Boxes.OLDWOOD, 10, 0)
+		Houses._bar(bx, at - Vector3.UP * 0.1, at + Vector3.UP * 0.13, 0.19, 0.165, Color(0.6, 0.52, 0.44), Boxes.STONE, 8, 2)
 		var bs := BoxShape3D.new()
 		bs.size = Vector3(0.18, 4.2, 0.18)
 		_shape(bs, c + Vector3(l.x, 2.1, l.y))
-	for y in [1.3, 2.8]:
-		# (the two directions of beams 1.5 cm apart in height: where they cross they must not share faces)
-		bx.add(c + Vector3(0, y, -0.85), Vector3(1.9, 0.1, 0.08), beam, Boxes.PLANKS)
-		bx.add(c + Vector3(0, y, 0.85), Vector3(1.9, 0.1, 0.08), beam, Boxes.PLANKS)
-		bx.add(c + Vector3(-0.85, y + 0.015, 0), Vector3(0.1, 0.1, 1.94), beam, Boxes.PLANKS)
-		bx.add(c + Vector3(0.85, y + 0.015, 0), Vector3(0.1, 0.1, 1.94), beam, Boxes.PLANKS)
-	bx.add(c + Vector3(0, 4.25, 0), Vector3(2.5, 0.12, 2.5), Color(0.42, 0.28, 0.16), Boxes.PLANKS)
-	for r in [0.0, PI / 4]:
-		bx.add(c + Vector3(0, 5.6, 0), Vector3(2.0, 2.6, 2.0), Color(0.6, 0.42, 0.26), Boxes.PLANKS, Vector3(0, r, 0))
-		for y in [4.6, 5.6, 6.6]:
-			bx.add(c + Vector3(0, y, 0), Vector3(2.05, 0.08, 2.05), IRON, Boxes.METAL, Vector3(0, r, 0))
+	for s in 4:   # each side: two logs across and iron rods crossed between them
+		var out := Vector3(Houses.DIRS[s].x, 0, Houses.DIRS[s].y) * 0.85
+		var along := Vector3(out.z, 0, out.x)
+		var up := 0.0 if s < 2 else 0.05
+		for y in [1.3, 2.8]:
+			Houses._bar(bx, c + out - along * 1.24 + Vector3.UP * (y + up), c + out + along * 1.24 + Vector3.UP * (y + up), 0.062, 0.056, beam, Boxes.OLDWOOD, 8, 3, cut)
+		for q in [[0.25, 1.25], [1.42, 2.72], [2.95, 4.02]]:
+			for sd in [-1.0, 1.0]:
+				Houses._bar(bx, c + out * (1.0 + sd * 0.02) - along * sd * 0.94 + Vector3.UP * q[0], c + out * (1.0 + sd * 0.02) + along * sd * 0.94 + Vector3.UP * q[1], 0.02, 0.02, IRON, Boxes.METAL, 5, 0)
+	# the platform: two beams, joists, and boards no two of a length
+	for x in [-0.85, 0.85]:
+		bx.add(c + Vector3(x, 4.07, 0), Vector3(0.15, 0.14, 2.5), beam, Boxes.OLDWOOD)
 	for k in 5:
-		bx.add(c + Vector3(0, 7.0 + k * 0.2, 0), Vector3(2.1 - k * 0.45, 0.2, 2.1 - k * 0.45), ROOF, Boxes.SHINGLES, Vector3(0, PI / 8, 0))
-	bx.add(c + Vector3(0.9, 3.6, 0.2), Vector3(0.08, 1.2, 0.08), IRON, Boxes.METAL)
-	bx.add(c + Vector3(0.75, 3.0, 0.2), Vector3(0.35, 0.06, 0.06), IRON, Boxes.METAL)
+		bx.add(c + Vector3(0, 4.175, -1.05 + k * 0.525), Vector3(2.46, 0.09, 0.09), Boxes.dark(beam, 0.9), Boxes.OLDWOOD)
+	for k in 11:
+		bx.add(c + Vector3(-1.13 + k * 0.226, 4.262 + k % 2 * 0.008, (k * 7 % 5 - 2) * 0.012), Vector3(0.212, 0.07, 2.5 + (k * 3 % 5) * 0.03), Boxes.dark(wood, 0.86 + (k * 5 % 7) * 0.045), Boxes.OLDWOOD)
+	# the tank: staves, a little narrower at the top, in iron hoops
+	var tub := Houses._tile(bx, c)
+	tub.add_staves(c, [[4.3, 1.14], [5.6, 1.1], [6.95, 1.06]], 24, Color(0.62, 0.44, 0.28), Boxes.OLDWOOD, 0.13, 5)
+	for y: float in [4.42, 4.78, 5.24, 5.82, 6.5]:
+		var r := lerpf(1.14, 1.06, (y - 4.3) / 2.65)
+		tub.add_hoop(c, y, r, y + 0.065, r - 0.002, 0.018, 24, IRON)
+	# the roof: shingles in rings, each lapping over the one below
+	var line := PackedVector2Array([Vector2(1.0, 6.9), Vector2(1.33, 6.83)])
+	var vs := PackedFloat32Array([0.5, 0.5])
+	for k in 5:
+		var r0 := 1.35 - k * 0.265
+		line.append(Vector2(r0, 6.862 + k * 0.215))
+		line.append(Vector2(maxf(r0 - 0.29, 0.02), 6.862 + k * 0.215 + 0.215))
+		vs.append_array([2.0 + k, 2.05 + k, 2.0 + k, 2.98 + k])
+	var ring := []
+	for k in 21:
+		ring.append([c, Vector3(cos(TAU * k / 20.0), 0, sin(TAU * k / 20.0)), Vector3.UP])
+	tub.add_sweep(ring, line, Boxes.dark(ROOF, 1.12), Boxes.SHINGLES, false, false, vs)
+	if tub != bx:
+		tub.lift = 0.0
+	Houses._turn(bx, c, [[7.8, 0.11], [7.95, 0.09], [7.98, 0.045], [8.05, 0.04], [8.1, 0.085], [8.18, 0.085], [8.25, 0.03]], beam, Boxes.OLDWOOD, 10)
+	# the pipe down out of it, its spout over the road and the chain that opens it
+	var pts := [Vector3(0.35, 4.3, 0.2), Vector3(0.35, 3.62, 0.2), Vector3(0.42, 3.46, 0.2), Vector3(0.58, 3.38, 0.2), Vector3(1.2, 3.26, 0.2), Vector3(1.36, 3.16, 0.2), Vector3(1.42, 2.98, 0.2)]
+	for k in pts.size() - 1:
+		Houses._bar(bx, c + pts[k], c + pts[k + 1], 0.062, 0.062, IRON, Boxes.METAL, 9, 2 if k == pts.size() - 2 else 0)
+	for q in [[pts[1] + Vector3.UP * 0.1, pts[1] + Vector3.UP * 0.17], [pts[5].lerp(pts[6], 0.8), pts[6]]]:
+		Houses._bar(bx, c + q[0], c + q[1], 0.082, 0.082, Boxes.dark(IRON, 0.8), Boxes.METAL, 9)
+	Houses._bar(bx, c + Vector3(1.12, 4.2, 0.28), c + Vector3(1.12, 2.45, 0.28), 0.009, 0.009, IRON, Boxes.METAL, 4, 0)
+	Houses._turn(bx, c + Vector3(1.12, 2.38, 0.28), [[0.0, 0.02], [0.03, 0.04], [0.08, 0.03], [0.1, 0.012]], wood, Boxes.OLDWOOD, 7)
+	# a ladder up the back
+	for z in [-0.2, 0.2]:
+		Houses._bar(bx, c + Vector3(-1.24, -0.05, z), c + Vector3(-1.29, 4.75, z), 0.027, 0.024, wood, Boxes.OLDWOOD, 6, 2)
+	for k in 13:
+		var p := c + Vector3(-1.244 - k * 0.0035, 0.32 + k * 0.33, 0)
+		Houses._bar(bx, p + Vector3(0, 0, -0.235), p + Vector3(0, 0, 0.235), 0.016, 0.016, cut, Boxes.OLDWOOD, 5, 0)

@@ -63,6 +63,7 @@ func tests(t, m, p) -> void:
 	await _hits(t, m)
 	await _rising(t, m, p)
 	await _others(t, m, p)
+	await _looks(t, m)
 	ModMenu.god = false
 	Cowboy.PANIC_CHANCE = 0.1
 	t._clear(m)
@@ -179,6 +180,7 @@ func _aiming(t, m, p) -> void:
 func _hits(t, m) -> void:
 	# the chest: kicked one way at 3-6 rad/s, on its way back within 0.15 s, settled in the end; the outlaw itself unchanged
 	var c := _spawn(m, "brute", G.level.on_ground(base + Vector3(0, 0, -6)))
+	c.stagger_cd = 1000.0   # (the flinch only; the stumble is tested in ragdoll.gd)
 	_go(c, Vector3.ZERO, 30)
 	var q0: Quaternion = (c.bones.chest as Node3D).global_basis.get_rotation_quaternion()
 	var cd := c.cd
@@ -191,7 +193,7 @@ func _hits(t, m) -> void:
 	var clutch := 9.0
 	var kick := 0.0                          # (the snap alone, without the pain lean that follows it)
 	var kick_i := 0
-	for i in 200:
+	for i in 290:
 		_go(c, Vector3.ZERO, 1)
 		var a := absf(Skel.turn(q0, (c.bones.chest as Node3D).global_basis.get_rotation_quaternion()).length())
 		if c.body.ch.length() > kick:
@@ -207,7 +209,7 @@ func _hits(t, m) -> void:
 			var fist: Vector3 = (c.bones.fore_l as Node3D).global_transform * Vector3(0, -0.25, 0)
 			clutch = minf(clutch, fist.distance_to((c.bones.chest as Node3D).global_transform * Vector3(0.0, 0.18, -0.12)) / c.s)
 	t.check("body_hit_chest", speed > 2.0 and speed < 7.0 and top > 0.08 and kick_i >= 2 and kick_i <= 6 and was < 0.06 and c.hp == hp and c.cd == cd and c.velocity.length() < 0.01,
-		"%.1f rad/s, the snap turns back after %.2f s (%.2f rad); with the pain lean %.2f rad at %.2f s, %.3f rad left after 3.3 s" % [speed, (kick_i + 1) * DT, kick, top, (top_i + 1) * DT, was])
+		"%.1f rad/s, the snap turns back after %.2f s (%.2f rad); with the pain lean %.2f rad at %.2f s, %.3f rad left after 4.8 s" % [speed, (kick_i + 1) * DT, kick, top, (top_i + 1) * DT, was])
 	t.check("body_hit_clutch", clutch < 0.2, "free hand %.2f m from the wound" % clutch)
 	# a leg: that knee gives way
 	var hip0 := _joint(c, "pelvis").y
@@ -220,7 +222,7 @@ func _hits(t, m) -> void:
 		_go(c, Vector3.ZERO, 1)
 		low = minf(low, _joint(c, "pelvis").y)
 		bent = maxf(bent, _bend(c, "shin_l"))
-	_go(c, Vector3.ZERO, 120)
+	_go(c, Vector3.ZERO, 270)
 	t.check("body_hit_leg", hip0 - low > 0.07 and bent > k0 + 20.0 and absf(_joint(c, "pelvis").y - hip0) < 0.03, "hips drop %.2f m, knee %.0f -> %.0f deg" % [hip0 - low, k0, bent])
 	# while it aims, a hit doesn't turn the gun
 	c.set_physics_process(false)
@@ -394,7 +396,7 @@ func shots(t, m, p, path: String) -> void:
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--sheet="):
 			only = a.substr(8) if a != "--sheet=all" else ""
-	for n in ["walk", "run", "sides", "idle", "crouch", "aim", "hits", "front", "back", "zombie", "climb", "panic", "slope", "fight"]:
+	for n in ["walk", "run", "sides", "idle", "crouch", "aim", "hits", "front", "back", "zombie", "climb", "panic", "slope", "fight", "faces", "hands", "looks"]:
 		if only == "" or n in only.split(","):
 			t._clear(m)
 			await t.frames(1)
@@ -658,3 +660,119 @@ func _s_fight(t, m, p, path: String) -> void:
 	strip.clear()
 	out.save_png(path.get_basename() + "_fight.png")
 	print("SCREENSHOT ", path.get_basename() + "_fight.png")
+
+const KINDS := ["gunslinger", "rifleman", "brute", "guard", "sniper", "zombie"]
+
+
+## Outfits are made one by one as outlaws come: makes the rest of the four.
+static func _all(c: Cowboy) -> void:
+	while (Cowboy.variants[c.type] as Array).size() < 4:
+		c._variant()
+
+
+## Every outfit stays within the triangle budget (docs/LOOK.md), and making one costs no hitch worth the name.
+func _looks(t, m) -> void:
+	for type in KINDS:
+		Cowboy.variants.erase(type)
+		var t0 := Time.get_ticks_usec()
+		var c := _spawn(m, type, base + Vector3(0, 0, -6))
+		var ms := (Time.get_ticks_usec() - t0) / 1000.0
+		_all(c)
+		var most := 0
+		for set_: Dictionary in Cowboy.variants[type]:
+			var n := 0
+			for b: String in Skel.BONES:
+				n += _tris(set_[Skel.mesh_key(b)])
+			most = maxi(most, n + (_tris(set_.hat) if type != "guard" else 0) + _tris(set_.gun))      # (the guard's cap shows once the helmet is off)
+		if OS.get_cmdline_user_args().has("--parts"):
+			var by := {}
+			for set_: Dictionary in Cowboy.variants[type]:
+				for k: String in set_:
+					by[k] = maxi(int(by.get(k, 0)), _tris(set_[k]))
+			print(type, by)
+			if type == "guard":
+				for k: String in c.piece_meshes:
+					print(k, _tris(c.piece_meshes[k]))
+		if type == "guard":
+			for pc: Mesh in c.piece_meshes.values():
+				most += _tris(pc)
+		t.check("body_tris_" + type, most > 500 and most <= 4000, "%d triangles at most, %d meshes, first one made in %.0f ms" % [most, c.mis.size(), ms])
+		t._clear(m)
+		await t.frames(1)
+
+
+static func _tris(me: Mesh) -> int:
+	return (me as ArrayMesh).surface_get_array_index_len(0) / 3 if me and me.get_surface_count() > 0 else 0
+
+
+func _dressed(m, type: String, k: int) -> Cowboy:
+	var c := _spawn(m, type, base + Vector3(0, 0, -6))
+	if k >= 0:      # outfit k of the four
+		_all(c)
+		var set_: Dictionary = Cowboy.variants[type][k]
+		c.meshes = set_
+		for b: String in Skel.BONES:
+			for mi in (c.bones[b] as Node3D).get_children():
+				if mi is MeshInstance3D and mi.position.is_equal_approx(Skel.mesh_at(b)) and mi != c.gun_mi and mi in c.mis:
+					mi.mesh = set_[Skel.mesh_key(b)]
+					break
+		c.hat_mi.mesh = set_.hat
+	if type == "zombie":
+		c._finish_rise()
+		c.vis.visible = true
+	return c
+
+
+## Every outfit of every type, close, from the front.
+func _s_faces(t, m, _p, path: String) -> void:
+	cam.fov = 26.0
+	for type in KINDS:
+		for k in 4:
+			var c := _dressed(m, type, k)
+			_go(c, Vector3.ZERO, 20)
+			if type == "guard" and k > 1:
+				c.knock_off("head", Vector3.BACK)
+			await _pic(t, c, Vector3(0.45 if k % 2 == 0 else -0.8, 0.12, 1.25) * c.s, 1.52 * c.s)
+			t._clear(m)
+			for b in t.get_tree().get_nodes_in_group("armour_plates"):
+				b.free()
+			await t.frames(1)
+	cam.fov = 42.0
+	_save(path, "faces", 8)
+
+
+func _s_hands(t, m, _p, path: String) -> void:
+	cam.fov = 26.0
+	for type in KINDS:
+		for aim in [false, true]:
+			var c := _dressed(m, type, 0)
+			c.los = aim
+			for i in 40:
+				if aim and type != "zombie":
+					c.aim_t = 0.5
+					c.set("snipe_t", 1.0)
+					c.arm_a += (PI / 2 - c.arm_a) * 0.21
+				_go(c, Vector3.ZERO, 1)
+			c.glint.visible = false
+			var hand: Vector3 = (c.bones.fore_r as Node3D).global_transform * Vector3(0, -0.25, 0) - c.global_position
+			await _pic(t, c, Vector3(-1.0, 0.35, 1.0) if aim else Vector3(-0.5, 0.2, 1.4), hand.y)
+			await _pic(t, c, Vector3(1.5, 0.2, 0.3), hand.y)
+			t._clear(m)
+			await t.frames(1)
+	cam.fov = 42.0
+	_save(path, "hands", 8)
+
+
+## Every outfit from head to foot, front and back.
+func _s_looks(t, m, _p, path: String) -> void:
+	for type in KINDS:
+		for k in 4:
+			var c := _dressed(m, type, k)
+			if k == 3:
+				c.yaw = 0.0
+				c.rotation.y = 0.0
+			_go(c, Vector3.ZERO, 30)
+			await _pic(t, c, Vector3(1.0, 0.2, 2.6) * c.s, 0.95 * c.s)
+			t._clear(m)
+			await t.frames(1)
+	_save(path, "looks", 8)
