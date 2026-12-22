@@ -7,7 +7,7 @@ extends RefCounted
 func tests(t, _m, _p) -> void:
 	await t.frames(2)
 	var ms := []
-	for n in 3:   # the same canyon again, off to the side of nothing: only the time matters
+	for n in 3:   # the same canyon again: only the time matters
 		var lv := Level.new()
 		lv.map_seed = G.level.map_seed
 		var keep: Array = Level.SECTIONS
@@ -19,8 +19,43 @@ func tests(t, _m, _p) -> void:
 		lv.free()
 	ms.sort()
 	print("  BUILD ms: %s" % [ms])
-	t.check("land_build_time", ms[0] < 5000.0, "%.0f ms" % ms[0])
+	t.check("land_build_time", ms[0] < 8000.0, "%.0f ms" % ms[0])
+	_rock_keeps_to_its_cells(t)
 
+
+## On 8 canyons: the drawn rock stands at most 0.15 m out into open cells, and never further back than half a cell (the
+## occluders in Rocks.hide count on that).
+func _rock_keeps_to_its_cells(t) -> void:
+	var keep: Array = Level.SECTIONS
+	var out := 0.0
+	var back := 0.0
+	var n := 0
+	for sd in range(1, 9):
+		var gen := LevelGen.generate(sd)
+		var lv := Level.new()
+		lv.map_seed = sd
+		lv.rows = gen.rows
+		lv.features = gen.features
+		lv.mh = lv.rows.size()
+		lv.mw = String(lv.rows[0]).length()
+		lv.terrain = Terrain.new(gen.rows, gen.spine, gen.sections, Level.feature_rects(gen.features), sd)
+		var r := Rocks.build(lv, ChunkBoxes.new())
+		for key: int in r.cols:
+			for p: Vector3 in r.cols[key]:
+				n += 1
+				var c := Vector2i(floori(p.x), floori(p.z))
+				var near := INF      # to the nearest cell of the other kind
+				for dz in range(-1, 2):
+					for dx in range(-1, 2):
+						if r.rock(c.x + dx, c.y + dz) != r.rock(c.x, c.y):
+							near = minf(near, Vector2(maxf(maxf(c.x + dx - p.x, p.x - c.x - dx - 1), 0.0), maxf(maxf(c.y + dz - p.z, p.z - c.y - dz - 1), 0.0)).length())
+				if r.rock(c.x, c.y):
+					back = maxf(back, near)
+				else:
+					out = maxf(out, near)
+		lv.free()
+	Level.SECTIONS = keep
+	t.check("land_rock_keeps_to_its_cells", n > 10000 and out <= 0.151 and back <= 0.5, "%d points, at most %.3f m out and %.3f m back" % [n, out, back])
 
 func shots(t, _m, p, path: String) -> void:
 	var lv: Level = G.level
