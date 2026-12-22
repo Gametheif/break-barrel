@@ -382,7 +382,7 @@ static func _headstone(lv: Level, bx: ChunkBoxes, rng: RandomNumberGenerator, p:
 	var h := rng.randf_range(0.6, 0.78)
 	var rot := Vector3(rng.randf_range(-0.12, 0.1), rng.randf_range(-0.15, 0.15), rng.randf_range(-0.08, 0.08))
 	var g := _dice(p)
-	var col := _tone(g, STONE.lerp([Color(0.66, 0.62, 0.55), Color(0.52, 0.52, 0.52), Color(0.68, 0.55, 0.44)][g.randi_range(0, 2)], 0.6), 0.06)
+	var col := _tone(g, STONE.lerp([Color(0.69, 0.63, 0.54), Color(0.57, 0.53, 0.47), Color(0.7, 0.56, 0.44)][g.randi_range(0, 2)], 0.6), 0.06)
 	var ink := Boxes.dark(col, 0.5)
 	var b := _made()
 	var kind := g.randi_range(0, 6)

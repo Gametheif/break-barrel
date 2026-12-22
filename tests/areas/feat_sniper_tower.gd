@@ -5,6 +5,7 @@ extends RefCounted
 
 const FT := preload("res://scripts/feat_sniper_tower.gd")
 const ES := preload("res://scripts/enemy_sniper.gd")
+const FW := preload("res://tests/areas/feat_waterfall.gd")   # weigh()
 const REACH := 58   # the sniper opens fire within range.y + 6 m
 
 
@@ -57,6 +58,7 @@ func tests(t, m, p) -> void:
 		if x.type == "sniper":
 			mk = x
 	if lv.features.any(func(f): return f.name == "sniper_tower"):
+		FW.weigh(t, "sniper_tower", lv.features.filter(func(f): return f.name == "sniper_tower")[0])
 		t.check("sniper_tower_marker", mk != null and mk.roof and mk.pos.y > 7.0, str(mk))
 		if mk != null:
 			var top := G.ray(mk.pos + Vector3.UP * 1.5, mk.pos + Vector3.DOWN * 3.0, G.L_WORLD)
@@ -184,6 +186,13 @@ func shots(t, m, p, path: String) -> void:
 	var eye := lv.on_ground(Vector3(lv.path_x(c.z + 12.0), 0, c.z + 12.5)) + Vector3.UP * 1.6
 	await _view(t, path, "sniper_view", mk.pos + Vector3.UP * 1.5, eye, sn2, p)
 	await _view(t, path, "player_view", eye, mk.pos + Vector3.UP * 1.0, null, p, 22.0)
+	var sd: float = -lv.features.filter(func(f): return f.name == "sniper_tower")[0].side   # (towards the road)
+	G.hud.visible = false
+	await _view(t, path, "from_road", c + Vector3(sd * 6.0, 2.0, 5.0), c + Vector3.UP * 5.2, null, p)
+	await _view(t, path, "deck", mk.pos + Vector3(sd * 3.4, 1.6, 2.6), mk.pos + Vector3.UP * 0.7, null, p)
+	await _view(t, path, "roof", mk.pos + Vector3(-sd * 3.2, 4.2, 2.8), mk.pos + Vector3.UP * 1.6, null, p)
+	await _view(t, path, "feet", c + Vector3(sd * 2.6, 1.6, 2.2), c + Vector3.UP * 1.5, null, p)
+	G.hud.visible = true
 	# close up of the sniper (from the platform's height, beside it, flying so you stay up there)
 	ModMenu.fly = true
 	p.reset(mk.pos + Vector3(0, 0, 0))
