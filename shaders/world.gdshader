@@ -118,8 +118,10 @@ void fragment() {
 		base *= mix(1.0 + 0.15 * lines, 1.05, clamp(fuv * 8.0 - 0.5, 0.0, 1.0));
 		base *= mix(0.5, 1.0, smoothstep(0.0, max(0.02, fuv * 1.5), e));
 	} else if (mat < 5.5) {          // gun-stock wood grain
-		float g = sin(p.z * 3.0 + noise(p.xy * 4.0) * 4.0 + p.y * 9.0) * 0.5 + 0.5;
-		base *= 0.76 + 0.3 * mix(g, 0.5, fz(px, 9.0));
+		float across = p.y + p.x * 0.6;   // the grain runs along the gun: broad figure, then fine dark streaks
+		float g = sin(across * 9.0 + p.z * 1.6 + noise(vec2(p.z * 1.1, across * 3.0)) * 5.0) * 0.5 + 0.5;
+		float fine = noise(vec2(p.z * 1.4, across * 24.0));
+		base *= 0.58 + 0.28 * mix(g, 0.5, fz(px, 9.0)) + 0.42 * mix(fine, 0.5, fz(px, 24.0));
 		rough = 0.5;
 	} else if (mat < 6.5) {          // vertical planks (fences, barrels, tower, trim)
 		if (said || (!even && min(size.x, size.y) < 0.3)) {   // a single board: only its grain
@@ -177,8 +179,8 @@ void fragment() {
 		base *= 1.0 - 0.32 * smoothstep(0.78, 0.9, noise(vec2(gr.x * 13.0, gr.y * 0.9) + 5.0)) * (1.0 - fz(px, 13.0));   // cracks
 	} else if (mat > 17.5) {         // 18 polished brass
 		base *= 0.9 + 0.12 * mix(noise(vec2(p.z * 24.0, p.y * 6.0)), 0.5, fz(px, 24.0));
-		rough = 0.28;
-		metal = 0.55;
+		rough = 0.36;
+		metal = 0.45;
 	} else if (mat > 16.5) {         // 17 skin
 		base *= 0.95 + 0.07 * mix(noise(vec2(hc, p.y) * 16.0), 0.5, fz(px, 16.0));
 		rough = 0.7;

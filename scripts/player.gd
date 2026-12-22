@@ -18,6 +18,7 @@ var boot: MeshInstance3D
 var pan: Node3D                # left-hand frying pan, raised to parry
 var pan_mesh: MeshInstance3D
 var pan_glow := 0.0
+var vm_fill := -1.0             # a little light on the shaded side of what you hold: Ultra low has no reflections to show it
 var pan_threat: Cowboy = null   # the outlaw the raised pan turns towards
 var pan_from := Vector3.INF     # once a bullet is parried: where it came from (world)
 var pan_dir := Vector3.FORWARD  # where the pan's flat back faces now (camera space), swung towards the threat
@@ -72,11 +73,11 @@ func _ready() -> void:
 		root.sync(st, g.mag)
 		guns.append(st)
 	views[0].visible = true
-	boot = _vm_mesh(cam, Boxes.mesh(Guns.BOOT))
+	boot = _vm_mesh(cam, Guns.mesh(Guns.BOOT))
 	boot.visible = false
 	pan = Node3D.new()
 	cam.add_child(pan)
-	pan_mesh = _vm_mesh(pan, Boxes.mesh(Guns.PAN))
+	pan_mesh = _vm_mesh(pan, Guns.mesh(Guns.PAN))
 
 
 func _vm_mesh(parent: Node, mesh: Mesh) -> MeshInstance3D:
@@ -268,10 +269,18 @@ func _animate_viewmodel(delta: float, real: float, g: Dictionary, s: Dictionary)
 	pr_xf.origin += Vector3(bx * 0.7 + sway.x, by * 0.7 + sway.y - drop * 0.05 - ka * 0.1 - hk * 0.45, 0)
 	pan.transform = pr_xf
 	pan_glow = maxf(0.0, pan_glow - real * 2.5)
-	pan_mesh.set_instance_shader_parameter("glow", pan_glow * 0.9)
+	var fill := 0.5 if Gfx.mode == Gfx.ULTRA else 0.0
+	if fill != vm_fill:
+		vm_fill = fill
+		boot.set_instance_shader_parameter("glow", fill)
+		for mi: MeshInstance3D in vm.find_children("*", "MeshInstance3D", true, false):
+			if mi.material_override == G.vm_mat:
+				mi.set_instance_shader_parameter("glow", fill)
+	pan_mesh.set_instance_shader_parameter("glow", maxf(pan_glow * 0.9, fill))
 	boot.visible = ka > 0.0
 	if ka > 0.0:
-		boot.transform = Transform3D(Basis(Vector3.RIGHT, -0.35 - ka * 0.5), Vector3(-0.06, -0.85 + ka * 0.42, -0.25 - ka * 0.4))
+		# the knee comes up, then the sole goes forward: toes up, the leg running back under you
+		boot.transform = Transform3D(Basis(Vector3.UP, 0.06) * Basis(Vector3.RIGHT, 0.75 + ka * 0.95), Vector3(-0.06, -0.85 + ka * 0.5, -0.25 - ka * 0.5))
 
 
 # ---------------------------------------------------------------- weapons

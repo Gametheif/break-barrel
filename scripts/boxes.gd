@@ -358,6 +358,7 @@ static func jit(c: Color, amt: float) -> Color:
 static func dark(c: Color, k: float) -> Color:
 	return Color(c.r * k, c.g * k, c.b * k)
 
+
 # ------------------------------------------------------------------------------------- parts for buildings
 # These set UV.y to 2, 3 or 4 on timber: its grain runs along x, y or z (world.gdshader, materials 6 and 19).
 
@@ -636,3 +637,44 @@ func add_hoop(c: Vector3, y0: float, r0: float, y1: float, r1: float, thick: flo
 	for k in n + 1:
 		frames.append([c, Vector3(cos(TAU * k / n), 0, sin(TAU * k / n)), Vector3.UP])
 	add_sweep(frames, PackedVector2Array([Vector2(r0 - 0.005, y0), Vector2(r0 + thick, y0), Vector2(r1 + thick, y1), Vector2(r1 - 0.005, y1)]), col, mat, false)
+
+
+# ---------------------------------------------------------------- hollow turned shapes (added for the player's guns)
+
+## A turned shape with a real inside (gun barrels, bells, pans): the profile [[along, radius, colour?], ...] goes round the
+## axis from c. Walk it so that the outside is passed going along the axis and the inside coming back. A colour on a point
+## paints the stretch that starts there. facet: flat sides (sides = 8 is an octagon with a flat on top).
+## Not for box lists: add_bored() it.
+func add_bored(c: Vector3, axis: Vector3, prof: Array, col: Color, mat := 0, sides := 16, facet := false, xf := Transform3D.IDENTITY) -> void:
+	axis = axis.normalized()
+	var u := Vector3.RIGHT if absf(axis.x) < 0.9 else Vector3.BACK
+	u = (u - axis * u.dot(axis)).normalized()
+	var v := axis.cross(u)
+	var uv := Vector2(mat * 10 + 0.5, 0.5)
+	var up := Vector3(0, lift, 0)
+	var nb := xf.basis.inverse().transposed()
+	var segs := []   # normal of each stretch: x = outwards, y = along the axis
+	for i in prof.size() - 1:
+		segs.append(Vector2(float(prof[i + 1][0]) - float(prof[i][0]), float(prof[i][1]) - float(prof[i + 1][1])).normalized())
+	for i in segs.size():
+		var n0: Vector2 = segs[i]
+		var n1: Vector2 = segs[i]
+		if i > 0 and n0.dot(segs[i - 1]) > 0.75:    # shallow bends are smooth, sharp ones keep their edge
+			n0 = (n0 + segs[i - 1]).normalized()
+		if i < segs.size() - 1 and n1.dot(segs[i + 1]) > 0.75:
+			n1 = (n1 + segs[i + 1]).normalized()
+		var cc: Color = prof[i][2] if (prof[i] as Array).size() > 2 else col
+		var base := P.size()
+		for k in sides:
+			for j in 2:
+				var a := TAU * (k + j + 0.5) / sides
+				var an := TAU * (k + 1.0) / sides if facet else a
+				var d := u * cos(a) + v * sin(a)
+				var dn := u * cos(an) + v * sin(an)
+				_point(xf * (c + axis * float(prof[i][0]) + d * float(prof[i][1])) + up, (nb * (dn * n0.x + axis * n0.y)).normalized(), cc, uv)
+				_point(xf * (c + axis * float(prof[i + 1][0]) + d * float(prof[i + 1][1])) + up, (nb * (dn * n1.x + axis * n1.y)).normalized(), cc, uv)
+			var q := base + k * 4
+			if float(prof[i][1]) > 1e-5:
+				_side(q, q + 2, q + 1)
+			if float(prof[i + 1][1]) > 1e-5:
+				_side(q + 1, q + 2, q + 3)
