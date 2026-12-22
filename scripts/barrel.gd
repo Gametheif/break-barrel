@@ -42,22 +42,31 @@ func _ready() -> void:
 	body_entered.connect(_on_body)
 
 
+## Bulging staves in iron hoops, the heads sunk into the ends. The explosive one is painted red with a yellow band, and has a
+## fuse in its bung.
 static func _mesh(red: bool) -> ArrayMesh:
 	if not meshes.has(red):
 		var b := Boxes.new()
 		var col := RED if red else WOOD
-		for r in [0.0, PI / 4]:
-			b.add(Vector3.ZERO, Vector3(0.5, 0.9, 0.5), col, Boxes.PLANKS, Vector3(0, r, 0))
-			for y in [-0.31, 0.31]:
-				b.add(Vector3(0, y, 0), Vector3(0.53, 0.05, 0.53), IRON, Boxes.METAL, Vector3(0, r, 0))
-			if red:
-				b.add(Vector3.ZERO, Vector3(0.515, 0.14, 0.515), Color(0.95, 0.78, 0.2), 0, Vector3(0, r, 0))
-		b.add(Vector3(0, 0.455, 0), Vector3(0.42, 0.02, 0.42), Boxes.dark(col, 0.7), Boxes.PLANKS)
+		var side := [[-0.45, 0.236], [-0.29, 0.272], [-0.08, 0.293], [0.08, 0.293], [0.29, 0.272], [0.45, 0.236]]
+		b.add_staves(Vector3.ZERO, side, 14, col, Boxes.OLDWOOD, 0.09 if red else 0.14, 3)
+		for sd in [-1.0, 1.0]:
+			b.add_hoop(Vector3.ZERO, sd * 0.4 - 0.025, 0.2415 if sd < 0.0 else 0.253, sd * 0.4 + 0.025, 0.253 if sd < 0.0 else 0.2415, 0.012, 14, IRON)
+			b.add_hoop(Vector3.ZERO, sd * 0.2 - 0.022, 0.279 if sd < 0.0 else 0.2835, sd * 0.2 + 0.022, 0.2835 if sd < 0.0 else 0.279, 0.012, 14, IRON)
+			var rim := []   # the staves' ends, standing round the sunk head
+			for k in 15:
+				rim.append([Vector3.ZERO, Vector3(cos(TAU * k / 14.0), 0, sin(TAU * k / 14.0)), Vector3.UP * sd])
+			b.add_sweep(rim, PackedVector2Array([Vector2(0.236, 0.45), Vector2(0.206, 0.45), Vector2(0.2, 0.41)]), Boxes.dark(col, 1.15), Boxes.OLDWOOD)
+			b.add_bar(Vector3.UP * sd * 0.4, Vector3.UP * sd * 0.417, 0.21, 0.21, Boxes.dark(col, 0.72), Boxes.PLANKS, 14, 2)
 		if red:
-			b.add(Vector3(0.1, 0.49, 0.05), Vector3(0.05, 0.06, 0.05), IRON, Boxes.METAL)
+			b.add_hoop(Vector3.ZERO, -0.078, 0.2915, 0.078, 0.2915, 0.006, 14, Color(0.95, 0.78, 0.2), Boxes.PLASTER)
+			b.add_bar(Vector3(0.09, 0.41, 0.04), Vector3(0.09, 0.45, 0.04), 0.034, 0.03, IRON, Boxes.METAL, 7, 2)
+			b.add_bar(Vector3(0.09, 0.44, 0.04), Vector3(0.115, 0.5, 0.05), 0.011, 0.009, Color(0.75, 0.68, 0.5), Boxes.CLOTH, 5, 0)
+			b.add_bar(Vector3(0.115, 0.5, 0.05), Vector3(0.155, 0.515, 0.04), 0.009, 0.008, Color(0.75, 0.68, 0.5), Boxes.CLOTH, 5, 2)
+		else:
+			b.add_bar(Vector3(0.08, 0.41, 0.05), Vector3(0.08, 0.436, 0.05), 0.034, 0.03, Color(0.68, 0.52, 0.34), Boxes.OLDWOOD, 7, 2)
 		meshes[red] = b.commit()
 	return meshes[red]
-
 
 func _physics_process(delta: float) -> void:
 	if fuse > 0.0:

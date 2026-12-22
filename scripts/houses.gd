@@ -244,6 +244,38 @@ static func _on_strip(r: Rect2i, stairs: int, c: Vector2i) -> bool:
 static var posts := {}   # corner points that already have a post (two buildings can share a corner)
 static var solid_panes: Array[Transform3D] = []   # glass for solid buildings' windows, made after the houses'
 
+const CLAP := 0      # how a building is clad: overlapping boards ...
+const LOGS := 1      # ... notched round logs ...
+const BATTEN := 2    # ... upright boards with strips over the gaps ...
+const MUD := 3       # ... or adobe plaster with soft corners
+const FRONT := [0.03, 0.075, 0.03, 0.0]   # how far the cladding stands out from the wall
+const ROUND := 0.2   # an adobe house's corners are rounded off this much (the thickness of its walls)
+const ROW := 0.25    # height of a board or log
+const TRIMS := [TRIM, Color(0.78, 0.7, 0.56), Color(0.34, 0.4, 0.33), Color(0.42, 0.18, 0.13), Color(0.24, 0.2, 0.17)]
+const BRICK := Color(0.56, 0.32, 0.23)
+const RAW := Color(0.5, 0.35, 0.22)
+const WORDS := ["SALOON", "HOTEL", "BARBER", "ASSAYER", "GENERAL STORE", "LIVERY", "DRY GOODS", "UNDERTAKER", "GUNSMITH", "TELEGRAPH", "SADDLERY", "FEED", "BAKERY", "DOCTOR"]
+
+
+## What a building looks like, picked by its own dice (never b's: those lay out its windows, doors and furniture).
+static func _style(b: Dictionary, lk: Array) -> Dictionary:
+	var g := RandomNumberGenerator.new()
+	g.seed = int(b.rng_seed) * 31 + 7
+	var wood: bool = lk[0] == Boxes.SIDING
+	var kind := MUD
+	var roll := g.randf()
+	if wood:
+		kind = CLAP if roll < 0.45 else (LOGS if roll < 0.7 else BATTEN)
+	var col: Color = lk[1]
+	if kind == LOGS:   # logs are never painted
+		col = [Color(0.5, 0.34, 0.22), Color(0.44, 0.33, 0.25), Color(0.58, 0.42, 0.27)][g.randi() % 3]
+	var trim: Color = TRIMS[g.randi() % TRIMS.size()] if kind == CLAP or kind == BATTEN else (TRIM if kind == LOGS else Color(0.4, 0.27, 0.17))
+	if wood and absf(trim.get_luminance() - col.get_luminance()) < 0.09:   # trim that would not show
+		trim = TRIM if col.get_luminance() > 0.35 else TRIMS[1]
+	return {"kind": kind, "wood": wood, "col": col, "trim": trim, "fr": float(FRONT[kind]), "g": g,
+		"head": g.randi() % 3, "eave": g.randi() % 2, "brick": g.randf() < 0.45, "awning": g.randi() % 3, "door": g.randi() % 3,
+		"front": g.randi() % 3, "gate": b.get("gate", false) and not b.get("hollow", false)}
+
 
 static func build(lv: Level, bx: Boxes, glow: Boxes, looks: Dictionary, comps: Array) -> void:
 	posts.clear()
@@ -252,12 +284,14 @@ static func build(lv: Level, bx: Boxes, glow: Boxes, looks: Dictionary, comps: A
 		var rng := RandomNumberGenerator.new()
 		rng.seed = b.rng_seed
 		var lk: Array = looks[b.cells[0]]
+		b["st"] = _style(b, lk)
 		var hollow: bool = b.get("hollow", false)
 		var openings := {}   # [cell, side] -> "door" / "win" on hollow houses
 		if hollow:
 			openings[_k(b.door[0], b.door[1])] = "door"
 		lv.lifted(lv.cell_y(b.cells[0]), bx, glow, func() -> void:
 			_exterior(lv, bx, glow, b, lk, rng, openings, hollow)
+			_clad(lv, bx, b, openings, hollow)
 			if hollow:
 				_hollow(lv, bx, glow, b, lk, rng, openings))
 	for b: Dictionary in comps:
@@ -289,6 +323,61 @@ static func _fb(bx: Boxes, f: Dictionary, u: float, y: float, o: float, su: floa
 	return pos
 
 
+## The same for a small part: hard edges, 12 triangles.
+static func _fs(bx: Boxes, f: Dictionary, u: float, y: float, o: float, su: float, sy: float, sn: float, col: Color, m := Boxes.OLDWOOD) -> void:
+	bx.sharp = true
+	_fb(bx, f, u, y, o, su, sy, sn, col, m)
+	bx.sharp = false
+
+
+## A point in face coordinates.
+static func _pt(f: Dictionary, u: float, y: float, o: float) -> Vector3:
+	return (f.c as Vector3) + (f.t as Vector3) * u + Vector3.UP * y + (f.n as Vector3) * o
+
+
+## The frame of a face as a transform: local (u, y, o) to the level, for lofts and turned boxes.
+static func _fx(f: Dictionary) -> Transform3D:
+	return Transform3D(Basis(f.t, Vector3.UP, f.n), f.c)
+
+
+## A turned box in face coordinates.
+static func _ft(bx: Boxes, f: Dictionary, at: Vector3, size: Vector3, rot: Vector3, col: Color, m := Boxes.OLDWOOD, soft := false) -> void:
+	bx.sharp = not soft
+	bx.add_xf(_fx(f) * Transform3D(Boxes.rot_basis(rot) * Basis.from_scale(size), at), col, m)
+	bx.sharp = false
+
+
+# The parts in Boxes for buildings, put into the level's tile they stand in.
+
+static func _tile(bx: Boxes, at: Vector3) -> Boxes:
+	if not bx is ChunkBoxes:
+		return bx
+	var to := (bx as ChunkBoxes)._tile(at)
+	to.lift = bx.lift
+	return to
+
+
+static func _bar(bx: Boxes, a: Vector3, b: Vector3, r0: float, r1: float, col: Color, m := Boxes.OLDWOOD, sides := 8, caps := 3, cap_col := Color(0, 0, 0, 0)) -> void:
+	var to := _tile(bx, (a + b) / 2.0)
+	to.add_bar(a, b, r0, r1, col, m, sides, caps, cap_col)
+	if to != bx:
+		to.lift = 0.0
+
+
+static func _sweep(bx: Boxes, frames: Array, line: PackedVector2Array, col: Color, m := Boxes.OLDWOOD, smooth := false, caps := false, vs := PackedFloat32Array()) -> void:
+	var to := _tile(bx, frames[frames.size() / 2][0])
+	to.add_sweep(frames, line, col, m, smooth, caps, vs)
+	if to != bx:
+		to.lift = 0.0
+
+
+static func _slab(bx: Boxes, top: PackedVector2Array, low: PackedVector2Array, f: Dictionary, o: float, thick: float, col: Color, m := Boxes.OLDWOOD) -> void:
+	var to := _tile(bx, f.c)
+	to.add_slab(top, low, (f.c as Vector3) + (f.n as Vector3) * o, f.t, Vector3.UP, f.n, thick, col, m)
+	if to != bx:
+		to.lift = 0.0
+
+
 static func _col_box(lv: Level, pos: Vector3, size: Vector3, basis := Basis.IDENTITY) -> void:
 	var cs := CollisionShape3D.new()
 	var bs := BoxShape3D.new()
@@ -298,20 +387,27 @@ static func _col_box(lv: Level, pos: Vector3, size: Vector3, basis := Basis.IDEN
 	lv.body.add_child(cs)
 
 
+## A shade of col, from a building's own dice.
+static func _hue(g: RandomNumberGenerator, col: Color, amt: float) -> Color:
+	return Boxes.dark(col, 1.0 + g.randf_range(-amt, amt))
+
+
 static func _exterior(lv: Level, bx: Boxes, glow: Boxes, b: Dictionary, lk: Array, rng: RandomNumberGenerator, openings: Dictionary, hollow: bool) -> void:
-	var wood: bool = lk[0] == Boxes.SIDING
-	var col: Color = lk[1]
-	var trim := Boxes.dark(col, 0.55) if not wood else TRIM
+	var st: Dictionary = b.st
+	var g: RandomNumberGenerator = st.g
+	var wood: bool = st.wood
+	var col: Color = st.col
+	var trim: Color = st.trim
 	var shutter_c: Color = SHUTTERS[rng.randi() % SHUTTERS.size()]
 	# faces of a hollow house that get no window: the stairs' wall, the cells along the stairs (their
 	# end walls meet the top and bottom steps), and the cell a corner door was moved towards (its
 	# frame reaches over)
 	var nowin := {}
 	if hollow:
-		var st := int(b.get("stairs", -1))
+		var up := int(b.get("stairs", -1))
 		for c: Vector2i in b.cells:
 			for s in 4:
-				if s == st or (st >= 0 and _on_strip(b.rect, st, c)):
+				if s == up or (up >= 0 and _on_strip(b.rect, up, c)):
 					nowin[_k(c, s)] = true
 		var dc: Vector2i = b.door[0]
 		var ds: int = b.door[1]
@@ -328,19 +424,19 @@ static func _exterior(lv: Level, bx: Boxes, glow: Boxes, b: Dictionary, lk: Arra
 				continue
 			can_win.append(_k(c, s))
 	var forced: Vector3i = can_win[rng.randi() % can_win.size()] if not can_win.is_empty() else Vector3i(-1, -1, -1)
+	var over_door := []   # what hangs over the door, made when all the windows are known
 	for c: Vector2i in b.cells:
 		for s in 4:
 			var nb: Vector2i = c + DIRS[s]
 			if _is_bld(lv, nb) or lv.is_rock(nb.x, nb.y):
 				continue   # against another building or the canyon rock: nothing to see
 			var f := _face(c, s)
-			# trim: cornice under the roof edge, plinth at the foot
 			var ex := 0.0 if absf((f.n as Vector3).z) > 0.5 else 0.015
-			_fb(bx, f, 0, 2.86 + ex, 0.05, 1.0, 0.12, 0.1, trim, Boxes.PLANKS)
-			_fb(bx, f, 0, 2.68 + ex, 0.035, 1.0, 0.05, 0.05, Boxes.dark(trim, 0.85))
 			if not wood and rng.randf() < 0.7:   # adobe: the ends of the roof beams stick out
 				for u in [-0.25, 0.25]:
-					_fb(bx, f, u, 2.6 + ex, 0.16, 0.1, 0.1, 0.32, Color(0.38, 0.26, 0.16), Boxes.PLANKS)
+					var r := g.randf_range(0.048, 0.062)
+					_bar(bx, _pt(f, u + g.randf_range(-0.03, 0.03), 2.56 + ex, -0.05), _pt(f, u, 2.55 + ex, g.randf_range(0.24, 0.36)), r, r * 0.94,
+						_hue(g, Color(0.42, 0.29, 0.18), 0.1), Boxes.OLDWOOD, 8, 2, Color(0.6, 0.45, 0.29))
 			var kind := ""
 			if hollow:
 				if openings.has(_k(c, s)):
@@ -349,40 +445,30 @@ static func _exterior(lv: Level, bx: Boxes, glow: Boxes, b: Dictionary, lk: Arra
 					kind = "win"
 					openings[_k(c, s)] = "win"
 			# (not hollow: a town wall, no windows or doors; other solid buildings are no longer on the map)
-			if kind != "door":
-				_fb(bx, f, 0, 0.14 + ex / 2.0, 0.02, 1.0, 0.28 + ex, 0.04, Boxes.dark(col, 0.72), Boxes.PLANKS if wood else 0)
 			# an opening in a hollow house's corner cell is moved off the corner (fo: the moved face)
 			var sh := _shift(b.rect, c, s, kind == "door") if hollow and kind != "" else 0.0
 			var fo := _sface(c, s, sh)
 			if kind == "win":
-				_window_frame(bx, fo, trim, hollow, 0.86 if sh == 0.0 else 0.7, 0.82 if sh == 0.0 else 0.74)
+				_window_frame(bx, fo, st, 0.86 if sh == 0.0 else 0.7, 0.82 if sh == 0.0 else 0.74)
 				if rng.randf() < 0.35 and sh == 0.0:
-					for u in [-0.42, 0.42]:
-						_fb(bx, f, u, 1.35 + ex, 0.035, 0.14, 0.86, 0.03, Boxes.jit(shutter_c, 0.06), Boxes.PLANKS)
-			elif kind == "door":
-				if hollow:
-					var dw := _door_w(b.rect, c, s)
-					var pe := 0.035
-					_fb(bx, fo, -dw / 2.0 - pe, 1.1, -0.1, 0.09, 2.2, WALL + 0.06, trim, Boxes.PLANKS)
-					_fb(bx, fo, dw / 2.0 + pe, 1.1, -0.1, 0.09, 2.2, WALL + 0.06, trim, Boxes.PLANKS)
-					_fb(bx, fo, 0, 2.19, -0.1, dw + (0.2 if sh == 0.0 else 0.17), 0.1, WALL + 0.09, trim, Boxes.PLANKS)
-				else:
-					_fb(bx, f, 0, 1.03, 0.02, 0.78, 2.05, 0.04, Boxes.jit(DOOR_C, 0.08), Boxes.PLANKS)
-					_fb(bx, f, -0.42, 1.08, 0.03, 0.07, 2.16, 0.06, trim)
-					_fb(bx, f, 0.42, 1.08, 0.03, 0.07, 2.16, 0.06, trim)
-					_fb(bx, f, 0, 2.17, 0.035, 0.98, 0.08, 0.07, trim)
-					_fb(bx, f, 0.28, 1.0, 0.05, 0.05, 0.05, 0.03, Color(0.8, 0.62, 0.3), Boxes.METAL)
-				if rng.randf() < 0.75:   # a plank awning on brackets over the door
-					_awning(bx, fo, 2.4, 0.96, trim)
+					_shutters(bx, f, st, Boxes.dark(shutter_c, 1.15))
+			elif kind == "door" and hollow:
+				var dw := _door_w(b.rect, c, s)
+				_door_frame(bx, fo, st, dw, dw + (0.2 if sh == 0.0 else 0.17))
+				var tv: Vector3 = f.t
+				var side_n := Vector2i(roundi(tv.x), roundi(tv.z))
+				var free: bool = sh == 0.0 and _wall_goes_on(lv, c, s, side_n) and _wall_goes_on(lv, c, s, -side_n)
+				if rng.randf() < 0.75:   # an awning over the door, wider where the wall goes on past it
+					over_door = [fo, 1.32 if free else 0.96, c, s, side_n]
+				elif free and not _gets_false_front(b, wood):
+					_hanging_sign(bx, fo, st)
 				# a lantern by the door (adobe only: wooden houses have a corner post there), only where the
 				# wall carries on past it (not at a corner, where it would touch the other wall's trim)
-				var tv: Vector3 = f.t
-				var nt := c + Vector2i(roundi(tv.x), roundi(tv.z))
+				var nt := c + side_n
 				if not wood and rng.randf() < 0.5 and sh == 0.0 and _is_bld(lv, nt) and not _is_bld(lv, nt + DIRS[s]):
-					_fb(bx, f, 0.5, 2.12, 0.065, 0.03, 0.12, 0.11, IRON, Boxes.METAL)
-					_fb(glow, f, 0.5, 1.98, 0.125, 0.1, 0.16, 0.1, LIT)
+					_wall_lantern(bx, glow, f)
 		# corner posts on wooden houses
-		if wood:
+		if wood and not st.gate:
 			for pr in [[0, 2], [0, 3], [1, 2], [1, 3]]:
 				if _is_bld(lv, c + DIRS[pr[0]]) or _is_bld(lv, c + DIRS[pr[1]]):
 					continue
@@ -391,53 +477,511 @@ static func _exterior(lv: Level, bx: Boxes, glow: Boxes, b: Dictionary, lk: Arra
 				if posts.has(corner):
 					continue
 				posts[corner] = true
-				bx.add(Vector3(c.x + 0.5 + d.x * 0.5, 1.45, c.y + 0.5 + d.y * 0.5), Vector3(0.16, 2.9, 0.16), trim, Boxes.PLANKS)
+				_corner_post(bx, Vector3(c.x + 0.5 + d.x * 0.5, 0, c.y + 0.5 + d.y * 0.5), Vector3(d.x, 0, d.y), st)
+	if not over_door.is_empty():
+		var c: Vector2i = over_door[2]
+		var s: int = over_door[3]
+		var side_n: Vector2i = over_door[4]
+		_awning(bx, over_door[0], 2.4, over_door[1], st, float(over_door[1]) > 1.0 and not openings.has(_k(c + side_n, s)) and not openings.has(_k(c - side_n, s)))
 	# a chimney (adobe) or stovepipe (wood) on the roof
 	# (not on a building that gets a false front: the pipe's cap could sit in the plane of its trim)
 	if int(b.get("stairs", -1)) == -1 and rng.randf() < 0.5 and not _gets_false_front(b, wood):
 		var c: Vector2i = b.cells[rng.randi() % b.cells.size()]
 		var p := Vector3(c.x + rng.randf_range(0.3, 0.7), 3.0, c.y + rng.randf_range(0.3, 0.7))
 		b["chimney"] = p   # (a stove inside keeps its roof pipe clear of it)
-		if wood:
-			bx.add(p + Vector3(0, 0.55, 0), Vector3(0.13, 1.1, 0.13), IRON, Boxes.METAL)
-			bx.add(p + Vector3(0, 1.12, 0), Vector3(0.24, 0.06, 0.24), IRON, Boxes.METAL)
-		else:
-			bx.add(p + Vector3(0, 0.45, 0), Vector3(0.45, 0.9, 0.45), Boxes.dark(col, 0.85), Boxes.ADOBE + 10)
-			bx.add(p + Vector3(0, 0.92, 0), Vector3(0.52, 0.08, 0.52), Boxes.dark(col, 0.7))
+		_chimney(bx, p, st)
 
 
-static func _window_frame(bx: Boxes, f: Dictionary, trim: Color, through: bool, sill_w := 0.86, top_w := 0.82) -> void:
-	var depth := WALL + 0.06 if through else 0.06
-	var o := -0.1 if through else 0.03
+## Is the face on side s of the cell next to c (step d along the wall) part of the same open wall?
+static func _wall_goes_on(lv: Level, c: Vector2i, s: int, d: Vector2i) -> bool:
+	var out: Vector2i = c + d + DIRS[s]
+	return _is_bld(lv, c + d) and not _is_bld(lv, out) and not lv.is_rock(out.x, out.y)
+
+
+# --------------------------------------------------------------------------------------- walls
+
+## The open stretches of a building's four sides: p their start at the ground, t along, n out, w the start's place along
+## the wall (x or z), m0 / m1: they turn a corner of the building there (n0 / n1: which way the wall round it faces).
+static func _runs(lv: Level, b: Dictionary) -> Array:
+	var r: Rect2i = b.rect
+	var open := func(c: Vector2i, s: int) -> bool:
+		var nb: Vector2i = c + DIRS[s]
+		return not _is_bld(lv, nb) and not lv.is_rock(nb.x, nb.y)
+	var out := []
+	for s in 4:
+		var along := Vector2i(1, 0) if s < 2 else Vector2i(0, 1)
+		var count := r.size.x if s < 2 else r.size.y
+		var c0: Vector2i = [r.position, Vector2i(r.position.x, r.end.y - 1), r.position, Vector2i(r.end.x - 1, r.position.y)][s]
+		var lo := 2 if s < 2 else 0
+		var hi := 3 if s < 2 else 1
+		var k := 0
+		while k < count:
+			if not open.call(c0 + along * k, s):
+				k += 1
+				continue
+			var k0 := k
+			while k < count and open.call(c0 + along * k, s):
+				k += 1
+			var f := _face(c0 + along * k0, s)
+			var t := Vector3(along.x, 0, along.y)
+			var p: Vector3 = f.c - t * 0.5
+			out.append({"s": s, "p": p, "t": t, "n": f.n, "len": float(k - k0), "w": p.x if s < 2 else p.z,
+				"m0": k0 == 0 and open.call(c0, lo), "m1": k == count and open.call(c0 + along * (count - 1), hi),
+				"n0": Vector3(DIRS[lo].x, 0, DIRS[lo].y), "n1": Vector3(DIRS[hi].x, 0, DIRS[hi].y)})
+	return out
+
+
+## What is left of a band (heights y0 to y1) of a run with the holes [w0, w1, y0, y1] cut out: [from, to, y0, y1] each.
+static func _cut(run: Dictionary, holes: Array, y0: float, y1: float) -> Array:
+	var out := []
+	var q := 0.0
+	var ln: float = run.len
+	for h: Array in holes:
+		var a := clampf(h[0] - run.w, 0.0, ln)
+		var z := clampf(h[1] - run.w, 0.0, ln)
+		if z <= a or h[3] <= y0 or h[2] >= y1:
+			continue
+		if a > q:
+			out.append([q, a, y0, y1])
+		if h[2] > y0 + 0.02:
+			out.append([a, z, y0, h[2]])
+		if h[3] < y1 - 0.02:
+			out.append([a, z, h[3], y1])
+		q = z
+	if q < ln:
+		out.append([q, ln, y0, y1])
+	return out
+
+
+## The path of a moulding along a run from q0 to q1, mitred at the building's corners, or bent round them (rnd > 0).
+static func _path(run: Dictionary, q0: float, q1: float, rnd := 0.0) -> Array:
+	var p: Vector3 = run.p
+	var t: Vector3 = run.t
+	var n: Vector3 = run.n
+	var turn0: bool = q0 == 0.0 and run.m0
+	var turn1: bool = q1 == run.len and run.m1
+	if rnd == 0.0:
+		return [[p + t * q0, n + (run.n0 if turn0 else Vector3.ZERO), Vector3.UP], [p + t * q1, n + (run.n1 if turn1 else Vector3.ZERO), Vector3.UP]]
+	var out := []
+	# (the bend itself is drawn by the walls along x)
+	if turn0:
+		var o := p + (t - n) * rnd
+		for k in range(4 if run.s < 2 else 0, 0, -1):
+			var d := n * cos(k * PI / 8.0) + (run.n0 as Vector3) * sin(k * PI / 8.0)
+			out.append([o + d * rnd, d, Vector3.UP])
+	out.append([p + t * (q0 + (rnd if turn0 else 0.0)), n, Vector3.UP])
+	out.append([p + t * (q1 - (rnd if turn1 else 0.0)), n, Vector3.UP])
+	if turn1 and run.s < 2:
+		var o := p + t * (q1 - rnd) - n * rnd
+		for k in range(1, 5):
+			var d := n * cos(k * PI / 8.0) + (run.n1 as Vector3) * sin(k * PI / 8.0)
+			out.append([o + d * rnd, d, Vector3.UP])
+	return out
+
+
+## Boards, logs or plaster over the walls, a foot, and the edge of the roof.
+static func _clad(lv: Level, bx: Boxes, b: Dictionary, openings: Dictionary, hollow: bool) -> void:
+	var st: Dictionary = b.st
+	var g: RandomNumberGenerator = st.g
+	var col: Color = st.col
+	var fr: float = st.fr
+	var rnd := ROUND if st.kind == MUD and hollow else 0.0
+	var holes := [[], [], [], []]
+	for key: Vector3i in openings:
+		var c := Vector2i(key.x, key.y)
+		var s := key.z
+		var door: bool = openings[key] == "door"
+		var at := (c.x if s < 2 else c.y) + 0.5 + _shift(b.rect, c, s, door)
+		var hw := _door_w(b.rect, c, s) / 2.0 + 0.06 if door else 0.35
+		holes[s].append([at - hw, at + hw, 0.0 if door else 0.92, 2.2 if door else 1.82])
+	for h: Array in holes:
+		h.sort_custom(func(p: Array, q: Array) -> bool: return p[0] < q[0])
+	for run: Dictionary in _runs(lv, b):
+		var hs: Array = holes[run.s]
+		if st.gate and st.wood:
+			_palisade(bx, run, st)
+			continue
+		match int(st.kind):
+			CLAP:
+				for k in 11:
+					var y := k * ROW - 0.02
+					for e: Array in _cut(run, hs, y, minf(y + ROW, 2.72)):
+						var o0 := lerpf(fr, 0.006, (e[2] - y) / ROW)
+						var o1 := lerpf(fr, 0.006, (e[3] - y) / ROW)
+						_sweep(bx, _path(run, e[0], e[1]), PackedVector2Array([Vector2(-0.01, e[2]), Vector2(o0, e[2]), Vector2(o1, e[3])]), _hue(g, col, 0.07))
+			LOGS:
+				var shift := 0.0 if run.s < 2 else ROW / 2.0   # (the logs of the two directions lie half a log apart, and cross at the corners)
+				for k in 12:
+					var mid := k * ROW + 0.02 + shift
+					if mid - 0.13 > 2.68:
+						break
+					var tone := _hue(g, col, 0.1)
+					for e: Array in _cut(run, hs, mid - ROW / 2.0, minf(mid + ROW / 2.0, 2.72)):
+						var line := PackedVector2Array()
+						for j in 5:
+							var y := lerpf(e[2], e[3], j / 4.0)
+							line.append(Vector2(sqrt(maxf(0.0, 0.0182 - (y - mid) * (y - mid))) - 0.06, y))
+						_sweep(bx, [[run.p + run.t * e[0], run.n, Vector3.UP], [run.p + run.t * e[1], run.n, Vector3.UP]], line, tone, Boxes.OLDWOOD, true)
+					if mid > 2.62:
+						continue
+					for e in [[run.m0, run.p, -1.0], [run.m1, run.p + run.t * run.len, 1.0]]:   # its ends, past the corners
+						if e[0]:
+							var a: Vector3 = e[1] + run.n * -0.06 + Vector3.UP * mid
+							_bar(bx, a - run.t * e[2] * 0.02, a + run.t * e[2] * g.randf_range(0.17, 0.24), 0.133, 0.125, tone, Boxes.OLDWOOD, 8, 2, Color(0.66, 0.49, 0.31))
+			BATTEN:
+				var count := roundi(run.len * 4.0)
+				for k in count:
+					var q: float = (k + 0.5) * run.len / count
+					for e: Array in _cut(run, hs, 0.26, 2.7):
+						if q > e[0] + 0.03 and q < e[1] - 0.03:
+							_sweep(bx, [[run.p + run.t * q + Vector3.UP * e[2], run.n, run.t], [run.p + run.t * q + Vector3.UP * e[3], run.n, run.t]],
+								PackedVector2Array([Vector2(-0.005, -0.03), Vector2(fr, -0.022), Vector2(fr, 0.022), Vector2(-0.005, 0.03)]), _hue(g, Boxes.dark(col, 0.9), 0.1))
+			MUD:
+				# a foot worn thick and soft, and a rounded lip of plaster round the roof
+				for e: Array in _cut(run, hs, 0.0, 0.6):
+					_sweep(bx, _path(run, e[0], e[1], rnd), PackedVector2Array([Vector2(0.1, -0.06), Vector2(0.088, 0.08), Vector2(0.055, 0.24), Vector2(0.018, 0.42), Vector2(0.0, 0.6)]),
+						Boxes.dark(col, 0.86), Boxes.PLASTER, true, true)
+				_sweep(bx, _path(run, 0.0, run.len, rnd), PackedVector2Array([Vector2(0.0, 2.62), Vector2(0.045, 2.7), Vector2(0.085, 2.8), Vector2(0.1, 2.92), Vector2(0.085, 3.03),
+					Vector2(0.03, 3.1), Vector2(-0.05, 3.125), Vector2(-0.13, 3.1), Vector2(-0.19, 3.04)]), Boxes.dark(col, 0.97), Boxes.PLASTER, true)
+		if st.kind == MUD:
+			continue
+		if st.kind != LOGS:   # a foot: bricks, or a wide board
+			var foot := PackedVector2Array([Vector2(fr + 0.035, -0.05), Vector2(fr + 0.035, 0.24), Vector2(0.0, 0.28)])
+			for e: Array in _cut(run, hs, 0.0, 0.24):
+				_sweep(bx, _path(run, e[0], e[1]), foot, _hue(g, BRICK, 0.08) if st.brick else Boxes.dark(col, 0.6), Boxes.PLASTER if st.brick else Boxes.OLDWOOD, false, true)
+		_eave(bx, run, st)
+
+
+## The edge of a wooden building's roof: rows of shingles on a little slope, or a boxed cornice on brackets.
+static func _eave(bx: Boxes, run: Dictionary, st: Dictionary) -> void:
+	var fr: float = st.fr
+	var trim: Color = st.trim
+	var path := _path(run, 0.0, run.len)
+	var count := roundi(run.len * 2.0)
+	var f := {"c": run.p + run.t * run.len / 2.0, "t": run.t, "n": run.n}
+	if st.kind == LOGS or st.eave == 0:
+		_sweep(bx, path, PackedVector2Array([Vector2(0.0, 2.74), Vector2(0.27, 2.79), Vector2(0.285, 2.825), Vector2(0.16, 2.935), Vector2(0.178, 2.955), Vector2(0.045, 3.055),
+			Vector2(0.06, 3.075), Vector2(-0.07, 3.115), Vector2(-0.12, 3.05)]), Boxes.dark(Level.ROOF, 1.1), Boxes.SHINGLES, false, false,
+			PackedFloat32Array([0.5, 0.5, 2.0, 2.08, 2.0, 2.98, 3.0, 3.08, 3.0, 3.98, 4.0, 4.08, 4.0, 4.98, 0.5, 0.5]))
+		for k in count:   # the rafters it lies on
+			var u: float = (k + 0.5) * run.len / count - run.len / 2.0
+			_bar(bx, _pt(f, u, 2.72, 0.0), _pt(f, u, 2.735, 0.25), 0.032, 0.028, Boxes.dark(TRIM, 1.25), Boxes.OLDWOOD, 6, 2, Color(0.56, 0.41, 0.26))
+	else:
+		_sweep(bx, path, PackedVector2Array([Vector2(0.0, 2.6), Vector2(fr + 0.025, 2.6), Vector2(fr + 0.025, 2.76), Vector2(fr + 0.06, 2.79), Vector2(fr + 0.07, 2.87), Vector2(fr + 0.15, 2.95),
+			Vector2(fr + 0.16, 3.03), Vector2(-0.05, 3.1), Vector2(-0.11, 3.05)]), trim)
+		for k in count:
+			var u: float = (k + 0.5) * run.len / count - run.len / 2.0
+			_slab(bx, PackedVector2Array([Vector2(0.0, 2.85), Vector2(fr + 0.13, 2.85)]), PackedVector2Array([Vector2(0.0, 2.62), Vector2(fr + 0.1, 2.79)]),
+				{"c": f.c + run.t * (u + 0.03), "t": run.n, "n": run.t}, 0.0, 0.06, Boxes.dark(trim, 0.86))
+
+
+## A town wall of upright pointed logs.
+static func _palisade(bx: Boxes, run: Dictionary, st: Dictionary) -> void:
+	var g: RandomNumberGenerator = st.g
+	var count := roundi(run.len * 4.0)
+	var half := PackedVector2Array()
+	for j in 5:
+		half.append(Vector2.from_angle((j - 2) * 0.72))
+	for k in count:
+		var r := g.randf_range(0.118, 0.138)
+		var y := g.randf_range(2.95, 3.12)
+		var at: Vector3 = run.p + run.t * ((k + 0.5) * run.len / count) - run.n * 0.05
+		var tone := _hue(g, RAW, 0.14)
+		_sweep(bx, [[at - Vector3.UP * 0.05, run.n * r * 1.04, run.t * r * 1.04], [at + Vector3.UP * y, run.n * r, run.t * r]], half, tone, Boxes.OLDWOOD, true)
+		_bar(bx, at + Vector3.UP * (y - 0.01), at + Vector3.UP * (y + g.randf_range(0.17, 0.26)), r, 0.012, Boxes.dark(tone, 1.25), Boxes.OLDWOOD, 7, 0)
+	for y in [0.75, 2.2]:   # rails lashed across
+		_bar(bx, run.p + run.n * 0.1 + Vector3.UP * (y + 0.03 * run.s), run.p + run.n * 0.1 + run.t * run.len + Vector3.UP * (y + 0.03 * run.s), 0.055, 0.05, Boxes.dark(RAW, 0.75), Boxes.OLDWOOD, 7)
+
+
+## p: the corner at the ground, d: diagonally out of the building.
+static func _corner_post(bx: Boxes, p: Vector3, d: Vector3, st: Dictionary) -> void:
+	var trim: Color = st.trim
+	match int(st.kind):
+		CLAP:   # a board on either side of the corner
+			for q in [[Vector3(d.x, 0, 0), Vector3(0, 0, d.z), 0.0], [Vector3(0, 0, d.z), Vector3(d.x, 0, 0), 0.012]]:
+				var out: Vector3 = q[0]
+				var along: Vector3 = q[1]
+				var c: Vector3 = p + out * (0.028 - float(q[2]) * 0.4) + along * (-0.05 + float(q[2]))
+				bx.add(c + Vector3.UP * (1.37 + q[2]), Vector3(absf(out.x) * 0.056 + absf(along.x) * 0.17, 2.7, absf(out.z) * 0.056 + absf(along.z) * 0.17), trim, Boxes.OLDWOOD)
+		BATTEN:
+			_bar(bx, p - Vector3.UP * 0.03, p + Vector3.UP * 2.8, 0.1, 0.088, Boxes.dark(TRIM, 1.2), Boxes.OLDWOOD, 9, 0)
+
+
+# ------------------------------------------------------------------------------- doors and windows
+
+static func _window_frame(bx: Boxes, f: Dictionary, st: Dictionary, sill_w := 0.86, top_w := 0.82) -> void:
+	var trim: Color = st.trim
+	var fr: float = st.fr
+	var depth := WALL + 0.06 + fr
+	var o := -0.1 + fr / 2.0
 	# windows on x-facing walls sit 1.2 cm higher, so two windows meeting at an inside corner never
 	# have their sills or frames in the same plane
 	var ey := 0.0 if absf((f.n as Vector3).z) > 0.5 else 0.012
-	_fb(bx, f, -0.335, 1.35 + ey, o, 0.07, 0.88, depth, trim, Boxes.PLANKS)
-	_fb(bx, f, 0.335, 1.35 + ey, o, 0.07, 0.88, depth, trim, Boxes.PLANKS)
-	_fb(bx, f, 0, 1.81 + ey, o, top_w, 0.1, depth + 0.02, trim, Boxes.PLANKS)
-	_fb(bx, f, 0, 0.935 + ey, 0.05, sill_w, 0.06, 0.16, trim, Boxes.PLANKS)   # sill
-	if through:
-		_fb(bx, f, 0, 0.94 + ey, -0.25, 0.7, 0.05, 0.12, trim, Boxes.PLANKS)
+	_fb(bx, f, -0.335, 1.35 + ey, o, 0.07, 0.88, depth, trim, Boxes.OLDWOOD)
+	_fb(bx, f, 0.335, 1.35 + ey, o, 0.07, 0.88, depth, trim, Boxes.OLDWOOD)
+	if st.kind == MUD:   # a rough log for a lintel, and a thick sill of plaster
+		_fb(bx, f, 0, 1.81 + ey, -0.11, 0.7, 0.1, 0.2, trim, Boxes.OLDWOOD)
+		_bar(bx, _pt(f, -top_w * 0.53, 1.845 + ey, -0.005), _pt(f, top_w * 0.53, 1.85 + ey, 0.0), 0.065, 0.058, Boxes.dark(trim, 1.05), Boxes.OLDWOOD, 8, 3, Color(0.6, 0.45, 0.29))
+		_sweep(bx, [[_pt(f, -sill_w / 2.0, 0.93 + ey, 0), f.n, Vector3.UP], [_pt(f, sill_w / 2.0, 0.93 + ey, 0), f.n, Vector3.UP]],
+			PackedVector2Array([Vector2(-0.03, -0.09), Vector2(0.05, -0.06), Vector2(0.1, 0.0), Vector2(0.085, 0.03), Vector2(-0.03, 0.045)]), Boxes.dark(st.col, 0.9), Boxes.PLASTER, true, true)
+	else:
+		_fb(bx, f, 0, 1.81 + ey, o, top_w, 0.1, depth + 0.02, trim, Boxes.OLDWOOD)
+		_fb(bx, f, 0, 0.935 + ey, 0.05 + fr / 2.0, sill_w, 0.06, 0.16 + fr, trim, Boxes.OLDWOOD)   # sill
+		_window_head(bx, f, st, 1.852 + ey, top_w)
+	_fs(bx, f, 0, 0.94 + ey, -0.25, 0.7, 0.05, 0.12, trim)
 
 
-static func _awning(bx: Boxes, f: Dictionary, y: float, w: float, trim: Color) -> void:
-	var n: Vector3 = f.n
-	var rot := Vector3(0.32 * n.z, 0, 0) if absf(n.z) > 0.5 else Vector3(0, 0, -0.32 * n.x)
-	var t: Vector3 = f.t
-	var size := Vector3(absf(t.x) * w + absf(n.x) * 0.85, 0.05, absf(t.z) * w + absf(n.z) * 0.85)
-	bx.add(f.c + Vector3.UP * y + n * 0.42, size, Boxes.dark(Color(0.55, 0.38, 0.24), 1.0), Boxes.PLANKS, rot)
-	for u in [-w * 0.42, w * 0.42]:   # diagonal brackets from the wall up to the awning
-		var base: Vector3 = f.c + t * u
-		_strut(bx, base + Vector3.UP * (y - 0.6), base + n * 0.62 + Vector3.UP * (y - 0.1), t, 0.05, trim)
+## What crowns a wooden house's window or door: a ledge, a low gable or an arch.
+static func _window_head(bx: Boxes, f: Dictionary, st: Dictionary, y: float, w: float) -> void:
+	var fr: float = st.fr
+	var trim: Color = st.trim
+	var e := w / 2.0 + 0.03
+	if st.head == 0 or st.kind == LOGS:
+		_sweep(bx, [[_pt(f, -e, y, 0), f.n, Vector3.UP], [_pt(f, e, y, 0), f.n, Vector3.UP]],
+			PackedVector2Array([Vector2(-0.01, 0.0), Vector2(fr + 0.06, 0.0), Vector2(fr + 0.1, 0.035), Vector2(-0.01, 0.075)]), trim, Boxes.OLDWOOD, false, true)
+		return
+	var top := PackedVector2Array()
+	var low := PackedVector2Array()
+	for k in 7:
+		var x := k / 3.0 - 1.0
+		top.append(Vector2(x * e, y + 0.03 + (0.13 * (1.0 - absf(x)) if st.head == 1 else 0.1 * sqrt(maxf(0.0, 1.0 - x * x)))))
+		low.append(Vector2(x * e, y - 0.012))
+	_slab(bx, top, low, f, fr + 0.06, 0.07, trim)
+	var inner := PackedVector2Array()   # a darker board let into it
+	for v in top:
+		inner.append(Vector2(v.x * 0.72, y + 0.02 + (v.y - y - 0.03) * 0.62))
+	for k in 7:
+		low[k].x *= 0.72
+		low[k].y = y + 0.014
+	_slab(bx, inner, low, f, fr + 0.072, 0.02, Boxes.dark(trim, 0.72))
 
 
-## A beam from a to b, w thick; side is a direction across it.
-static func _strut(bx: Boxes, a: Vector3, b: Vector3, side: Vector3, w: float, col: Color) -> void:
-	var d := b - a
-	var xv := side.normalized() * w
-	var zv := xv.cross(d).normalized() * w
-	bx.add_xf(Transform3D(Basis(xv, d, zv), (a + b) / 2.0), col, Boxes.PLANKS)
+## Two shutters, swung open on their hinges.
+static func _shutters(bx: Boxes, f: Dictionary, st: Dictionary, col: Color) -> void:
+	var g: RandomNumberGenerator = st.g
+	var ey := 0.0 if absf((f.n as Vector3).z) > 0.5 else 0.012
+	for sd in [-1.0, 1.0]:
+		var a := g.randf_range(1.0, 1.35)   # how far from flat against the wall
+		var at := Transform3D(Basis(Vector3.UP, -a * sd), Vector3(sd * 0.385, 1.36 + ey, float(st.fr) + 0.035))
+		var w := 0.27
+		var put := func(x: float, y: float, sx: float, sy: float, sz: float, c: Color) -> void:
+			bx.add_xf(_fx(f) * at * Transform3D(Basis.from_scale(Vector3(sx, sy, sz)), Vector3(sd * x, y, 0)), c, Boxes.OLDWOOD)
+		bx.sharp = true
+		put.call(w / 2.0, 0.0, w - 0.03, 0.78, 0.014, Boxes.dark(col, 0.72))
+		for k in 5:   # slats
+			put.call(w / 2.0, -0.29 + k * 0.145, w - 0.06, 0.05, 0.026, _hue(g, col, 0.06))
+		put.call(0.022, 0.0, 0.044, 0.84, 0.036, col)
+		put.call(w - 0.022, 0.0, 0.044, 0.84, 0.036, col)
+		put.call(w / 2.0, 0.4, w - 0.08, 0.05, 0.034, col)
+		put.call(w / 2.0, -0.4, w - 0.08, 0.05, 0.034, col)
+		bx.sharp = false
 
+
+static func _door_frame(bx: Boxes, fo: Dictionary, st: Dictionary, dw: float, top_w: float) -> void:
+	var trim: Color = st.trim
+	var fr: float = st.fr
+	var pe := 0.035
+	var o := -0.1 + fr / 2.0
+	for sd in [-1.0, 1.0]:
+		_fb(bx, fo, sd * (dw / 2.0 + pe), 1.1, o, 0.09, 2.2, WALL + 0.06 + fr, trim, Boxes.OLDWOOD)
+		_fb(bx, fo, sd * (dw / 2.0 + pe), 0.1, o, 0.11, 0.24, WALL + 0.09 + fr, Boxes.dark(trim, 0.85), Boxes.OLDWOOD)   # its foot
+	if st.kind == MUD:
+		_fb(bx, fo, 0, 2.19, -0.11, dw + 0.1, 0.1, WALL, trim, Boxes.OLDWOOD)
+		_bar(bx, _pt(fo, -top_w / 2.0 - 0.02, 2.215, 0.0), _pt(fo, top_w / 2.0 + 0.02, 2.225, 0.005), 0.078, 0.07, Boxes.dark(trim, 1.05), Boxes.OLDWOOD, 8, 3, Color(0.6, 0.45, 0.29))
+	else:
+		_fb(bx, fo, 0, 2.19, o, top_w, 0.1, WALL + 0.09 + fr, trim, Boxes.OLDWOOD)
+		_window_head(bx, fo, {"fr": fr, "trim": trim, "head": 0, "kind": st.kind}, 2.232, top_w - 0.06)
+	_fs(bx, fo, 0, 0.018, -0.09, dw - 0.02, 0.05, WALL + 0.14, Boxes.dark(TRIM, 1.3))   # worn threshold
+
+
+## The open door leaf: seen from both sides, so every rail goes right through it. o: its middle, w its width.
+static func _door_leaf(bx: Boxes, f: Dictionary, u: float, o: float, w: float, st: Dictionary, col: Color) -> void:
+	var dk := Boxes.dark(col, 0.74)
+	bx.sharp = true
+	_fb(bx, f, u, 1.03, o, 0.022, 2.03, w - 0.02, dk if st.door != 1 else col, Boxes.OLDWOOD if st.door != 1 else Boxes.PLANKS)
+	bx.sharp = false
+	var e := w / 2.0
+	if st.door == 1:   # upright boards on three battens and a brace
+		for y in [0.32, 1.05, 1.78]:
+			_fb(bx, f, u, y, o, 0.052, 0.13, w - 0.05, dk, Boxes.OLDWOOD)
+		var a := atan2(0.6, w - 0.1)
+		_ft(bx, f, Vector3(u, 0.685, o), Vector3(0.044, 0.1, sqrt(0.36 + (w - 0.1) * (w - 0.1)) - 0.12), Vector3(-a, 0, 0), dk)
+		_ft(bx, f, Vector3(u, 1.415, o), Vector3(0.044, 0.1, sqrt(0.36 + (w - 0.1) * (w - 0.1)) - 0.12), Vector3(-a, 0, 0), dk)
+	else:   # panelled
+		for sd in [-1.0, 1.0]:
+			_fb(bx, f, u, 1.03, o + sd * (e - 0.055), 0.05, 2.05, 0.11, col, Boxes.OLDWOOD)
+		for r in [[0.13, 0.24], [0.88, 0.16], [1.97, 0.15]]:
+			_fb(bx, f, u, r[0], o, 0.044, r[1], w - 0.2, col, Boxes.OLDWOOD)
+		if st.door == 0:
+			for r in [[0.525, 0.53], [1.43, 0.92]]:
+				_fb(bx, f, u, r[0], o, 0.038, r[1], 0.07, col, Boxes.OLDWOOD)
+		else:
+			_fb(bx, f, u, 1.43, o, 0.034, 0.78, w - 0.34, Boxes.dark(col, 0.9), Boxes.OLDWOOD)
+			_fb(bx, f, u, 0.525, o, 0.034, 0.4, w - 0.34, Boxes.dark(col, 0.9), Boxes.OLDWOOD)
+	# iron strap hinges by the frame and a brass knob at the other end
+	for y in [0.45, 1.66]:
+		_fs(bx, f, u, y, o + e - 0.13, 0.062, 0.035, 0.26, IRON, Boxes.METAL)
+	_bar(bx, _pt(f, u - 0.075, 0.99, o - e + 0.06), _pt(f, u + 0.075, 0.99, o - e + 0.06), 0.027, 0.027, Color(0.75, 0.57, 0.28), Boxes.BRASS, 8)
+	_fs(bx, f, u, 0.97, o - e + 0.06, 0.06, 0.13, 0.045, IRON, Boxes.METAL)
+
+
+## A little oil lantern on a bracket.
+static func _wall_lantern(bx: Boxes, glow: Boxes, f: Dictionary) -> void:
+	_bar(bx, _pt(f, 0.5, 2.14, -0.01), _pt(f, 0.5, 2.17, 0.16), 0.012, 0.012, IRON, Boxes.METAL, 6)
+	var c := _pt(f, 0.5, 0.0, 0.135)
+	bx.add_loft(Boxes.lathe(c, [[2.06, 0.06], [2.085, 0.05], [2.13, 0.018], [2.17, 0.012]], IRON, Boxes.METAL, 8))
+	bx.add_loft(Boxes.lathe(c, [[1.86, 0.05], [1.9, 0.055], [1.915, 0.035]], IRON, Boxes.METAL, 8))
+	glow.add_loft(Boxes.lathe(c, [[1.912, 0.032], [1.96, 0.045], [2.02, 0.044], [2.062, 0.03]], LIT, 0, 8))
+	for k in 3:
+		var d := Vector3(cos(k * TAU / 3.0 + 0.4), 0, sin(k * TAU / 3.0 + 0.4)) * 0.05
+		_bar(bx, c + d + Vector3.UP * 1.9, c + d + Vector3.UP * 2.07, 0.005, 0.005, IRON, Boxes.METAL, 4, 0)
+
+
+## A small shop sign hung from an iron arm over the door, across the wall.
+static func _hanging_sign(bx: Boxes, f: Dictionary, st: Dictionary) -> void:
+	var g: RandomNumberGenerator = st.g
+	_bar(bx, _pt(f, 0, 2.52, 0.0), _pt(f, 0, 2.53, 0.74), 0.014, 0.012, IRON, Boxes.METAL, 6)
+	var side := {"c": _pt(f, 0.018, 2.36, 0.42), "t": -(f.n as Vector3), "n": f.t}
+	var col: Color = SIGNS[g.randi() % SIGNS.size()]
+	var top := PackedVector2Array()
+	var low := PackedVector2Array()
+	for k in 7:
+		var x := k / 3.0 - 1.0
+		top.append(Vector2(x * 0.26, 0.09 + 0.035 * sqrt(1.0 - x * x)))
+		low.append(Vector2(x * 0.26, -0.09 - 0.035 * sqrt(1.0 - x * x)))
+	_slab(bx, top, low, side, 0.0, 0.036, col)
+	var word: String = ["CANTINA", "STORE", "ROOMS", "MEALS", "BEDS", "FEED"][g.randi() % 6]
+	var ink := _ink(col)
+	_text(bx, side, word, 0.0, 0.0, 0.01, 0.44, 0.12, ink)
+	_text(bx, {"c": (side.c as Vector3) - (f.t as Vector3) * 0.036, "t": f.n, "n": -(f.t as Vector3)}, word, 0.0, 0.0, 0.01, 0.44, 0.12, ink)
+	for u in [0.2, 0.64]:
+		_bar(bx, _pt(f, 0, 2.44, u), _pt(f, 0, 2.53, u), 0.006, 0.006, IRON, Boxes.METAL, 4, 0)
+
+
+static func _awning(bx: Boxes, f: Dictionary, y: float, w: float, st: Dictionary, on_posts: bool) -> void:
+	var g: RandomNumberGenerator = st.g
+	var fr: float = st.fr
+	var pole := Boxes.dark(TRIM, 1.2)
+	var h := func(o: float) -> float:   # it slopes down and sags a little
+		var x := o / 0.84
+		return y + 0.13 - 0.33 * o - 0.14 * x * (1.0 - x)
+	var e := w / 2.0 - 0.06
+	for u: float in ([-e, 0.0, e] if w > 1.0 else [-e, e]):
+		_bar(bx, _pt(f, u, y + 0.07, 0.0), _pt(f, u, y - 0.19, 0.79), 0.028, 0.024, pole, Boxes.OLDWOOD, 6, 2, Color(0.56, 0.41, 0.26))
+	_bar(bx, _pt(f, -w / 2.0 - 0.03, y - 0.215, 0.7), _pt(f, w / 2.0 + 0.03, y - 0.205, 0.7), 0.034, 0.03, pole, Boxes.OLDWOOD, 7, 3, Color(0.56, 0.41, 0.26))
+	for u: float in [-e, e]:   # curved brackets from the wall up to the beam
+		var old := _pt(f, u, y - 0.66, fr)
+		for k in range(1, 4):
+			var x := k / 3.0
+			var at := _pt(f, u, lerpf(y - 0.66, y - 0.225, sin(x * PI / 2.0)), lerpf(fr, 0.69, 1.0 - cos(x * PI / 2.0)))
+			_bar(bx, old, at, 0.026, 0.026, pole, Boxes.OLDWOOD, 6, 1)
+			old = at
+	if on_posts:   # round posts against the wall on either side of the door
+		for u: float in [-e, e]:
+			_bar(bx, _pt(f, u, 0.0, fr + 0.055), _pt(f, u, y + 0.06, fr + 0.055), 0.052, 0.045, st.trim, Boxes.OLDWOOD, 9, 0)
+			_bar(bx, _pt(f, u, -0.02, fr + 0.055), _pt(f, u, 0.16, fr + 0.055), 0.07, 0.066, Boxes.dark(st.trim, 0.85), Boxes.OLDWOOD, 9, 2)
+	match int(st.awning):
+		0:   # boards, no two the same length
+			var n := roundi(w / 0.16)
+			var bw := w / n
+			for k in n:
+				var u := (k + 0.5) * bw - w / 2.0
+				var ln := g.randf_range(0.8, 0.88)
+				var up := g.randf_range(0.0, 0.012)
+				var frames := []
+				for j in 4:
+					frames.append([_pt(f, u, h.call(j * ln / 3.0) + up, j * ln / 3.0), f.t, Vector3.UP])
+				var x := bw / 2.0 - 0.006
+				_sweep(bx, frames, PackedVector2Array([Vector2(-x, 0.0), Vector2(x, 0.0), Vector2(x, 0.03), Vector2(-x, 0.03), Vector2(-x, 0.0)]), _hue(g, Color(0.56, 0.4, 0.26), 0.12), Boxes.OLDWOOD, false, true)
+		1:   # striped canvas with a scalloped edge
+			var dye: Color = [Color(0.55, 0.22, 0.17), Color(0.28, 0.36, 0.42), Color(0.35, 0.4, 0.28)][g.randi() % 3]
+			var n := roundi(w / 0.13)
+			for k in n:
+				var frames := []
+				for j in 3:
+					frames.append([_pt(f, (k + j / 2.0) * w / n - w / 2.0, -0.02 if j == 1 else 0.0, 0.0), f.n, Vector3.UP])
+				var line := PackedVector2Array([Vector2(0.835, h.call(0.84) - 0.12), Vector2(0.845, h.call(0.84) - 0.12), Vector2(0.86, h.call(0.84) + 0.004)])
+				for j in 5:
+					line.append(Vector2(0.84 - j * 0.21, h.call(0.84 - j * 0.21) + 0.018))
+				for j in 5:
+					line.append(Vector2(j * 0.21, h.call(j * 0.21) + 0.004))
+				line.append(line[0])
+				_sweep(bx, frames, line, dye if k % 2 == 0 else Color(0.8, 0.73, 0.6), Boxes.CLOTH, false, k == 0 or k == n - 1)
+		2:   # three rows of shingles
+			var line := PackedVector2Array([Vector2(0.0, h.call(0.0) - 0.005), Vector2(0.42, h.call(0.42) - 0.005), Vector2(0.86, h.call(0.86) - 0.01)])
+			var vs := PackedFloat32Array([0.5, 0.5, 0.5, 0.5])
+			for j in 4:
+				var o0 := 0.86 - j * 0.215
+				line.append(Vector2(o0 + 0.012, h.call(o0) + 0.03))
+				line.append(Vector2(maxf(o0 - 0.215, 0.0), h.call(maxf(o0 - 0.215, 0.0)) + 0.012))
+				vs.append_array([2.0 + j, 2.05 + j, 2.0 + j, 2.98 + j])
+			_sweep(bx, [[_pt(f, -w / 2.0, 0, 0), f.n, Vector3.UP], [_pt(f, w / 2.0, 0, 0), f.n, Vector3.UP]], line, Boxes.dark(Level.ROOF, 1.1), Boxes.SHINGLES, false, true, vs)
+
+
+## A chimney of brick (adobe houses: plaster, with a clay pot), or a stovepipe with a hat.
+static func _chimney(bx: Boxes, p: Vector3, st: Dictionary) -> void:
+	if st.kind == MUD:
+		bx.add_loft(Boxes.loft([[p.x, p.y - 0.02, p.z, 0.56, 0.56], [p.x, p.y + 0.12, p.z, 0.49, 0.49], [p.x, p.y + 0.72, p.z, 0.42, 0.42], [p.x, p.y + 0.8, p.z, 0.5, 0.5],
+			[p.x, p.y + 0.9, p.z, 0.48, 0.48], [p.x, p.y + 0.94, p.z, 0.4, 0.4]], Boxes.dark(st.col, 0.92), Boxes.PLASTER, 4.0, 12))
+		bx.add_loft(Boxes.lathe(p, [[0.9, 0.11], [1.0, 0.13], [1.12, 0.1], [1.15, 0.12]], Color(0.62, 0.33, 0.2), Boxes.PLASTER, 10))
+	elif st.brick or st.kind == LOGS:
+		var line := func(r: float) -> PackedVector2Array:   # a square outline, its outside to the right
+			return PackedVector2Array([Vector2(-r, -r), Vector2(r, -r), Vector2(r, r), Vector2(-r, r), Vector2(-r, -r)])
+		var col: Color = BRICK if st.brick else Color(0.52, 0.45, 0.39)
+		for q in [[-0.02, 0.84, 0.21], [0.84, 0.91, 0.24], [0.91, 0.99, 0.275]]:
+			_sweep(bx, [[p + Vector3.UP * q[0], Vector3.RIGHT, Vector3.BACK], [p + Vector3.UP * q[1], Vector3.RIGHT, Vector3.BACK]], line.call(q[2]), col, Boxes.PLASTER, false, true)
+		_bar(bx, p + Vector3.UP * 0.98, p + Vector3.UP * 1.15, 0.1, 0.085, Color(0.55, 0.3, 0.2), Boxes.PLASTER, 9, 0)
+		_bar(bx, p + Vector3.UP * 0.99, p + Vector3.UP * 1.14, 0.08, 0.07, Color(0.08, 0.07, 0.06), Boxes.PLAIN, 9, 2)
+	else:
+		_pipe_top(bx, p, 1.1, 0.065)
+
+
+## A stovepipe standing on the roof at p, h high.
+static func _pipe_top(bx: Boxes, p: Vector3, h: float, r: float) -> void:
+	_bar(bx, p + Vector3.UP * 0.03, p + Vector3.UP * 0.1, r * 2.2, r * 1.3, Boxes.dark(IRON, 0.9), Boxes.METAL, 9)   # flashing
+	_bar(bx, p, p + Vector3.UP * h, r, r, IRON, Boxes.METAL, 9)
+	_bar(bx, p + Vector3.UP * h * 0.5, p + Vector3.UP * (h * 0.5 + 0.05), r + 0.01, r + 0.01, Boxes.dark(IRON, 0.8), Boxes.METAL, 9)
+	bx.add_loft(Boxes.lathe(p, [[h + 0.05, r * 2.1], [h + 0.07, r * 2.0], [h + 0.15, r * 0.4]], Color(0.3, 0.24, 0.2), Boxes.METAL, 9))
+	for k in 3:
+		var d := Vector3(cos(k * TAU / 3.0), 0, sin(k * TAU / 3.0)) * r * 0.9
+		_bar(bx, p + d + Vector3.UP * (h - 0.03), p + d + Vector3.UP * (h + 0.07), 0.007, 0.007, IRON, Boxes.METAL, 4, 0)
+
+
+# --------------------------------------------------------------------------------------- lettering
+
+## Letters as pen strokes on a grid 4 wide and 6 high: each word of digits is one stroke, x y x y ...
+const PEN := {"A": "002640 1232", "B": "0006364544330300 3342413000", "C": "4536160501103041", "D": "00062644422000", "E": "46060040 0333", "F": "460600 0333",
+	"G": "453616050110304143 4323", "H": "0006 4046 0343", "I": "2026", "K": "0006 460340", "L": "060040", "M": "0006234640", "N": "00064046", "O": "100105163645413010",
+	"P": "00063645443303", "R": "00063645443303 2340", "S": "453616050413334241301001", "T": "0646 2620", "U": "060110304146", "V": "062046", "Y": "0623 4623 2320"}
+
+
+static func _ink(board: Color) -> Color:
+	return Color(0.17, 0.12, 0.09) if board.get_luminance() > 0.42 else Color(0.86, 0.77, 0.56)
+
+
+## Painted letters on a flat face f, their middle at (u, y), standing o proud of it, at most w wide and h high.
+static func _text(bx: Boxes, f: Dictionary, word: String, u: float, y: float, o: float, w: float, h: float, col: Color) -> void:
+	var step := minf(w / (word.length() * 5.4 - 1.4), h / 6.0)
+	var x0 := u - step * (word.length() * 5.4 - 1.4) / 2.0
+	var pen := step * 0.5
+	var to := _tile(bx, f.c)
+	var uv := Vector2(0.5, 0.5)
+	for i in word.length():
+		for stroke in String(PEN.get(word[i], "")).split(" ", false):
+			var pts := PackedVector2Array()
+			for k in range(0, stroke.length(), 2):
+				pts.append(Vector2(x0 + (i * 5.4 + int(stroke[k])) * step, y + (int(stroke[k + 1]) - 3.0) * minf(h / 6.0, step * 1.5)))
+			for k in pts.size() - 1:
+				var d := (pts[k + 1] - pts[k]).normalized()
+				var side := Vector2(-d.y, d.x) * pen * (1.0 if absf(d.y) > 0.3 else 0.72)   # (upright strokes are the fat ones)
+				var a := pts[k] - d * pen * 0.6
+				var b := pts[k + 1] + d * pen * 0.6
+				to.add_quad(_pt(f, a.x - side.x, a.y - side.y, o), _pt(f, b.x - side.x, b.y - side.y, o), _pt(f, b.x + side.x, b.y + side.y, o), _pt(f, a.x + side.x, a.y + side.y, o), f.n, col, uv)
+	if to != bx:
+		to.lift = 0.0
+
+
+# --------------------------------------------------------------------------------------- false fronts
 
 ## Does the dice roll in _false_fronts give this building a false front (if it has a side for one)?
 static func _gets_false_front(b: Dictionary, wood: bool) -> bool:
@@ -481,24 +1025,98 @@ static func _false_fronts(lv: Level, bx: Boxes, comps: Array, looks: Dictionary)
 			continue
 		side.sort_custom(func(a: Vector2i, c: Vector2i) -> bool: return a.x + a.y < c.x + c.y)
 		var hp := rng.randf_range(0.8, 1.3)
-		var col: Color = lk[1]
 		var mid := (side.size() - 1) / 2.0
+		var gaps := false
 		for k in side.size():
 			var f := _face(side[k], best)
-			var h := hp + (0.35 if absf(k - mid) < 0.6 else 0.0)
-			var pos := _fb(bx, f, 0, 3.07 + h / 2.0, -0.09, 0.98, h, WALL, col, lk[0] + 10)
-			_fb(bx, f, 0, 3.07 + h + 0.04, -0.07, 1.0, 0.08, WALL + 0.08, TRIM, Boxes.PLANKS)
+			var h: float = hp + (0.35 if absf(k - mid) < 0.6 else 0.0)
+			var pos: Vector3 = f.c + Vector3.UP * (3.07 + h / 2.0) - f.n * 0.09
 			var t: Vector3 = f.t
 			var n: Vector3 = f.n
 			_col_box(lv, pos, Vector3(absf(t.x) + absf(n.x) * WALL, h, absf(t.z) + absf(n.z) * WALL))
+			gaps = gaps or (k > 0 and (side[k] - side[k - 1]).length_squared() != 1)
+		var st: Dictionary = b.st
+		var f0 := _face(side[0], best)
+		var f1 := _face(side[side.size() - 1], best)
+		var f := {"c": (f0.c + f1.c) / 2.0, "t": f0.t, "n": f0.n}
+		if gaps:   # (something stands in the middle of this wall: a plain front on each cell)
+			for k in side.size():
+				_facade(bx, _face(side[k], best), st, 1, hp + (0.35 if absf(k - mid) < 0.6 else 0.0), 0.0)
+		else:
+			_facade(bx, f, st, side.size(), hp, 0.35)
 		if side.size() >= 2:   # signboard across the middle
-			var f0 := _face(side[0], best)
-			var f1 := _face(side[side.size() - 1], best)
-			var f := {"c": (f0.c + f1.c) / 2.0, "t": f0.t, "n": f0.n}
 			var w := side.size() * 0.75
-			_fb(bx, f, 0, 3.0 + hp * 0.5, 0.04, w, 0.5, 0.05, SIGNS[rng.randi() % SIGNS.size()], Boxes.PLANKS)
-			_fb(bx, f, 0, 3.0 + hp * 0.5 + 0.27, 0.055, w + 0.08, 0.05, 0.05, TRIM)
-			_fb(bx, f, 0, 3.0 + hp * 0.5 - 0.27, 0.055, w + 0.08, 0.05, 0.05, TRIM)
+			var y := 3.0 + hp * 0.5 + 0.04
+			var board: Color = SIGNS[rng.randi() % SIGNS.size()]
+			_fb(bx, f, 0, y, 0.035, w, 0.5, 0.05, board, Boxes.OLDWOOD)
+			var frames := []
+			for q in [Vector2(-1, -1), Vector2(1, -1), Vector2(1, 1), Vector2(-1, 1), Vector2(-1, -1)]:
+				frames.append([_pt(f, q.x * w / 2.0, y + q.y * 0.25, 0.0), (f.t as Vector3) * q.x + Vector3.UP * q.y, f.n])
+			_sweep(bx, frames, PackedVector2Array([Vector2(0.035, 0.02), Vector2(0.02, 0.092), Vector2(-0.025, 0.085), Vector2(-0.03, 0.05)]), st.trim)
+			var word: String = WORDS[int(st.g.randi()) % WORDS.size()]
+			while word.length() > side.size() * 3:
+				word = WORDS[int(st.g.randi()) % WORDS.size()]
+			_text(bx, f, word, 0.0, y, 0.071, w - 0.24, 0.28, _ink(board))
+
+
+## The tall front itself, n cells wide about f.c: hp high (over 3.07 m), `more` higher in the middle, with a cornice along the top.
+static func _facade(bx: Boxes, f: Dictionary, st: Dictionary, n: int, hp: float, more: float) -> void:
+	var e := n / 2.0 - 0.01
+	var half := minf(0.54 if n % 2 == 1 else 1.04, e - 0.02)   # half the raised part
+	if more > 0.0 and n / 2.0 - half < 0.1:   # (two cells wide: all of it is raised)
+		hp += more
+		more = 0.16
+		half = 0.48
+	var y0 := 3.07 + hp
+	var y1 := y0 + more
+	var top := PackedVector2Array([Vector2(-e, y0)])
+	var shape: int = st.front if more > 0.0 else 9
+	match shape:
+		0:   # stepped
+			top.append_array([Vector2(-half, y0), Vector2(-half, y1), Vector2(half, y1), Vector2(half, y0)])
+		1:   # an arch between two shoulders
+			var a := minf(half + 0.42, e - 0.02)
+			for k in 11:
+				var x := cos(PI * (1.0 - k / 10.0))
+				top.append(Vector2(x * a, y0 + (more + 0.12) * sqrt(maxf(0.0, 1.0 - x * x))))
+		2:
+			if st.kind == MUD:   # the bell curve of a mission
+				var a := minf(half + 0.35, e - 0.02)
+				for k in 13:
+					var x := k / 6.0 - 1.0
+					top.append(Vector2(x * a, y0 + (more + 0.15) * (0.5 + 0.5 * cos(x * PI))))
+			else:   # a low gable
+				top[0].y = y0 - 0.02
+				top.append(Vector2(0.0, y0 + more * e / maxf(0.2, e - half) + 0.02 if e - half > 0.3 else y1 + 0.2))
+	top.append(Vector2(e, top[0].y))
+	if shape == 2 and st.kind != MUD:   # (never higher than half a metre over the shoulders)
+		top[1].y = minf(top[1].y, y0 + 0.75)
+	var low := PackedVector2Array()
+	for v in top:
+		low.append(Vector2(v.x, 2.98))
+	var m: int = [Boxes.SIDING + 10, Boxes.SIDING + 10, Boxes.PLANKS, Boxes.PLASTER][st.kind]
+	_slab(bx, top, low, f, 0.012, WALL, st.col, m)
+	# the cornice (plaster: a soft rounded edge) follows the outline
+	var frames := []
+	for i in top.size():
+		var d0 := (top[i] - top[maxi(i - 1, 0)]).normalized()
+		var d1 := (top[mini(i + 1, top.size() - 1)] - top[i]).normalized()
+		if d0 == Vector2.ZERO: d0 = d1
+		if d1 == Vector2.ZERO: d1 = d0
+		var n0 := Vector2(-d0.y, d0.x)
+		var n1 := Vector2(-d1.y, d1.x)
+		var mi := (n0 + n1) / maxf(0.5, 1.0 + n0.dot(n1))
+		frames.append([_pt(f, top[i].x, top[i].y, 0.0), f.n, (f.t as Vector3) * mi.x + Vector3.UP * mi.y])
+	if st.kind == MUD:
+		_sweep(bx, frames, PackedVector2Array([Vector2(-0.2, -0.08), Vector2(-0.1, -0.08), Vector2(0.0, -0.08), Vector2(0.06, -0.03), Vector2(0.06, 0.03), Vector2(0.0, 0.075), Vector2(-0.18, 0.075),
+			Vector2(-0.24, 0.03), Vector2(-0.24, -0.03), Vector2(-0.2, -0.08)]), Boxes.dark(st.col, 0.95), Boxes.PLASTER, true, true)
+	else:
+		_sweep(bx, frames, PackedVector2Array([Vector2(-0.2, -0.06), Vector2(0.03, -0.06), Vector2(0.045, -0.01), Vector2(0.09, 0.03), Vector2(0.095, 0.075), Vector2(-0.23, 0.08), Vector2(-0.23, 0.0), Vector2(-0.2, -0.06)]),
+			st.trim, Boxes.OLDWOOD, false, true)
+		for u: float in [-e + 0.05, e - 0.05]:   # a board down each edge
+			_fb(bx, f, u, (3.12 + y0 - 0.05) / 2.0, 0.018, 0.1, y0 - 0.05 - 3.12, 0.05, st.trim, Boxes.OLDWOOD)
+	for u: float in ([-e * 0.6, e * 0.6] if n > 1 else [0.0]):   # props behind it
+		_bar(bx, _pt(f, u, 3.05, -0.75), _pt(f, u, 3.07 + hp * 0.72, -0.17), 0.035, 0.03, Boxes.dark(TRIM, 1.2), Boxes.OLDWOOD, 6, 0)
 
 
 # ------------------------------------------------------------------------------- enterable houses
@@ -509,8 +1127,24 @@ static func _hollow(lv: Level, bx: Boxes, glow: Boxes, b: Dictionary, lk: Array,
 	var z0 := float(r.position.y)
 	var W := float(r.size.x)
 	var D := float(r.size.y)
-	var wall_m: int = lk[0] + 10
-	var col: Color = lk[1]
+	var st: Dictionary = b.st
+	var g: RandomNumberGenerator = st.g
+	var wall_m: int = [Boxes.SIDING + 10, Boxes.SIDING + 10, Boxes.PLANKS, Boxes.PLASTER][st.kind]
+	var col: Color = st.col
+	# an adobe house's free corners are rounded: the walls along x are drawn shorter, with a bend in the gap
+	var ends := [[0.0, 0.0], [0.0, 0.0]]
+	if st.kind == MUD:
+		for run: Dictionary in _runs(lv, b):
+			if run.s < 2:
+				for q in [[run.m0, 0], [run.m1, 1]]:
+					if q[0]:
+						ends[run.s][q[1]] = ROUND
+						var o: Vector3 = run.p + run.t * (ROUND if q[1] == 0 else run.len - ROUND) - run.n * ROUND
+						var frames := []
+						for k in 5:
+							var d: Vector3 = run.n * cos(k * PI / 8.0) + (run.n1 if q[1] else run.n0) * sin(k * PI / 8.0)
+							frames.append([o + d * ROUND, d, Vector3.UP])
+						_sweep(bx, frames, PackedVector2Array([Vector2.ZERO, Vector2(0, WALL_H)]), col, Boxes.PLASTER, true)
 	# walls with their openings
 	var ops := [[], [], [], []]
 	for key: Vector3i in openings:
@@ -523,11 +1157,13 @@ static func _hollow(lv: Level, bx: Boxes, glow: Boxes, b: Dictionary, lk: Array,
 		else:
 			ops[s].append([uc - 0.31, uc + 0.31, 0.95, 1.75])
 			_panes(lv, _sface(c, s, _shift(r, c, s, false)))
-			_bars(bx, _sface(c, s, _shift(r, c, s, false)))
-	_wall(lv, bx, Vector3(x0, 0, z0 + WALL / 2), Vector3.RIGHT, W, ops[0], col, wall_m)
-	_wall(lv, bx, Vector3(x0, 0, z0 + D - WALL / 2), Vector3.RIGHT, W, ops[1], col, wall_m)
+			_bars(bx, _sface(c, s, _shift(r, c, s, false)), st.trim)
+	bx.sharp = true   # (the pieces of a wall must meet without a groove)
+	_wall(lv, bx, Vector3(x0, 0, z0 + WALL / 2), Vector3.RIGHT, W, ops[0], col, wall_m, ends[0])
+	_wall(lv, bx, Vector3(x0, 0, z0 + D - WALL / 2), Vector3.RIGHT, W, ops[1], col, wall_m, ends[1])
 	_wall(lv, bx, Vector3(x0 + WALL / 2, 0, z0 + WALL), Vector3.BACK, D - 2 * WALL, ops[2], col, wall_m)
 	_wall(lv, bx, Vector3(x0 + W - WALL / 2, 0, z0 + WALL), Vector3.BACK, D - 2 * WALL, ops[3], col, wall_m)
+	bx.sharp = false
 	# the door stands open, swung in against the wall
 	var dc: Vector2i = b.door[0]
 	var ds: int = b.door[1]
@@ -538,7 +1174,7 @@ static func _hollow(lv: Level, bx: Boxes, glow: Boxes, b: Dictionary, lk: Array,
 	var hinge := -1.0
 	if dsh != 0.0:
 		hinge = signf(dsh * (df.t as Vector3).dot(Vector3.RIGHT if ds < 2 else Vector3.BACK))
-	_fb(bx, df, hinge * (dw / 2.0 - 0.03), 1.03, -WALL - dw / 2.0 + 0.02, 0.04, 2.05, dw - 0.1, Boxes.jit(DOOR_C, 0.08), Boxes.PLANKS)
+	_door_leaf(bx, df, hinge * (dw / 2.0 - 0.03), -WALL - dw / 2.0 + 0.02, dw - 0.1, st, _hue(g, [DOOR_C, Color(0.42, 0.2, 0.14), Color(0.3, 0.36, 0.3), Color(0.5, 0.37, 0.23)][g.randi() % 4], 0.08))
 	# floor boards
 	bx.add(Vector3(x0 + W / 2, 0.015, z0 + D / 2), Vector3(W - 2 * WALL, 0.03, D - 2 * WALL), Color(0.48, 0.33, 0.2), Boxes.PLANKS)
 	# roof: plank ceiling + shingles, with a hatch over the stairs
@@ -548,20 +1184,22 @@ static func _hollow(lv: Level, bx: Boxes, glow: Boxes, b: Dictionary, lk: Array,
 	for pc in _rect_minus(Rect2(x0, z0, W, D), hole):
 		var rc: Rect2 = pc
 		var ctr := Vector3(rc.position.x + rc.size.x / 2, 2.925, rc.position.y + rc.size.y / 2)
+		bx.sharp = true
 		bx.add(ctr, Vector3(rc.size.x, 0.15, rc.size.y), Color(0.42, 0.29, 0.18), Boxes.PLANKS)
-		bx.add(ctr + Vector3(0, 0.105, 0), Vector3(rc.size.x, 0.06, rc.size.y), Level.ROOF, Boxes.SHINGLES)
+		# (adobe: beaten earth)
+		bx.add(ctr + Vector3(0, 0.105, 0), Vector3(rc.size.x, 0.06, rc.size.y), Level.ROOF if st.wood else Boxes.dark(col, 0.8), Boxes.SHINGLES if st.wood else Boxes.PLASTER)
+		bx.sharp = false
 		_col_box(lv, ctr, Vector3(rc.size.x, 0.15, rc.size.y))
 		lv.occluder(ctr, Vector3(rc.size.x, 0.15, rc.size.y))
-	for k in range(1, int(W)):   # ceiling beams
+	for k in range(1, int(W)):   # ceiling beams: round logs
 		if hole.size.x > 0 and float(k) + x0 > hole.position.x and float(k) + x0 < hole.end.x:
 			continue
-		bx.add(Vector3(x0 + k, 2.78, z0 + D / 2), Vector3(0.12, 0.14, D - 2 * WALL), Color(0.34, 0.22, 0.13), Boxes.PLANKS)
+		_bar(bx, Vector3(x0 + k, 2.775, z0 + WALL), Vector3(x0 + k, 2.775, z0 + D - WALL), 0.072, 0.068, _hue(g, Color(0.38, 0.26, 0.16), 0.1), Boxes.OLDWOOD, 8, 0)
 	# lamp and light
 	var lamp := Vector3(x0 + W / 2, 2.25, z0 + D / 2)
 	if b.stairs >= 0 and hole.has_point(Vector2(lamp.x, lamp.z)):
 		lamp.x = x0 + W / 2 + (0.8 if hole.get_center().x < lamp.x else -0.8)
-	bx.add(lamp + Vector3(0, 0.27, 0), Vector3(0.02, 0.5, 0.02), IRON, Boxes.METAL)
-	glow.add(lamp, Vector3(0.16, 0.22, 0.16), LIT)
+	_lamp(bx, glow, lamp)
 	var light := OmniLight3D.new()
 	light.light_color = Color(1.0, 0.7, 0.42)
 	light.light_energy = 1.1
@@ -574,8 +1212,19 @@ static func _hollow(lv: Level, bx: Boxes, glow: Boxes, b: Dictionary, lk: Array,
 	_furnish(lv, bx, glow, b, rng, openings, hole)
 
 
+## A hanging oil lamp: tin shade, glass, brass bowl.
+static func _lamp(bx: Boxes, glow: Boxes, p: Vector3) -> void:
+	_bar(bx, p + Vector3.UP * 0.2, p + Vector3.UP * 0.6, 0.008, 0.008, IRON, Boxes.METAL, 4, 0)
+	bx.add_loft(Boxes.lathe(p, [[0.1, 0.2], [0.115, 0.2], [0.17, 0.09], [0.22, 0.035]], Color(0.24, 0.3, 0.26), Boxes.METAL, 12))
+	glow.add_loft(Boxes.lathe(p, [[-0.09, 0.035], [-0.04, 0.062], [0.03, 0.055], [0.1, 0.035]], LIT, 0, 10))
+	bx.add_loft(Boxes.lathe(p, [[-0.2, 0.03], [-0.18, 0.07], [-0.13, 0.075], [-0.085, 0.036]], Color(0.68, 0.5, 0.24), Boxes.BRASS, 10))
+	for sd in [-1.0, 1.0]:
+		_bar(bx, p + Vector3(sd * 0.075, -0.14, 0), p + Vector3(sd * 0.09, 0.13, 0), 0.006, 0.006, IRON, Boxes.METAL, 4, 0)
+
+
 ## A straight wall from a (wall centre line at the ground) along t, with openings [u0, u1, y0, y1].
-static func _wall(lv: Level, bx: Boxes, a: Vector3, t: Vector3, length: float, ops: Array, col: Color, m: int) -> void:
+## ends: how much of it is left undrawn at either end (it is still there to bump into).
+static func _wall(lv: Level, bx: Boxes, a: Vector3, t: Vector3, length: float, ops: Array, col: Color, m: int, ends := [0.0, 0.0]) -> void:
 	ops.sort_custom(func(p: Array, q: Array) -> bool: return p[0] < q[0])
 	var u := 0.0
 	var pieces := []
@@ -597,9 +1246,12 @@ static func _wall(lv: Level, bx: Boxes, a: Vector3, t: Vector3, length: float, o
 			continue
 		var ctr: Vector3 = a + t * ((p[0] + p[1]) / 2.0) + Vector3.UP * ((p[2] + p[3]) / 2.0)
 		var size := Vector3(absf(t.x) * su + absf(t.z) * WALL, sy, absf(t.z) * su + absf(t.x) * WALL)
-		bx.add(ctr, size, col, m)
-		if p[2] == 0.0 and p[3] == WALL_H and su > 0.3:   # a whole wall piece hides what is behind it
-			lv.occluder(ctr, size)
+		var v0 := maxf(p[0], ends[0])
+		var v1 := minf(p[1], length - ends[1])
+		if v1 - v0 > 0.001:
+			bx.add(a + t * ((v0 + v1) / 2.0) + Vector3.UP * ((p[2] + p[3]) / 2.0), Vector3(absf(t.x) * (v1 - v0) + absf(t.z) * WALL, sy, absf(t.z) * (v1 - v0) + absf(t.x) * WALL), col, m)
+		if p[2] == 0.0 and p[3] == WALL_H and v1 - v0 > 0.3:   # a whole wall piece hides what is behind it
+			lv.occluder(a + t * ((v0 + v1) / 2.0) + Vector3.UP * (WALL_H / 2.0), Vector3(absf(t.x) * (v1 - v0) + absf(t.z) * WALL, sy, absf(t.z) * (v1 - v0) + absf(t.x) * WALL))
 		_col_box(lv, ctr, size)
 
 
@@ -616,9 +1268,9 @@ static func _panes(lv: Level, f: Dictionary) -> void:
 			g.global_transform = Transform3D(basis, f.c - n * (WALL / 2) + t * pu + Vector3.UP * py)
 
 
-static func _bars(bx: Boxes, f: Dictionary) -> void:
-	_fb(bx, f, 0, 1.35, -0.1, 0.64, 0.03, 0.05, TRIM)
-	_fb(bx, f, 0, 1.35, -0.1, 0.03, 0.82, 0.065, TRIM)
+static func _bars(bx: Boxes, f: Dictionary, trim: Color) -> void:
+	_fs(bx, f, 0, 1.35, -0.1, 0.64, 0.03, 0.05, trim)
+	_fs(bx, f, 0, 1.35, -0.1, 0.03, 0.82, 0.065, trim)
 
 
 ## Stairs along one long wall up to a hatch; returns the hatch rectangle (x, z).
@@ -650,10 +1302,22 @@ static func _stairs(lv: Level, bx: Boxes, b: Dictionary, rng: RandomNumberGenera
 		var cm := (s0 + s1) / 2.0
 		var pos := Vector3(cm, top - 0.04, lc) if along_x else Vector3(lc, top - 0.04, cm)
 		var size := Vector3(s1 - s0 + 0.02, 0.08, 0.95) if along_x else Vector3(0.95, 0.08, s1 - s0 + 0.02)
-		bx.add(pos, size, Boxes.jit(wood, 0.05), Boxes.PLANKS)   # tread
+		bx.add(pos, size, Boxes.jit(wood, 0.07), Boxes.OLDWOOD)   # tread
 		var rise := Vector3(pos.x, (top - 0.08) / 2.0, pos.z)
 		var seg := s1 - s0
-		bx.add(rise, Vector3(seg, top - 0.08, 0.93) if along_x else Vector3(0.93, top - 0.08, seg), Boxes.dark(wood, 0.7), Boxes.PLANKS)
+		bx.sharp = true
+		bx.add(rise, Vector3(seg, top - 0.08, 0.93) if along_x else Vector3(0.93, top - 0.08, seg), Boxes.dark(wood, 0.62), Boxes.PLANKS)
+		bx.sharp = false
+	# a handrail on the open side, from a third of the way up
+	var inn := Vector3(-DIRS[s].x, 0, -DIRS[s].y)
+	var rail := []
+	for q: float in [0.36, 0.56, 0.76, 0.97]:
+		var at := a0 + run * q if up else a1 - run * q
+		var foot := (Vector3(at, 0, lc) if along_x else Vector3(lc, 0, at)) + inn * 0.43 + Vector3.UP * q * 3.0
+		_bar(bx, foot - Vector3.UP * 0.02, foot + Vector3.UP * 0.84, 0.03, 0.024, Boxes.dark(wood, 0.85), Boxes.OLDWOOD, 7, 0)
+		rail.append(foot + Vector3.UP * 0.86)
+	var go: Vector3 = (rail[3] - rail[0]).normalized()
+	_bar(bx, rail[0] - go * 0.12, rail[3] + go * 0.05, 0.034, 0.034, Boxes.dark(wood, 1.1), Boxes.OLDWOOD, 8)
 	# a smooth ramp to walk on from the floor to roof level (its top runs on into the end wall)
 	var len3 := sqrt(run * run + 9.0) + 0.4
 	var ang := atan2(3.0, run)
@@ -753,27 +1417,28 @@ static func _furnish(lv: Level, bx: Boxes, glow: Boxes, b: Dictionary, rng: Rand
 	used[dc - DIRS[b.door[1]]] = true
 	for c in stairs_foot(b):
 		used[c] = true
-	var wood := Color(0.5, 0.34, 0.2)
+	var g: RandomNumberGenerator = b.st.g
+	var wood: Color = [Color(0.5, 0.34, 0.2), Color(0.42, 0.27, 0.17), Color(0.58, 0.43, 0.28)][g.randi() % 3]
 	# table and two chairs in the middle
 	var mid := Vector2i(r.position.x + r.size.x / 2, r.position.y + r.size.y / 2)
 	if r.size.x >= 3 and r.size.y >= 3 and not used.has(mid) and way_to_stairs(b, blocked, mid):   # (a small room has no middle)
 		used[mid] = true
 		blocked[mid] = true
 		var p := Vector3(mid.x + 0.5, 0, mid.y + 0.5)
-		bx.add(p + Vector3(0, 0.76, 0), Vector3(0.95, 0.05, 0.6), Boxes.jit(wood, 0.06), Boxes.PLANKS)
-		for lx in [-0.4, 0.4]:
-			for lz in [-0.24, 0.24]:
-				bx.add(p + Vector3(lx, 0.37, lz), Vector3(0.05, 0.74, 0.05), Boxes.dark(wood, 0.8), Boxes.PLANKS)
+		for k in 3:   # three boards, on a frame and turned legs
+			bx.add(p + Vector3(0, 0.76 + k % 2 * 0.004, (k - 1) * 0.202), Vector3(0.95 - k * 0.012, 0.045, 0.198), _hue(g, wood, 0.1), Boxes.OLDWOOD)
+		for sd in [-1.0, 1.0]:
+			bx.add(p + Vector3(0, 0.69, sd * 0.235), Vector3(0.78, 0.09, 0.03), Boxes.dark(wood, 0.75), Boxes.OLDWOOD)
+			bx.add(p + Vector3(sd * 0.395, 0.692, 0), Vector3(0.03, 0.09, 0.44), Boxes.dark(wood, 0.75), Boxes.OLDWOOD)
+			for lz in [-0.235, 0.235]:
+				bx.add_loft(Boxes.lathe(p + Vector3(sd * 0.395, 0, lz), [[0.02, 0.018], [0.1, 0.028], [0.3, 0.034], [0.5, 0.026], [0.56, 0.038], [0.735, 0.038]], Boxes.dark(wood, 0.82), Boxes.OLDWOOD, 7))
 		_col_box(lv, p + Vector3(0, 0.39, 0), Vector3(0.95, 0.78, 0.6))
 		for sx in [-1.0, 1.0]:
 			var cp := p + Vector3(sx * 0.68, 0, rng.randf_range(-0.1, 0.1))
-			bx.add(cp + Vector3(0, 0.45, 0), Vector3(0.4, 0.05, 0.4), Boxes.jit(wood, 0.08), Boxes.PLANKS)
-			bx.add(cp + Vector3(sx * 0.18, 0.72, 0), Vector3(0.05, 0.5, 0.37), Boxes.jit(wood, 0.08), Boxes.PLANKS)
-			for lx in [-0.16, 0.16]:
-				for lz in [-0.16, 0.16]:
-					bx.add(cp + Vector3(lx, 0.22, lz), Vector3(0.04, 0.44, 0.04), Boxes.dark(wood, 0.8), Boxes.PLANKS)
+			_chair(bx, cp, sx, _hue(g, wood, 0.12))
 		# a bottle and a lamp-glint on the table
-		bx.add(p + Vector3(0.2, 0.89, 0.05), Vector3(0.06, 0.2, 0.06), Color(0.2, 0.35, 0.18), Boxes.METAL)
+		_bottle(bx, p + Vector3(0.2, 0.785, 0.05), 0.24, Color(0.2, 0.35, 0.18))
+		bx.add_loft(Boxes.lathe(p + Vector3(-0.12, 0.785, -0.1), [[0.0, 0.036], [0.075, 0.042], [0.08, 0.036], [0.02, 0.03]], Color(0.6, 0.58, 0.54), Boxes.METAL, 8))   # a tin mug
 	# things against the walls: [what, needs no window behind it]
 	var items := ["cot", "shelf", "stove", "barrel"]
 	_shuffle(items, rng)
@@ -796,35 +1461,42 @@ static func _furnish(lv: Level, bx: Boxes, glow: Boxes, b: Dictionary, rng: Rand
 		var fi := {"c": f.c - f.n * WALL, "t": f.t, "n": -f.n}
 		match it:
 			"cot":
-				_fb(bx, fi, 0, 0.36, 0.42, 0.95, 0.12, 0.8, Color(0.62, 0.55, 0.42))
-				_fb(bx, fi, 0, 0.44, 0.42, 0.9, 0.06, 0.74, Color(0.55, 0.22, 0.18))   # blanket
-				_fb(bx, fi, 0, 0.15, 0.42, 0.95, 0.3, 0.8, Boxes.dark(wood, 0.7), Boxes.PLANKS)
+				_cot(bx, fi, wood, g)
 				var pos: Vector3 = fi.c + fi.n * 0.42 + Vector3.UP * 0.25
 				var t: Vector3 = fi.t
 				var n: Vector3 = fi.n
 				_col_box(lv, pos, Vector3(absf(t.x) * 0.95 + absf(n.x) * 0.8, 0.5, absf(t.z) * 0.95 + absf(n.z) * 0.8))
 			"shelf":
 				for y in [0.5, 1.0, 1.5]:
-					_fb(bx, fi, 0, y, 0.16, 0.85, 0.04, 0.3, Boxes.jit(wood, 0.06), Boxes.PLANKS)
+					_fb(bx, fi, 0, y, 0.16, 0.85, 0.04, 0.3, Boxes.jit(wood, 0.06), Boxes.OLDWOOD)
 					for k in rng.randi_range(2, 4):
 						var bc: Color = [Color(0.2, 0.32, 0.18), Color(0.35, 0.2, 0.1), Color(0.6, 0.55, 0.45), Color(0.15, 0.15, 0.2)][rng.randi() % 4]
 						var hgt := rng.randf_range(0.12, 0.24)
 						# bottles spaced along the shelf, each a little further in or out
-						_fb(bx, fi, -0.24 + k * 0.16 + rng.randf_range(-0.02, 0.02), y + 0.02 + hgt / 2, 0.1 + k * 0.035, 0.06, hgt, 0.06, bc, Boxes.METAL)
+						var at := _pt(fi, -0.24 + k * 0.16 + rng.randf_range(-0.02, 0.02), y + 0.02, 0.1 + k * 0.035)
+						if hgt > 0.16:
+							_bottle(bx, at, hgt * 1.2, bc)
+						else:   # a crock or a tin
+							bx.add_loft(Boxes.lathe(at, [[0.0, 0.036], [hgt * 0.3, 0.05], [hgt * 0.75, 0.047], [hgt * 0.86, 0.034], [hgt, 0.04]], Boxes.dark(bc, 1.3), Boxes.PLASTER, 8))
 				for u in [-0.42, 0.42]:
-					_fb(bx, fi, u, 0.85, 0.165, 0.04, 1.7, 0.33, Boxes.dark(wood, 0.8), Boxes.PLANKS)
+					_fb(bx, fi, u, 0.85, 0.165, 0.04, 1.7, 0.33, Boxes.dark(wood, 0.8), Boxes.OLDWOOD)
+				var crest := PackedVector2Array()   # a sawn board along the top
+				var under := PackedVector2Array()
+				for k in 9:
+					crest.append(Vector2((k - 4) * 0.11, 1.75 + 0.07 * cos((k - 4) * 0.55)))
+					under.append(Vector2((k - 4) * 0.11, 1.69))
+				_slab(bx, crest, under, fi, 0.345, 0.03, Boxes.dark(wood, 0.9))
+				_fb(bx, fi, 0, 0.85, 0.02, 0.8, 1.64, 0.02, Boxes.dark(wood, 0.6), Boxes.PLANKS)
 				var pos: Vector3 = fi.c + fi.n * 0.16 + Vector3.UP * 0.85
 				var t: Vector3 = fi.t
 				var n: Vector3 = fi.n
 				_col_box(lv, pos, Vector3(absf(t.x) * 0.9 + absf(n.x) * 0.3, 1.7, absf(t.z) * 0.9 + absf(n.z) * 0.3))
 			"stove":
-				var sp := _fb(bx, fi, 0, 0.4, 0.35, 0.6, 0.8, 0.5, IRON, Boxes.METAL)
-				_fb(glow, fi, 0, 0.3, 0.605, 0.3, 0.12, 0.01, Color(1.0, 0.4, 0.12))   # embers behind the grate
-				bx.add(sp + Vector3(0, 1.85, 0), Vector3(0.13, 2.1, 0.13), IRON, Boxes.METAL)
+				var sp := _pt(fi, 0, 0.4, 0.35)
+				_stove(bx, glow, fi)
 				var ch: Vector3 = b.get("chimney", Vector3(-99, 0, -99))
 				if Vector2(ch.x - sp.x, ch.z - sp.z).length() > 0.9:   # (else it runs into the chimney)
-					bx.add(Vector3(sp.x, 3.5, sp.z), Vector3(0.15, 0.9, 0.15), IRON, Boxes.METAL)   # pipe on the roof (wider than the one inside)
-					bx.add(Vector3(sp.x, 3.97, sp.z), Vector3(0.24, 0.05, 0.24), IRON, Boxes.METAL)
+					_pipe_top(bx, Vector3(sp.x, 3.0, sp.z), 0.9, 0.075)   # (wider than the pipe inside)
 				var t: Vector3 = fi.t
 				var n: Vector3 = fi.n
 				_col_box(lv, sp, Vector3(absf(t.x) * 0.6 + absf(n.x) * 0.5, 0.8, absf(t.z) * 0.6 + absf(n.z) * 0.5))
@@ -859,6 +1531,7 @@ static func _wall_spot(b: Dictionary, used: Dictionary, openings: Dictionary, so
 ## Up on a roof you can climb to: low plank walls and sandbags along the edges that face the open,
 ## and a crate or two to duck behind.
 static func _roof_cover(lv: Level, bx: Boxes, b: Dictionary, rng: RandomNumberGenerator, hole: Rect2) -> void:
+	var g: RandomNumberGenerator = b.st.g
 	var r: Rect2i = b.rect
 	var grown := hole.grow(0.35)
 	var edge_sides := []
@@ -885,15 +1558,20 @@ static func _roof_cover(lv: Level, bx: Boxes, b: Dictionary, rng: RandomNumberGe
 			var n: Vector3 = f.n
 			used[c] = true
 			if rng.randf() < 0.5:   # plank parapet with posts
-				var p := _fb(bx, f, 0, 3.0 + 0.5, -0.25, 0.92, 0.95, 0.08, Boxes.jit(plank, 0.08), Boxes.PLANKS)
+				var p := _pt(f, 0, 3.5, -0.25)
+				for k in 5:   # upright boards sawn off by eye, nailed to two rails between round posts
+					var top := g.randf_range(3.95, 4.03)
+					_ft(bx, f, Vector3((k - 2) * 0.184, (top + 3.04) / 2.0, -0.245 + k % 2 * 0.007), Vector3(0.172, top - 3.04, 0.035), Vector3(0, 0, g.randf_range(-0.016, 0.016)), _hue(g, plank, 0.13), Boxes.OLDWOOD, true)
+				for y in [3.3, 3.75]:
+					_fs(bx, f, 0, y, -0.28, 0.9, 0.09, 0.035, Boxes.dark(plank, 0.8))
 				for u in [-0.44, 0.44]:
-					_fb(bx, f, u, 3.0 + 0.52, -0.31, 0.08, 1.04, 0.08, Boxes.dark(plank, 0.75), Boxes.PLANKS)
+					_bar(bx, _pt(f, u, 3.02, -0.33), _pt(f, u, 4.06, -0.33), 0.048, 0.042, Boxes.dark(plank, 0.75), Boxes.OLDWOOD, 7, 2, Color(0.6, 0.45, 0.29))
 				_col_box(lv, p, Vector3(absf(t.x) * 0.96 + absf(n.x) * 0.12, 0.95, absf(t.z) * 0.96 + absf(n.z) * 0.12))
 			else:   # sandbags, three rows, staggered
 				for row in 3:
 					for k in 2:
 						var u := -0.24 + k * 0.48 + (0.02 if row % 2 == 1 else -0.02)
-						_fb(bx, f, u, 3.0 + 0.11 + row * 0.22, -0.35 + (0.02 if (row + k) % 2 == 0 else -0.02), 0.44, 0.2, 0.34, Boxes.jit(bag, 0.12))
+						_sandbag(bx, f, Vector3(u, 3.0 + 0.15 + row * 0.215, -0.35 + (0.02 if (row + k) % 2 == 0 else -0.02)), _hue(g, bag, 0.12), g)
 				var p: Vector3 = f.c - n * 0.35 + Vector3.UP * 3.38
 				_col_box(lv, p, Vector3(absf(t.x) * 1.0 + absf(n.x) * 0.36, 0.75, absf(t.z) * 1.0 + absf(n.z) * 0.36))
 	# a crate or two
@@ -910,3 +1588,80 @@ static func _roof_cover(lv: Level, bx: Boxes, b: Dictionary, rng: RandomNumberGe
 		lv.add_child(cr)
 		lv.stacks[c] = [cr]
 		crates += 1
+
+# --------------------------------------------------------------------------------------- furniture
+
+## A chair at cp (floor); its back is on the side sx along x.
+static func _chair(bx: Boxes, cp: Vector3, sx: float, col: Color) -> void:
+	var dk := Boxes.dark(col, 0.82)
+	bx.add_loft(Boxes.loft([[cp.x, 0.425, cp.z, 0.36, 0.36], [cp.x, 0.44, cp.z, 0.4, 0.4], [cp.x, 0.47, cp.z, 0.39, 0.39], [cp.x, 0.475, cp.z, 0.36, 0.36]], col, Boxes.OLDWOOD, 5.0, 12))
+	for lz in [-1.0, 1.0]:
+		_bar(bx, cp + Vector3(-sx * 0.18, 0.02, lz * 0.18), cp + Vector3(-sx * 0.145, 0.43, lz * 0.145), 0.017, 0.022, dk, Boxes.OLDWOOD, 6, 0)
+		_bar(bx, cp + Vector3(sx * 0.2, 0.02, lz * 0.175), cp + Vector3(sx * 0.16, 0.44, lz * 0.155), 0.017, 0.022, dk, Boxes.OLDWOOD, 6, 0)
+		_bar(bx, cp + Vector3(sx * 0.16, 0.44, lz * 0.155), cp + Vector3(sx * 0.215, 0.95, lz * 0.165), 0.021, 0.018, dk, Boxes.OLDWOOD, 6, 2)
+		_bar(bx, cp + Vector3(-sx * 0.165, 0.2, lz * 0.165), cp + Vector3(sx * 0.185, 0.22, lz * 0.168), 0.012, 0.012, dk, Boxes.OLDWOOD, 5, 0)
+	for z in [-0.075, 0.0, 0.075]:   # spindles
+		_bar(bx, cp + Vector3(sx * 0.165, 0.46, z), cp + Vector3(sx * 0.205, 0.87, z), 0.011, 0.011, col, Boxes.OLDWOOD, 5, 0)
+	var top := PackedVector2Array()
+	var low := PackedVector2Array()
+	for k in 7:
+		var x := k / 3.0 - 1.0
+		top.append(Vector2(x * 0.19, 0.93 + 0.035 * cos(x * 1.5)))
+		low.append(Vector2(x * 0.19, 0.85 + 0.012 * cos(x * 1.5)))
+	_slab(bx, top, low, {"c": Vector3(cp.x, 0, cp.z), "t": Vector3(0, 0, -sx), "n": Vector3(sx, 0, 0)}, 0.222, 0.026, col)
+
+
+## A bottle standing at p, h high.
+static func _bottle(bx: Boxes, p: Vector3, h: float, col: Color) -> void:
+	bx.add_loft(Boxes.lathe(p, [[0.0, 0.032], [h * 0.55, 0.034], [h * 0.72, 0.014], [h * 0.93, 0.012], [h * 0.94, 0.017], [h, 0.015]], col, Boxes.METAL, 8))
+
+
+## A bed along the wall: turned posts, a sawn headboard, a straw mattress, a pillow and a blanket.
+static func _cot(bx: Boxes, fi: Dictionary, wood: Color, g: RandomNumberGenerator) -> void:
+	var xf := _fx(fi)
+	var dk := Boxes.dark(wood, 0.78)
+	for u: float in [-0.445, 0.445]:
+		for o: float in [0.055, 0.785]:
+			var h := 0.82 if u < 0.0 else 0.56
+			_bar(bx, _pt(fi, u, 0.02, o), _pt(fi, u, h, o), 0.026, 0.03, dk, Boxes.OLDWOOD, 7, 0)
+			bx.add_loft(Boxes.lathe(_pt(fi, u, h - 0.005, o), [[0.0, 0.018], [0.03, 0.04], [0.06, 0.03], [0.075, 0.01]], wood, Boxes.OLDWOOD, 7))
+	for q in [[-0.445, 0.38, 0.66, 0.13], [0.445, 0.24, 0.44, 0.05]]:   # head and foot board
+		var top := PackedVector2Array()
+		var low := PackedVector2Array()
+		for k in 9:
+			var x := k / 4.0 - 1.0
+			top.append(Vector2(x * 0.35, q[2] + q[3] * cos(x * PI / 2.0)))
+			low.append(Vector2(x * 0.35, q[1]))
+		_slab(bx, top, low, {"c": _pt(fi, q[0] + 0.014, 0, 0.42), "t": fi.n, "n": fi.t}, 0.0, 0.028, wood)
+	for o: float in [0.055, 0.785]:
+		_fs(bx, fi, 0, 0.27, o, 0.88, 0.12, 0.03, dk)
+	var sheet := Color(0.74, 0.68, 0.55)
+	bx.add_loft(Boxes.loft([[-0.42, 0.38, 0.42, 0.62, 0.1], [-0.38, 0.38, 0.42, 0.7, 0.16], [0.36, 0.38, 0.42, 0.7, 0.16], [0.42, 0.38, 0.42, 0.62, 0.1]], sheet, Boxes.CLOTH, 4.0, 12), xf)
+	bx.add_loft(Boxes.loft([[-0.39, 0.49, 0.42, 0.36, 0.05], [-0.33, 0.495, 0.42, 0.48, 0.11], [-0.22, 0.49, 0.42, 0.47, 0.1], [-0.16, 0.475, 0.42, 0.38, 0.04]], Boxes.dark(sheet, 1.12), Boxes.CLOTH, 2.8, 10), xf)
+	var dye: Color = [Color(0.52, 0.2, 0.16), Color(0.24, 0.32, 0.4), Color(0.42, 0.4, 0.27)][g.randi() % 3]
+	bx.add_loft(Boxes.loft([[-0.1, 0.385, 0.42, 0.73, 0.2], [-0.06, 0.388, 0.42, 0.755, 0.225], [0.1, 0.385, 0.42, 0.745, 0.2], [0.3, 0.386, 0.42, 0.76, 0.215], [0.41, 0.38, 0.42, 0.72, 0.18]], dye, Boxes.CLOTH, 4.0, 14), xf)
+	bx.add_loft(Boxes.loft([[-0.125, 0.387, 0.42, 0.72, 0.21], [-0.115, 0.39, 0.42, 0.765, 0.238], [-0.05, 0.39, 0.42, 0.765, 0.238], [-0.04, 0.387, 0.42, 0.72, 0.21]], Color(0.76, 0.68, 0.52), Boxes.CLOTH, 4.0, 14), xf)   # turned down
+
+
+## A pot-bellied stove with its pipe up to the ceiling.
+static func _stove(bx: Boxes, glow: Boxes, fi: Dictionary) -> void:
+	var p := _pt(fi, 0, 0, 0.35)
+	for k in 4:   # bowed legs
+		var d := Vector3(cos(k * PI / 2.0 + PI / 4.0), 0, sin(k * PI / 2.0 + PI / 4.0))
+		_bar(bx, p + d * 0.27 + Vector3.UP * 0.02, p + d * 0.17 + Vector3.UP * 0.2, 0.018, 0.03, IRON, Boxes.METAL, 6)
+	bx.add_loft(Boxes.lathe(p, [[0.15, 0.2], [0.18, 0.235], [0.22, 0.235], [0.24, 0.2], [0.33, 0.225], [0.45, 0.25], [0.57, 0.225], [0.66, 0.185], [0.68, 0.215], [0.72, 0.215], [0.74, 0.18], [0.79, 0.07], [0.8, 0.066]], IRON, Boxes.METAL, 14))
+	_fb(bx, fi, 0, 0.45, 0.35 + 0.235, 0.2, 0.2, 0.05, Boxes.dark(IRON, 0.8), Boxes.METAL)   # its door
+	_fb(glow, fi, 0, 0.44, 0.35 + 0.2635, 0.13, 0.07, 0.01, Color(1.0, 0.4, 0.12))   # embers behind the grate
+	for k in 4:
+		_fs(bx, fi, -0.048 + k * 0.032, 0.44, 0.35 + 0.268, 0.012, 0.1, 0.012, IRON, Boxes.METAL)
+	_bar(bx, _pt(fi, 0.12, 0.45, 0.62), _pt(fi, 0.12, 0.52, 0.63), 0.01, 0.01, Color(0.7, 0.55, 0.3), Boxes.BRASS, 6)
+	_bar(bx, p + Vector3.UP * 0.78, p + Vector3.UP * 2.86, 0.062, 0.062, IRON, Boxes.METAL, 9, 0)
+	for y in [1.3, 2.0, 2.79]:
+		_bar(bx, p + Vector3.UP * y, p + Vector3.UP * (y + 0.045), 0.07, 0.07, Boxes.dark(IRON, 0.85), Boxes.METAL, 9)
+
+
+## A filled sack lying along the wall, slumped in the middle.
+static func _sandbag(bx: Boxes, f: Dictionary, at: Vector3, col: Color, g: RandomNumberGenerator) -> void:
+	var s := g.randf_range(0.94, 1.03)
+	bx.add_loft(Boxes.loft([[at.x - 0.225, at.y + 0.015, at.z, 0.16, 0.05], [at.x - 0.18, at.y, at.z, 0.3 * s, 0.19], [at.x, at.y - 0.012, at.z, 0.35 * s, 0.215],
+		[at.x + 0.18, at.y, at.z, 0.3 * s, 0.19], [at.x + 0.225, at.y + 0.015, at.z, 0.16, 0.05]], col, Boxes.CLOTH, 2.7, 9), _fx(f))
