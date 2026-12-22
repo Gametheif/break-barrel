@@ -59,12 +59,14 @@ func tests(t, m, p) -> void:
 	await t.frames(150)
 	var bl := Marks.of("blood")
 	var runs := _loose(bl)
-	var first := bl.ids.find(bl.kids.keys().min()) if bl.kids.size() > 0 else 0
+	var root: int = bl.kids.keys().min() if bl.kids.size() > 0 else 0
+	var first := maxi(bl.ids.find(root), 0)
+	var its: Array = bl.kids.get(root, []).duplicate()
 	for k in Gfx.stains - bl.next + first + 1:   # (the first stain with a trickle goes, the rest stay)
 		Fx.splat(Vector3(5, 0, 5), Vector3.UP, 0.2)
 	await t.frames(60)
 	var after := _loose(bl)
-	t.check("effects_trickles_joined", runs[0] > 5 and runs[1] == 0 and after[0] > 0 and after[0] < runs[0] and after[1] == 0, "runs %d loose %d, later %d loose %d" % (runs + after))
+	t.check("effects_trickles_joined", runs[0] > 5 and runs[1] == 0 and after[0] > 0 and after[1] == 0 and not bl.has(root) and not its.any(bl.has), "runs %d loose %d, later %d loose %d" % (runs + after))
 	lq.clear()
 
 
