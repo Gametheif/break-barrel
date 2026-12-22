@@ -233,7 +233,7 @@ static func build(lv: Level, data: Dictionary, bx: ChunkBoxes, glow: ChunkBoxes)
 	# --- water
 	var impact := at.call(Vector3(0, 0, 1.0)) as Vector3
 	_mesh(root, _fall(at, h), PART_FALL, 2, impact)
-	_mesh(root, _ribbon([at.call(Vector3(0, h + 0.19, -0.1)), at.call(Vector3(0, h + 0.19, 0.78))], 1.2, 1.35, false), PART_STREAM, 1, impact)
+	_mesh(root, _ribbon([at.call(Vector3(0, h + 0.19, -0.1)), at.call(Vector3(0, h + 0.19, 0.74))], 1.2, 1.35, false), PART_STREAM, 1, impact)
 	_mesh(root, _field(lv, pool, [], 0.5, 0.05, true), PART_POOL, 0, impact)
 	_mesh(root, _field(lv, pool, stream, 1.0, 0.025, false), PART_WET, -1, impact)
 	if not stream.is_empty():
@@ -271,7 +271,7 @@ static func _shade(rng: RandomNumberGenerator, col: Color, lo: float, hi: float)
 ## ground, the rest from the lip.
 const FACE := [[-0.4, -0.02, -0.02, 0, 0.8], [0.5, -0.12, -0.1, 0, 0.84], [0.64, 0.1, 0.08, 1, 1.0], [1.9, 0.05, 0.0, 1, 1.04], [2.02, -0.14, -0.14, 2, 0.82],
 	[2.7, -0.18, -0.16, 2, 0.8], [2.84, 0.15, 0.1, 3, 1.0], [4.3, 0.05, 0.02, 3, 1.08], [4.42, -0.2, -0.16, 4, 0.8], [5.05, -0.24, -0.14, 4, 0.8],
-	[-0.95, 0.14, 0.02, 5, 0.98], [-0.3, 0.12, 0.6, 5, 1.0], [0.12, 0.1, 0.69, 5, 1.06], [0.15, 0.08, -0.5, 4, 0.5], [0.88, 0.02, -0.52, 4, 0.4],
+	[-0.95, 0.14, 0.02, 5, 0.98], [-0.3, 0.12, 0.6, 5, 1.0], [0.12, 0.1, 0.72, 5, 1.06], [0.15, 0.08, -0.5, 4, 0.5], [0.88, 0.02, -0.52, 4, 0.4],
 	[0.98, 0.05, 0.12, 5, 0.98], [1.6, -0.14, -0.12, 5, 1.1]]
 ## The columns of points across it: [x, how much of the middle it takes, height of its top over the lip]
 const COLS := [[-1.85, 0.0, -1.7], [-1.52, 0.0, -1.0], [-1.2, 0.0, 0.7], [-0.9, 0.35, 1.3], [-0.62, 1.0, 1.55], [-0.2, 1.0, 1.75], [0.24, 1.0, 1.65],
@@ -307,8 +307,8 @@ static func _rock_face(bx: ChunkBoxes, rng: RandomNumberGenerator, foot: Vector3
 			var p := Vector3(x + rng.randf_range(-0.05, 0.05), y + (rng.randf_range(-0.09, 0.09) if n > 1 and n < 11 else 0.0), z)
 			var col: Color = Boxes.dark(Rocks.LAYERS[q[3]], float(q[4]) * rng.randf_range(0.95, 1.05))
 			# wet behind the fall, beside it less and less, and all along the foot
-			var damp := clampf(1.25 - absf(x) * 0.62, 0.0, 1.0) * smoothstep(h + 0.6, h - 0.1, y)
-			damp = maxf(damp, smoothstep(1.9, 0.2, y) * 0.9)
+			var damp := clampf(1.9 - absf(x) * 0.95, 0.0, 1.0) * smoothstep(h + 0.6, h - 0.1, y)
+			damp = maxf(damp, smoothstep(2.6, 0.5, y) * 0.95)
 			var dark := Color(col.r * 0.46, col.g * 0.47, col.b * 0.5)
 			dark = dark.lerp(Color(0.2, 0.21, 0.12), 0.35 * smoothstep(2.4, 0.3, y))   # (moss low down)
 			ring.append([p, col.lerp(dark, damp)])
