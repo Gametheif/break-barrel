@@ -160,8 +160,8 @@ func knock_off(z: String, dir: Vector3) -> RigidBody3D:
 	return b
 
 
-func ragdoll(imp: Vector3) -> void:
-	super.ragdoll(imp)
+func _make_rag(imp: Vector3) -> void:   # (knocked down, stumbling or falling: the plates go along)
+	super._make_rag(imp)
 	_onto_rag()
 
 

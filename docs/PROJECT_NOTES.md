@@ -78,6 +78,10 @@ played-back animation: `skel.gd` (the bones), `body_anim.gd` (alive), `ragdoll.g
   sniper only flinches; zombies stumble but hold nothing. A parried bullet still kills everyone but the sniper (`PARRY_DMG`).
 - Falling, also asked for: with half a metre of air under it an outlaw flails at once and lands as a soft ragdoll
   (`Cowboy._tumbles`, `Ragdoll.tumble`); not after its own jump, and not running down a slope.
+- "Make enemies react to shots more like red dead" (2026-12-22): the guns' summed pellet force used to throw every body, so the stumbling was never
+  seen in play. Bullets now shove little (`Cowboy.shoved`); only close shots throw a dying one. A leg shot drops it on that knee, or headlong at a run, and it
+  limps for good (`Cowboy.lame`, slower); a shot gun arm is flung back and aims worse for 5 s (`arm_hurt`). 40+ damage in one blast floors it
+  for 2-3 s (`_floored`, `Ragdoll.knock_down`). The dying stagger longer, sink to their knees, hold the throat or belly, or crawl. Not yet judged by the owner.
 - Keys: E shoots, Q parries, X last gun (the mouse still works).
 - Not yet judged by the owner. The owner also said not to push to GitHub before they say so.
 ## The new look (2026-12-22)
