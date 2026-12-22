@@ -148,6 +148,11 @@ void fragment() {
 		base *= 0.86 + 0.14 * mix(noise(vec2(p.z * 30.0, p.y * 3.0 + p.x * 3.0)), 0.5, fz(px, 30.0));
 		rough = 0.4;
 		metal = 0.35;
+	} else if (mat > 22.5) {         // 23 raw muscle: wet, its fibres upright, a little fat between them
+		float fib = mix(noise(vec2(hc * 85.0, p.y * 7.0)), 0.5, fz(px, 85.0));
+		base *= 0.66 + 0.6 * fib;
+		base = mix(base, base + vec3(0.12, 0.07, 0.05), smoothstep(0.7, 0.9, noise(vec2(hc * 26.0, p.y * 9.0) + 3.0)) * 0.6 * (1.0 - fz(px, 26.0)));
+		rough = 0.3;
 	} else if (mat > 21.5) {         // 22 plant: soft streaks upward
 		base *= 0.82 + 0.3 * mix(noise2(vec2(hc * 14.0, p.y * 3.0)), 0.5, fz(px, 14.0));
 	} else if (mat > 20.5) {         // 21 loose stone: mottled, darker underneath

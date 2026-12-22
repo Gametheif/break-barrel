@@ -121,6 +121,11 @@ The owner asked for swelling smoke, stains that show in Low, better bullet hits,
 running down walls. Built as `Marks` and `Fx.bullet_hit` (see CLAUDE.md). Not yet judged by the owner.
 Suggested next, not asked for yet: better explosions, thick powder smoke from the guns, flames with real tongues.
 
+## The Skinner (gun 6, on branch `misc`)
+The owner asked for a black double barrel with two larger barrels and blued steel accents whose two vacuum shots rip clothes and skin off an outlaw,
+who then screams and runs like a burning one; the skin flies into the barrel that fired and out of the breech with the shell at the
+reload. The peel had to look like cloth physics but be made beforehand, so that it costs little. How it works: `CLAUDE.md`.
+
 ## Working from several computers
 Pull before you start, push when the tests pass. Never force-push. If `main` moved meanwhile, merge it and test again.
 The first PC has a coordinator session with the agents above; a cloud agent should put its work on a branch and open a pull

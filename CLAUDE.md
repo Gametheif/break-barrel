@@ -174,6 +174,12 @@ Everything is created in code; `main.tscn` is just a Node3D with `scripts/main.g
   stocks, hammers). Gun materials 13 (`CASEHARD`, mottled steel) and 14 (`CHECKER`, cut wood) are in `world.gdshader`.
   The Coach Gun is built this way (`Guns._coach()`); its pictures: `--area=coach_gun --shot=...`
 
+- The Skinner (gun 6, `"vacuum"`): `flay.gd` (`Flay`) tears clothes and skin off an outlaw (`strip`), keeps them per barrel
+  (`guns[5].hides`) and throws them out at the reload (`spit`); `Cowboy.flay()` swaps in the muscle body (`Flay.muscle()`) and
+  reuses the burning panic (`burn_t` with `flames` null: no fire, no charring). The cloth is baked: `tools/hide_bake.gd` simulates
+  the sheets of `hide_cloth.gd` into `textures/hide_peel.res` (~35 s, rerun after changing either), `shaders/hide.gdshader` plays it
+  back. Pictures: `--area=skinner --pics --shot=...`.
+
 ## Working in parallel (several agents)
 The project is a git repo (`main` branch). Several agents can work at once, each in its **own git worktree
 and branch** (the desktop app gives every new session one; on the CLI `claude --worktree`). One session is

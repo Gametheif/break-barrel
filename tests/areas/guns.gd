@@ -4,7 +4,7 @@ extends RefCounted
 ## Pictures per gun: held, left / right / top / muzzle side views, open, being loaded. Then the pan and the boot.
 ## Prints TRIS (triangles drawn for each gun) and COVER (how much of the screen the held gun hides).
 
-const NAMES := ["quad", "coach", "tremor", "cinder", "kindling"]
+const NAMES := ["quad", "coach", "tremor", "cinder", "kindling", "skinner"]
 const MAX_TRIS := 12000
 ## Where things sit on each gun. The models may change, these may not.
 const FIXED := [
@@ -13,6 +13,7 @@ const FIXED := [
 	{"hinge": Vector3(0, -0.02, -0.168), "muzzle": Vector3(0, 0.015, -0.66), "open": 0.8},
 	{"hinge": Vector3(0, -0.034, -0.168), "muzzle": Vector3(0, 0.016, -0.53), "open": 0.7},
 	{"hinge": Vector3(0, -0.022, -0.168), "muzzle": Vector3(0, 0.012, -0.6), "open": 0.66},
+	{"hinge": Vector3(0, -0.03, -0.168), "muzzle": Vector3(0, 0.016, -0.54), "open": 0.72},
 ]
 
 
