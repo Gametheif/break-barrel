@@ -1998,7 +1998,7 @@ func shoot() -> void:
 	var hit_ := G.shot_ray(_shoulder(), tgt, G.L_WORLD | G.L_PROP, ex)   # (breaks window glass on the way; _can_shoot says the rest is clear)
 	if hit_:
 		_shot_trail(mz, hit_.position)
-		Fx.sparks(hit_.position, hit_.normal, 4)
+		Fx.bullet_hit(hit_, d, 0.15)
 		if hit_.collider.has_method("hit"):
 			hit_.collider.hit(12.0, d, hit_.position, 0.5)
 		return
@@ -2017,7 +2017,7 @@ func shoot() -> void:
 		var end: Vector3 = h2.position if h2 else mz + md * 60.0
 		_shot_trail(mz, end)
 		if h2:
-			Fx.sparks(end, h2.normal, 4)
+			Fx.bullet_hit(h2, md, 0.15)
 		Sfx.play("ricochet", 1.0, 0.05)
 
 

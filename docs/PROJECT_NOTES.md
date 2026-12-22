@@ -116,6 +116,11 @@ change code). Get them with `git fetch origin sound-sources` and
 `git worktree add ../break-barrel-sounds origin/sound-sources`; that folder is the `SRC_DIR` of every bake tool.
 Keep the credits in `sounds/CREDITS.txt`: five recordings need a visible credit if the game is ever released.
 
+## Effects (December 2026)
+The owner asked for swelling smoke, stains that show in Low, better bullet hits, holes from everyone's shots, and better blood
+running down walls. Built as `Marks` and `Fx.bullet_hit` (see CLAUDE.md). Not yet judged by the owner.
+Suggested next, not asked for yet: better explosions, thick powder smoke from the guns, flames with real tongues.
+
 ## The Skinner (gun 6, on branch `misc`)
 The owner asked for a black double barrel with two larger barrels and blued steel accents whose two vacuum shots rip clothes and skin off an outlaw,
 who then screams and runs like a burning one; the skin flies into the barrel that fired and out of the breech with the shell at the

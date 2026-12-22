@@ -173,7 +173,7 @@ func shoot() -> void:
 	var end: Vector3 = h.position if h else far
 	_shot_trail(mz, end)
 	if h:
-		Fx.sparks(end, h.normal, 5)
+		Fx.bullet_hit(h, d, 0.18)
 		if h.collider.has_method("hit"):
 			h.collider.hit(12.0, d, end, 0.5)
 	Sfx.play("ricochet", 1.0, 0.05)

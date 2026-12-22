@@ -23,15 +23,20 @@ static func _init_mats() -> void:
 	g.set_color(1, Color(1, 1, 1, 0))
 	radial.gradient = g
 	mix_mat = _particle_mat(false)
+	mix_mat.albedo_texture = _puffs()   # four lumpy puffs; every particle gets one of them (anim_offset)
+	mix_mat.particles_anim_h_frames = 2
+	mix_mat.particles_anim_v_frames = 2
+	mix_mat.particles_anim_loop = false
 	add_mat = _particle_mat(true)
 	quad = QuadMesh.new()
 	shrink = Curve.new()
 	shrink.add_point(Vector2(0, 1))
 	shrink.add_point(Vector2(1, 0.3))
-	grow = Curve.new()            # smoke and dust: swell a little as they drift (was 0.7 -> 2.5)
+	grow = Curve.new()            # smoke and dust: bursts out, then swells slowly as it thins
 	grow.max_value = 3.0
-	grow.add_point(Vector2(0, 0.6))
-	grow.add_point(Vector2(1, 1.4))
+	grow.add_point(Vector2(0, 0.45), 0.0, 4.0)
+	grow.add_point(Vector2(0.25, 1.05), 1.2, 1.2)
+	grow.add_point(Vector2(1, 1.7), 0.6, 0.0)
 	fade = Gradient.new()
 	fade.set_color(0, Color(1, 1, 1, 1))
 	fade.set_color(1, Color(1, 1, 1, 0))
@@ -43,9 +48,32 @@ static func _particle_mat(additive: bool) -> StandardMaterial3D:
 	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	m.blend_mode = BaseMaterial3D.BLEND_MODE_ADD if additive else BaseMaterial3D.BLEND_MODE_MIX
 	m.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
+	m.billboard_keep_scale = true   # (without it every particle draws at the mesh's own size: nothing swells or shrinks)
 	m.vertex_color_use_as_albedo = true
 	m.albedo_texture = radial
 	return m
+
+
+## Four puffs of smoke in one picture: lumpy, thinner at the edges, lit from above.
+static func _puffs() -> ImageTexture:
+	var nz := FastNoiseLite.new()
+	nz.seed = 11
+	nz.frequency = 0.045
+	nz.fractal_octaves = 3
+	var img := Image.create_empty(128, 128, false, Image.FORMAT_RGBA8)
+	for y in 128:
+		for x in 128:
+			var p := Vector2(x % 64 - 31.5, y % 64 - 31.5) / 31.5
+			var r := p.length()
+			if r >= 1.0:
+				img.set_pixel(x, y, Color(0.85, 0.85, 0.85, 0.0))
+				continue
+			var n := nz.get_noise_2d(x + 200.0 * (x / 64), y + 200.0 * (y / 64))
+			var a := smoothstep(0.0, 0.75, 1.0 - r + n * 0.75) * (1.0 - smoothstep(0.72, 0.98, r))
+			var s := clampf(0.86 - 0.16 * p.y + n * 0.35, 0.6, 1.0)
+			img.set_pixel(x, y, Color(s, s, s, a))
+	img.generate_mipmaps()
+	return ImageTexture.create_from_image(img)
 
 
 ## Round soft sprite material for dust (billboarded, keeps instance scale).
@@ -92,8 +120,7 @@ const SMOKE_SCALE := 1.0
 static var quads := {}
 
 
-## A particle quad of the given width. Particles here ignore scale_amount (billboarded CPUParticles3D
-## in Godot 4.8 draw every particle at the mesh's own size), so the size has to be in the mesh.
+## A particle quad of the given width (scale_amount and its curve then vary it: _particle_mat keeps the scale).
 static func sized_quad(size: float) -> QuadMesh:
 	var key := snappedf(size, 0.005)
 	if not quads.has(key):
@@ -130,12 +157,23 @@ static func burst(pos: Vector3, n: int, col: Color, speed: float, life: float, s
 	p.scale_amount_curve = grow if o.get("grow", false) else shrink
 	p.emission_shape = CPUParticles3D.EMISSION_SHAPE_SPHERE
 	p.emission_sphere_radius = o.get("radius", 0.05)
+	_vary(p)
 	p.color = col
 	p.color_ramp = fade
 	G.main.add_child(p)
 	p.global_position = pos
 	p.restart()   # one-shot CPUParticles need an explicit restart to emit (setting emitting alone shows nothing)
 	G.main.get_tree().create_timer(life * 1.6 + 0.2, false).timeout.connect(p.queue_free)
+
+
+## Each puff its own picture, tilted its own way, slowly turning (not far: it is lit from above).
+static func _vary(p: CPUParticles3D) -> void:
+	p.anim_offset_min = 0.0
+	p.anim_offset_max = 0.99
+	p.angle_min = -35.0
+	p.angle_max = 35.0
+	p.angular_velocity_min = -18.0
+	p.angular_velocity_max = 18.0
 
 
 ## Draws one invisible particle of every effect material in front of the camera, so Godot compiles
@@ -146,8 +184,9 @@ static func prewarm(pos: Vector3) -> void:
 	burst(pos, 1, clear, 0.0, 0.5, 0.01)
 	streaks(pos, Vector3.UP, 1, clear, 0.0, 0.5, 0.01)
 	streaks(pos, Vector3.UP, 1, clear, 0.0, 0.5, 0.01, {"on_top": true})
-	blood(pos, Vector3.UP, 1, 0.0, 10.0, 0.0, clear)
-	_init_blood()
+	for sliver in [true, false]:
+		chips(pos, Vector3.UP, 1, clear, 0.0, sliver, 0.01)
+	Marks.of("hole").add(pos, Vector3.UP, Vector3.RIGHT, Vector3.ONE * 0.002, Marks.SAND, clear)
 	Liquid.sim().add(pos, Vector3.ZERO, 0.0005)   # compiles the drop material; too small to stain
 
 
@@ -199,14 +238,158 @@ static func streaks(pos: Vector3, dir: Vector3, n: int, col: Color, speed: float
 	G.main.get_tree().create_timer(life * 1.6 + 0.2, false).timeout.connect(p.queue_free)
 
 
-## A lead pellet hitting wood, adobe or sand: a few small dark bits of grit thrown off the surface
-## plus a small dust puff and a few sparks.
-static func impact(pos: Vector3, nrm: Vector3) -> void:
-	burst(pos, 4, Color(0.36, 0.28, 0.2, 0.95), 3.5, 0.3, 0.025, {"dir": nrm, "spread": 35.0, "grav": 14.0})
-	# a dust puff and a few sparks, the same 5 cm size as the puff off an outlaw's clothes
-	burst(pos, 2, Color(0.85, 0.72, 0.55, 0.5), 1.0, 0.5, 0.05, {"dir": nrm, "spread": 40.0, "grow": true})
-	burst(pos, 3, Color(2.0, 1.4, 0.6), 5.0, 0.3, 0.05, {"dir": nrm, "spread": 70.0, "grav": 12.0, "add": true})
+## Bits knocked off by a bullet: slivers that fly point first (wood), or crumbs (stone, plaster, sand). Solid little
+## boxes, so they cost next to nothing.
+static var bit_mat: StandardMaterial3D
+static var bit_mesh := {}
 
+
+static func chips(pos: Vector3, dir: Vector3, n: int, col: Color, speed: float, sliver: bool, size := 1.0) -> void:
+	_init_mats()
+	if bit_mat == null:
+		bit_mat = StandardMaterial3D.new()
+		bit_mat.vertex_color_use_as_albedo = true
+		bit_mat.vertex_color_is_srgb = true
+		bit_mat.shading_mode = BaseMaterial3D.SHADING_MODE_PER_VERTEX
+		bit_mat.roughness = 1.0
+		for s: bool in [true, false]:
+			bit_mesh[s] = BoxMesh.new()
+			bit_mesh[s].size = Vector3(0.01, 0.075, 0.005) if s else Vector3(0.024, 0.017, 0.02)
+	var p := CPUParticles3D.new()
+	p.amount = maxi(int(n * Gfx.fx), 1)
+	p.one_shot = true
+	p.explosiveness = 1.0
+	p.lifetime = 0.75
+	p.lifetime_randomness = 0.4
+	p.local_coords = false
+	p.mesh = bit_mesh[sliver]
+	p.material_override = bit_mat
+	p.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	p.particle_flag_align_y = true
+	p.direction = dir
+	p.spread = 38.0
+	p.initial_velocity_min = speed * 0.3
+	p.initial_velocity_max = speed
+	p.gravity = Vector3(0, -11.0, 0)
+	p.scale_amount_min = 0.35 * size
+	p.scale_amount_max = 1.25 * size
+	p.scale_amount_curve = shrink
+	p.color = col
+	G.main.add_child(p)
+	p.global_position = pos
+	p.restart()
+	G.main.get_tree().create_timer(1.3, false).timeout.connect(p.queue_free)
+
+
+## What a shot struck: [kind, colour of the bits]. h: what G.shot_ray found.
+static func surface(h: Dictionary) -> Array:
+	var c: Object = h.collider
+	var n: Vector3 = h.normal
+	var p: Vector3 = h.position - n * 0.08   # just inside it
+	if c is Breakable:
+		return ["wood", Breakable.CRATE_C if (c as Breakable).kind == "crate" else Breakable.FENCE_C]
+	if c is Barrel:
+		return ["barrel", Barrel.RED if (c as Barrel).explosive else Barrel.WOOD]
+	if c != null and c.has_method("hit"):
+		return ["none", Color.WHITE]   # a jug, glass: they break in their own way
+	var lv := G.level
+	var cell := Vector2i(floori(p.x), floori(p.z))
+	if lv.is_rock(cell.x, cell.y):
+		return ["stone", Color(0.84, 0.54, 0.4)]
+	if n.y > 0.6 and h.position.y - lv.ground_at(p.x, p.z) < 0.12 and not lv.hollow.has(cell):
+		return ["sand", Color(0.86, 0.68, 0.47)]
+	if lv.ch(cell.x, cell.y) == "C":
+		return ["cactus", Level.CACTUS]
+	for d: Dictionary in lv.features:
+		if d.has("rect") and (d.rect as Rect2i).has_point(cell):
+			match String(d.name):
+				"mine", "graveyard", "waterfall": return ["stone", Color(0.72, 0.6, 0.5)]
+				"bank": return ["stone", Color(0.8, 0.66, 0.55)]
+				"train": return ["metal", Color(0.4, 0.38, 0.37)]
+	var lk = lv.wall_looks.get(cell)
+	if lk != null:
+		return ["stone" if lk[0] == Boxes.ADOBE else "wood", lk[1]]
+	return ["wood", Color(0.52, 0.37, 0.24)]
+
+
+## The hole a bullet leaves. size: how wide the whole mark is, m.
+static func bullet_mark(h: Dictionary, size := 0.11, on := []) -> void:
+	var s := surface(h) if on.is_empty() else on
+	var n: Vector3 = h.normal
+	var side := Vector3.UP.cross(n)   # level along a wall
+	if side.length() < 0.3:
+		side = Vector3(randf_range(-1, 1), 0, randf_range(-1, 1))
+	size *= randf_range(0.8, 1.2)
+	var tile := -1
+	var col := Color.WHITE
+	var deep := 0.35   # (logs and rock are not flat: what you see lies a little off what you hit)
+	match String(s[0]):
+		"wood":
+			tile = Marks.WOOD + randi() % 3
+			col = (s[1] as Color).lerp(Color.WHITE, 0.7) * 1.25
+			side = side.rotated(n, randf_range(-0.09, 0.09))
+		"stone":
+			tile = Marks.STONE + randi() % 3
+			col = (s[1] as Color).lerp(Color.WHITE, 0.12)
+			size *= 1.25
+			side = side.rotated(n, randf_range(-0.3, 0.3))
+		"metal":
+			tile = Marks.METAL
+			size *= 0.6
+		"sand":
+			tile = Marks.SAND
+			size *= 1.3
+	if tile >= 0:   # (none on a barrel: it rolls)
+		Marks.of("hole").add(h.position, n, side, Vector3(size, deep, size), tile, col)
+
+
+static var hit_frame := -1
+static var hits_left := 0
+
+
+## A bullet or pellet hits something that isn't alive: a hole, and bits of what it hit. d: the way it flew.
+## A blast of 16 pellets only throws the full lot for the first few; the rest leave their holes.
+static func bullet_hit(h: Dictionary, d: Vector3, size := 0.11) -> void:
+	var f := Engine.get_process_frames()
+	if f != hit_frame:
+		hit_frame = f
+		hits_left = maxi(int(7 * Gfx.fx), 2)
+	var s := surface(h)
+	var pos: Vector3 = h.position
+	var n: Vector3 = h.normal
+	bullet_mark(h, size, s)
+	hits_left -= 1
+	if hits_left < 0:
+		return
+	var big := size / 0.11
+	var out := (n + d.bounce(n) * 0.45).normalized()   # bits fly off the face, a little on the way the shot went
+	var col: Color = s[1]
+	var dust := col.lerp(Color(0.85, 0.74, 0.58), 0.5)
+	var thick := 0.42
+	match String(s[0]):
+		"none":
+			return
+		"wood", "barrel":
+			chips(pos, out, int(7 * big), col.lerp(Color(0.86, 0.66, 0.43), 0.55), 5.5, true)
+			thick = 0.3
+		"stone":
+			chips(pos, out, int(7 * big), col, 5.0, false)
+			thick = 0.55
+			if randf() < 0.35:
+				streaks(pos, out, 4, Color(1.6, 1.0, 0.45), 7.0, 0.18, 0.04, {"spread": 45.0})
+		"metal":
+			streaks(pos, out, int(8 * big), Color(1.8, 1.2, 0.55), 9.0, 0.28, 0.05, {"spread": 50.0, "grav": 14.0})
+			thick = 0.12
+		"sand":
+			chips(pos, Vector3.UP + d * 0.2, int(8 * big), col, 3.6, false, 0.6)
+			thick = 0.5
+		"cactus":
+			chips(pos, out, int(6 * big), col, 3.5, false)
+			return
+	# dust: a quick jet off the face, and one slower puff that hangs there a moment
+	burst(pos + n * 0.03, 3, Color(dust, thick), 2.4, 0.55, 0.085 * big, {"dir": out, "spread": 22.0, "damp": 4.0, "grow": true, "radius": 0.01})
+	if hits_left % 3 == 0:
+		burst(pos + n * 0.08, 1, Color(dust, thick * 0.5), 0.45, 1.5, 0.2 * big, {"dir": out, "spread": 30.0, "damp": 0.6, "grow": true})
 
 static func sparks(pos: Vector3, nrm: Vector3, n: int) -> void:
 	burst(pos, n, Color(2.0, 1.4, 0.6), 5.0, 0.3, 0.05, {"dir": nrm, "spread": 70.0, "grav": 12.0, "add": true})
@@ -216,8 +399,9 @@ static func sparks(pos: Vector3, nrm: Vector3, n: int) -> void:
 ## Black-powder blast: a short flash of fire, then mostly smoke, dust and flying debris.
 static func explosion(pos: Vector3) -> void:
 	burst(pos, 12, Color(1.25, 0.5, 0.15), 6.0, 0.3, 0.38, {"add": true, "damp": 10.0, "grow": true, "radius": 0.25})
-	burst(pos + Vector3.UP * 0.4, 12, Color(0.27, 0.24, 0.22, 0.35), 3.0, 2.0, 0.55, {"grow": true, "damp": 1.5, "radius": 0.5})
-	burst(pos, 10, Color(0.82, 0.7, 0.54, 0.3), 6.0, 1.1, 0.38, {"grow": true, "damp": 3.0, "dir": Vector3.UP, "spread": 80.0, "radius": 0.4})
+	burst(pos, 7, Color(1.0, 0.5, 0.16, 0.95), 4.5, 0.34, 0.5, {"damp": 8.0, "grow": true, "radius": 0.3})   # (the glow alone vanishes against sunlit sand)
+	burst(pos + Vector3.UP * 0.4, 13, Color(0.2, 0.175, 0.16, 0.72), 3.0, 2.6, 0.75, {"grow": true, "damp": 1.6, "radius": 0.5, "grav": -0.9})
+	burst(pos, 10, Color(0.82, 0.68, 0.5, 0.5), 6.0, 1.3, 0.5, {"grow": true, "damp": 3.0, "dir": Vector3.UP, "spread": 80.0, "radius": 0.4})
 	streaks(pos, Vector3.UP, 14, Color(1.5, 0.7, 0.25), 9.0, 0.4, 0.08, {"spread": 75.0, "grav": 12.0})
 	splinters(pos, 8, Color(0.72, 0.16, 0.1), 7.0)
 
@@ -241,6 +425,7 @@ static func swirl(pos: Vector3) -> void:
 	p.emission_ring_height = 0.2
 	p.tangential_accel_min = 6.0
 	p.tangential_accel_max = 9.0
+	_vary(p)
 	p.mesh = sized_quad(0.14)
 	p.scale_amount_min = 0.7
 	p.scale_amount_max = 1.2
@@ -334,6 +519,7 @@ static func air_trail(a: Vector3, b: Vector3, strength := 1.0) -> void:
 	p.gravity = Vector3(cos(G.wind), 0.25, sin(G.wind)) * 0.25
 	p.damping_min = 0.2
 	p.damping_max = 0.5
+	_vary(p)
 	p.mesh = sized_quad(0.09 * sqrt(strength))
 	p.scale_amount_min = 0.7
 	p.scale_amount_max = 1.3
@@ -364,35 +550,13 @@ static func flash(pos: Vector3, col: Color, energy: float, range_: float, life: 
 
 const BLOOD := Color(0.42, 0.02, 0.02)
 const MAX_SPLATS := 1000         # oldest stains are removed past this
-static var drop_mesh: BoxMesh
-static var drop_mat: StandardMaterial3D
-static var drop_fade: Gradient
-static var splat_tex: Array[ImageTexture] = []
-static var splats: Array = []
-
-
-static func _init_blood() -> void:
-	if drop_mat:
-		return
-	_init_mats()
-	drop_mesh = BoxMesh.new()
-	drop_mesh.size = Vector3(0.03, 0.09, 0.03)
-	drop_mat = StandardMaterial3D.new()
-	drop_mat.vertex_color_use_as_albedo = true
-	drop_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	drop_mat.roughness = 0.2
-	drop_fade = Gradient.new()
-	drop_fade.set_color(0, Color(1, 1, 1, 1))
-	drop_fade.set_color(1, Color(1, 1, 1, 0))
-	drop_fade.add_point(0.8, Color(1, 1, 1, 1))
-	for k in 5:
-		splat_tex.append(_splat_texture(k))
-
+static var splats: Array:        # the stains on show (ids in Marks)
+	get:
+		return Marks.of("blood").shown()
 
 ## Blood leaving a wound: liquid drops (see liquid.gd: they fly, merge, splash, stain, run down walls
 ## and pool) along dir (spread in degrees), plus a little red mist.
 static func blood(pos: Vector3, dir: Vector3, n: int, speed: float, spread := 35.0, mist := 1.0, col := BLOOD) -> void:
-	_init_blood()
 	var d := dir.normalized() if dir.length() > 0.01 else Vector3.UP
 	if col.a > 0.0:
 		Liquid.spray(pos, d, int(n * 1.6 * Gfx.fx) + 1, speed * 1.3, spread)
@@ -413,37 +577,25 @@ static func splat_ray(pos: Vector3, dir: Vector3, reach: float, size: float) -> 
 	return true
 
 
-## A red stain decal on the surface at pos (normal nrm), stretched along the spray direction.
-static func splat(pos: Vector3, nrm: Vector3, size: float, along := Vector3.ZERO) -> void:
-	_init_blood()
+## A red stain on the surface at pos (normal nrm), stretched along the spray direction.
+## Returns the mark's id. The main blot (left of the middle in its picture) lands right on pos.
+static func splat(pos: Vector3, nrm: Vector3, size: float, along := Vector3.ZERO) -> int:
 	var y := nrm.normalized()
 	var x := along - y * along.dot(y)
 	if x.length() < 0.05:
 		x = y.cross(Vector3.UP if absf(y.y) < 0.9 else Vector3.RIGHT).rotated(y, randf() * TAU)
-	x = x.normalized()
-	var dc := Decal.new()
-	dc.texture_albedo = splat_tex.pick_random()
-	dc.size = Vector3(size * 1.5, 0.5, size)
-	dc.modulate = Color(1, 1, 1, randf_range(0.8, 1.0))
-	dc.upper_fade = 0.3
-	dc.lower_fade = 0.3
-	dc.cull_mask = 1                # only the level and props, not outlaws or the viewmodel
-	dc.transform = Transform3D(Basis(x, y, x.cross(y)), pos)
-	G.main.add_child(dc)
-	splats.append(dc)
-	# splats can hold freed stains (a scene reload frees them all), so never assign one to a typed var
-	while splats.size() > mini(MAX_SPLATS, Gfx.stains):
-		var old = splats.pop_front()
-		if is_instance_valid(old):
-			old.queue_free()
+	return Marks.of("blood").add(pos + x.normalized() * size * 0.164, y, x, Vector3(size * 1.5, 0.5, size), Marks.SPLAT + randi() % 5, blood_red(Color(1.3, 1.0, 1.0, randf_range(0.9, 1.0))), 0.55)
 
+## Blood's colour for this graphics mode: High is lit brighter, and it turned tomato red there.
+static func blood_red(c: Color) -> Color:
+	return c if Gfx.is_light() else Color(c.r * 0.8, c.g * 0.8, c.b * 0.8, c.a)
 
 ## Splatter texture: a main blot, lobes, and droplets flung towards +x (the spray direction).
-static func _splat_texture(k: int) -> ImageTexture:
+static func splat_image(k: int) -> Image:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 7000 + k
 	var img := Image.create_empty(128, 128, false, Image.FORMAT_RGBA8)
-	img.fill(Color(0, 0, 0, 0))
+	img.fill(Color(0.45, 0.02, 0.015, 0))
 	_disc(img, 50, 64, rng.randf_range(14, 20), rng)
 	for i in rng.randi_range(5, 8):
 		var a := rng.randf_range(-PI, PI)
@@ -453,7 +605,7 @@ static func _splat_texture(k: int) -> ImageTexture:
 		var a := rng.randf_range(-0.9, 0.9) if rng.randf() < 0.75 else rng.randf_range(-PI, PI)
 		var r := rng.randf_range(20, 70)
 		_disc(img, 50 + cos(a) * r, 64 + sin(a) * r * 0.8, rng.randf_range(1.2, 4.5) * (1.0 - r / 120.0), rng)
-	return ImageTexture.create_from_image(img)
+	return img
 
 
 static func _disc(img: Image, cx: float, cy: float, r: float, rng: RandomNumberGenerator) -> void:

@@ -238,15 +238,14 @@ the full autotest runs every area file too. Put screenshots in your own scratchp
 - Never compute a non-linear value (like `length()`) per vertex and pass it as a varying: on a 4-vertex
   plane it is the same at every corner, so it is constant across the plane. Pass the position, take
   the length in fragment(). (This hid every shockwave ring for a long time.)
-- Particle `scale_amount_min/max` is ignored here (billboarded CPUParticles3D draw at the mesh's size),
-  so a particle's size must be in its mesh: use `Fx.sized_quad(size)`. Before this was found every
-  puff drew 1 m wide whatever size was asked for.
-- A Decal with `texture_orm` set draws nothing (Godot 4.8, any ORM size): no glossy decals.
-- Godot only draws a limited number of decals + lights at once (`max_clustered_elements`, raised to
-  4096 in project.godot). Past it, stains silently stop showing.
+- Particle scale (`scale_amount_*`, its curve) only works when the billboard material has `billboard_keep_scale` on
+  (`Fx._particle_mat` does); without it every puff keeps its mesh's size and never swells.
+- Never use Godot's `Decal`: Low and Ultra low show at most 8 on one mesh, and an 8 m tile of the level is one mesh. Stains,
+  trickles, pools, oil, scorch and bullet holes are `Marks` (`marks.gd`, `shaders/marks.gdshader`): one draw call per kind.
+  In Compatibility a Texture2DArray's `source_color` is not converted, and PROJECTION_MATRIX[1][1] is negative.
+- A bullet or pellet that hits something not alive: `Fx.bullet_hit(hit, dir, size)` (hole, chips and dust by surface).
 - `capture_aabb()` on particles is always empty headless; check effects with `--shot=` screenshots.
-- Blood stains are Decals with `cull_mask = 1`; outlaw, ragdoll and gib meshes are on render layer 2 so
-  stains never land on them. Keep new character meshes on layer 2.
+- Outlaw, ragdoll and gib meshes are on render layer 2. Marks paint whatever stands inside their thin box, whatever its layer.
 
 - Flicker (z-fighting): two visible box faces that face the same way within a few mm of one plane
   flicker, whatever the depth buffer (Godot already uses reverse-Z). Never place a detail box flush with

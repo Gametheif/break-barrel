@@ -28,6 +28,7 @@ static var shards := 260         # glass shards at once
 static var pieces := 60          # new glass shards per frame
 static var stains := 1000        # blood stains kept
 static var wet := 500            # oil stains kept
+static var holes := 400          # bullet holes kept
 static var fire_lights := 6
 static var muscled := 8          # ragdolls using their muscles at once (the rest just drop)
 static var waves := true         # the bent-air rings are drawn
@@ -96,6 +97,7 @@ static func _limits() -> void:
 	pieces = 14 if u else 60
 	stains = 120 if u else (400 if mode == LOW else 1000)
 	wet = 100 if u else 500
+	holes = 100 if u else (250 if mode == LOW else 400)
 	fire_lights = 1 if u else 6
 	muscled = 3 if u else (5 if mode == LOW else 8)
 	waves = not u

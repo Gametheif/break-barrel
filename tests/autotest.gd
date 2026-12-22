@@ -263,12 +263,10 @@ func _ready() -> void:
 	_clear(m)
 
 	# stains freed behind the list's back (as a scene reload does) must not break the next ones
-	for dc in Fx.splats:
-		if is_instance_valid(dc):
-			dc.free()
+	Marks.of("blood").free()
 	for i in Fx.MAX_SPLATS + 5:
 		Fx.splat(Vector3(11.5, 0, 60.5), Vector3.UP, 0.5)
-	check("stain_list_survives_free", Fx.splats.size() == Fx.MAX_SPLATS and Fx.splats.all(func(dc): return is_instance_valid(dc)), "stains=%d" % Fx.splats.size())
+	check("stain_list_survives_free", Fx.splats.size() == Fx.MAX_SPLATS, "stains=%d" % Fx.splats.size())
 
 	# outlaws spread out: five start bunched on one spot and should end up apart
 	_clear(m)
