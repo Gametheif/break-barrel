@@ -18,7 +18,8 @@ $fluid = 'fx|liquid|fire|dust'
 $feat  = "$base|level|level_gen|features|terrain|player|feat_train|$body"
 $T = '--headless --fixed-fps 60 --path . -- --autotest'
 # name, arguments, scripts it depends on, other files it depends on, longest it may take (s)
-$groups = @(
+$groups = @(     # (the slowest first)
+    @('audio',    '--headless --path . -- --autotest --area=audio', 'g|sfx|ambience|character_voice|scream_limiter', '^sounds/|^audio/|^tools/', 150),
     @('core',     "$T --area=core",                             "$base|$hand|$body|$land|$fluid|hud|sfx", '', 90),
     @('hands',    "$T --area=guns,coach_gun,ui,graphics",       "$base|$hand|$fluid|hud|mod_menu|health_bar|grass|sfx", '', 90),
     @('enemies',  "$T --area=enemies,body_anim",                "$base|$body|player|level|terrain|breakable|barrel", '^audio/vo/', 120),
@@ -27,15 +28,14 @@ $groups = @(
     @('land',     "$T --area=land,terrain",                     "$base|$land|feat_\w+|cowboy|player", '', 120),
     # (each set piece in a canyon that has it: on the classic map their building checks are left out)
     @('sets_a',   "$T --area=feat_bank,feat_mine --seed=2 --features=bank,mine",                 "$feat|feat_bank|feat_mine|houses|glass|rocks", '', 120),
-    @('sets_b',   "$T --area=feat_train,feat_gallows --seed=5 --features=train,gallows",         "$feat|feat_gallows|sfx", '', 120),
+    @('sets_b',   "$T --area=feat_train,feat_gallows --seed=2 --features=train,gallows",         "$feat|feat_gallows|sfx", '', 120),
     @('sets_c',   "$T --area=feat_graveyard,feat_camp --seed=2 --features=graveyard,camp",       "$feat|feat_graveyard|feat_camp|barrel", '', 120),
     @('sets_d',   "$T --area=feat_waterfall,feat_sniper_tower --seed=5 --features=waterfall,sniper_tower", "$feat|feat_waterfall|feat_sniper_tower|sfx", '', 120),
     @('walk_2',   "$T --seed=2",                                "$base|$land|feat_\w+|cowboy|enemy_\w+", '', 120),
     @('walk_5',   "$T --seed=5",                                "$base|$land|feat_\w+|cowboy|enemy_\w+", '', 120),
     @('maps_1',   '--headless --path . -- --gentest --from=1 --seeds=100',   'level_gen|features|feat_\w+', '^tests/gentest', 120),
     @('maps_2',   '--headless --path . -- --gentest --from=101 --seeds=100', 'level_gen|features|feat_\w+', '^tests/gentest', 120),
-    @('maps_3',   '--headless --path . -- --gentest --from=201 --seeds=100', 'level_gen|features|feat_\w+', '^tests/gentest', 120),
-    @('audio',    '--headless --path . -- --autotest --area=audio', 'g|sfx|ambience|character_voice|scream_limiter', '^sounds/|^audio/|^tools/', 150)
+    @('maps_3',   '--headless --path . -- --gentest --from=201 --seeds=100', 'level_gen|features|feat_\w+', '^tests/gentest', 120)
 )
 
 # a test file no group mentions gets a group of its own, which depends on everything

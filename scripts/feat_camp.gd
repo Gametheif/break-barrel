@@ -144,6 +144,9 @@ static func _cloth(b: Boxes, rows: Array, col: Color, tones: Array = []) -> void
 			for k in n:
 				var p: Vector3 = rows[i][k]
 				var nn: Vector3 = ((rows[mini(i + 1, count - 1)][k] - rows[maxi(i - 1, 0)][k]) as Vector3).cross(rows[i][mini(k + 1, n - 1)] - rows[i][maxi(k - 1, 0)])
+				if nn.length_squared() < 1e-12:   # gathered to a point: as the row beside it
+					var r: Array = rows[i + 1 if i < count - 1 else i - 1]
+					nn = ((rows[mini(i + 1, count - 1)][k] - rows[maxi(i - 1, 0)][k]) as Vector3).cross(r[mini(k + 1, n - 1)] - r[maxi(k - 1, 0)])
 				nn = nn.normalized() * sd
 				b.P.append(p + nn * 0.005)
 				b.N.append(nn)

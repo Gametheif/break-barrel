@@ -94,6 +94,7 @@ func _level_tests(t, m, p, bank: Dictionary) -> void:
 		var n := int(ceilf(a.distance_to(b) / 0.1))
 		for i in n + 1:
 			var pt := a.lerp(b, float(i) / maxf(n, 1))
+			pt.y = maxf(pt.y, G.level.ground_at(pt.x, pt.z) + 0.05)   # (the road outside may slope up from the doors)
 			q.transform = Transform3D(Basis.IDENTITY, pt + Vector3.UP * 1.0)
 			if not space.intersect_shape(q, 1).is_empty():
 				blocked.append(pt.snapped(Vector3.ONE * 0.1))
