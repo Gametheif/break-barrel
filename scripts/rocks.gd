@@ -50,15 +50,19 @@ class Soup:
 	var N := PackedVector3Array()
 	var C := PackedColorArray()
 
+	## A face's direction f softened by its neighbours' (n), unless they point away from it: then the sum could be nothing.
+	static func _soft(f: Vector3, n: Vector3) -> Vector3:
+		return (f + n).normalized() if f.dot(n) > -0.3 else f
+
 	## A triangle (clockwise from outside). bend: the corners' own directions, mixed into the flat face's (0 = a hard facet).
 	func tri(a: Vector3, b: Vector3, c: Vector3, ca: Color, cb: Color, cc: Color, na := Vector3.ZERO, nb := Vector3.ZERO, nc := Vector3.ZERO) -> void:
 		var f := (c - a).cross(b - a).normalized()
 		P.append(a)
 		P.append(b)
 		P.append(c)
-		N.append((f + na).normalized())
-		N.append((f + nb).normalized())
-		N.append((f + nc).normalized())
+		N.append(_soft(f, na))
+		N.append(_soft(f, nb))
+		N.append(_soft(f, nc))
 		C.append(ca)
 		C.append(cb)
 		C.append(cc)
@@ -67,20 +71,20 @@ class Soup:
 	func quad(a: Vector3, b: Vector3, c: Vector3, d: Vector3, ca: Color, cb: Color, cc: Color, cd: Color, na: Vector3, nb: Vector3) -> void:
 		var f := (d - a).cross(b - a).normalized()
 		var g := (c - d).cross(b - d).normalized()
-		var fb := (f + nb).normalized()
-		var ga := (g + na).normalized()
+		var fold := f.dot(g) < 0.1     # bent back on itself: each half keeps its own direction
+		var fb := _soft(f, nb)
 		P.append(a)
 		P.append(b)
 		P.append(d)
 		P.append(d)
 		P.append(b)
 		P.append(c)
-		N.append((f + na).normalized())
-		N.append(ga)
+		N.append(_soft(f, na))
+		N.append(_soft(f if fold else g, na))
 		N.append(fb)
-		N.append(fb)
-		N.append(ga)
-		N.append((g + nb).normalized())
+		N.append(_soft(g if fold else f, nb))
+		N.append(_soft(g, na))
+		N.append(_soft(g, nb))
 		C.append(ca)
 		C.append(cb)
 		C.append(cd)
