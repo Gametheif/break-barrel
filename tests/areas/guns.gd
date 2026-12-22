@@ -139,8 +139,48 @@ func shots(t, _m, p, path: String) -> void:
 		p.set_process(true)
 	if _arg("--no-hands") == "" and not "--no-hands" in OS.get_cmdline_user_args():
 		await _hands(t, p, path)
+		await _small(t, p, path)
 	p.select(0)
 	ModMenu.god = false
+
+
+## A match, the Cinder Burst slug, four of its fragments and two fired hulls, held still close to the camera.
+func _small(t, p, path: String) -> void:
+	p.set_physics_process(false)
+	p.set_process(false)
+	p.vm.visible = false
+	p.pan.visible = false
+	var made := []
+	var place := func(n: Node3D, at: Vector3, b: Basis) -> void:
+		n.global_transform = p.cam.global_transform * Transform3D(b, at)
+		made.append(n)
+	var mt := Match.new()
+	mt.setup(Vector3.ZERO, Vector3.ZERO)
+	G.main.add_child(mt)
+	mt.set_physics_process(false)
+	place.call(mt, Vector3(-0.12, 0.03, -0.25), Basis(Vector3.UP, 1.1))
+	mt.flame.global_transform = Transform3D(Basis(), mt.global_position + Vector3.UP * 0.035)
+	for k in 5:
+		var pr := Projectile.new()
+		pr.setup(Vector3.ZERO, Vector3.ZERO, k == 0, [1.0, 1.4, 1.0, 0.8, 0.4][k])
+		G.main.add_child(pr)
+		pr.set_physics_process(false)
+		pr.streak.visible = false
+		pr._heat(0.0 if k > 0 else 1.0)
+		place.call(pr, Vector3(-0.02 if k == 0 else -0.14 + k * 0.055, 0.03 if k == 0 else -0.06, -0.25), Basis())
+	for k in 2:
+		var hl := MeshInstance3D.new()
+		hl.mesh = Guns.mesh(Guns.shell(0.092, 0.027, [Guns.RED_HULL, Guns.BRASS][k], true))
+		hl.material_override = G.mat
+		G.main.add_child(hl)
+		place.call(hl, Vector3(0.09 + k * 0.06, 0.02, -0.28), Basis(Vector3.UP, [2.4, 0.6][k]) * Basis(Vector3.RIGHT, 0.35))
+	await t._snap(path, "small", func(): pass, 6)
+	for n: Node in made:
+		n.queue_free()
+	p.vm.visible = true
+	p.pan.visible = true
+	p.set_physics_process(true)
+	p.set_process(true)
 
 
 ## The loading hand by itself, the pan at rest, raised and turned about, and the boot.
