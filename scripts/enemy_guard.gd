@@ -219,7 +219,7 @@ func _build_meshes() -> Dictionary:
 	var boot := Color(0.12, 0.1, 0.09)
 	var body := torso_parts(TRIM, coat, pants, skin, Color(0.14, 0.1, 0.08), EBRASS, false, 9)
 	body.append(Skel.robe(TRIM, [[0.86, 0.01, 0.006], [0.785, 0.03, 0.022]], 8, coat, 0.01))
-	body.append(Skel.robe([[1.41, 0.145, 0.15, 0.0], [1.34, 0.19, 0.17, 0.0]], [[1.408, 0.012, 0.0], [1.34, 0.014, 0.008]], 6, Boxes.dark(coat, 0.7), 0.01, true))
+	body.append(Skel.robe([[1.41, 0.145, 0.15, 0.0], [1.34, 0.19, 0.17, 0.0]], [[1.408, 0.002, 0.0], [1.34, 0.002, 0.008]], 6, Boxes.dark(coat, 0.7), 0.01, true))
 	for k in 3:
 		var p := Skel.spot(TRIM, 1.0 + k * 0.13, 0.0, 0.0)
 		body.append(_rivet(p, Vector3.FORWARD))
@@ -230,7 +230,7 @@ func _build_meshes() -> Dictionary:
 	var leg := leg_parts(pants, boot, 1.0, false, 6)
 	for sd in [-1.0, 1.0]:
 		var stripe := []
-		for p in [Vector2(0.09, 0.0), Vector2(0.088, -0.12), Vector2(0.076, -0.25), Vector2(0.069, -0.38), Vector2(0.071, -0.48)]:
+		for p in [Vector2(0.09, -0.075), Vector2(0.088, -0.13), Vector2(0.076, -0.25), Vector2(0.069, -0.38), Vector2(0.071, -0.48)]:
 			stripe.append(PackedVector3Array([Vector3(sd * p.x, p.y, -0.014), Vector3(sd * p.x, p.y, 0.014)]))
 		leg.append(Skel.sheet(stripe, Color(0.65, 0.15, 0.12)))
 	var arms := []

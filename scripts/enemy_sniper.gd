@@ -228,10 +228,10 @@ func _build_meshes() -> Dictionary:
 	const CAPE := [[1.392, 0.17, 0.165, 0.008], [1.375, 0.3, 0.22, 0.006], [1.345, 0.53, 0.275, 0.004], [1.28, 0.64, 0.31, 0.004], [1.18, 0.66, 0.34, 0.008]]
 	body.append(Skel.robe(CAPE, [[1.386, 0.05, 0.0], [1.345, 0.07, 0.0], [1.28, 0.09, 0.0], [1.19, 0.115, 0.0]], 10, Boxes.dark(coat, 0.8), 0.012, true, 0, Boxes.CLOTH, 0.006))
 	# a bandolier from the right shoulder to the left hip, with rifle rounds
-	body.append(Skel.strap(COAT, 1.13, 0.05, 0.022, LEATHER, 0.13, 0.0, 16, Boxes.LEATHER, 0.0))
+	body.append(Skel.strap(COAT, 1.095, 0.05, 0.022, LEATHER, 0.1, 0.0, 16, Boxes.LEATHER, 0.0))
 	for n in 5:
 		var a := -0.72 + n * 0.19
-		var p := Skel.spot(COAT, 1.13 + 0.13 * sin(a), a, 0.03)
+		var p := Skel.spot(COAT, 1.095 + 0.1 * sin(a), a, 0.03)
 		body.append(Skel.open(Boxes.loft([[p.x, p.y - 0.03, p.z, 0.02, 0.02], [p.x, p.y + 0.014, p.z, 0.019, 0.019], [p.x, p.y + 0.036, p.z, 0.005, 0.005]], EBRASS, Boxes.BRASS, 2.0, 5), 1))
 	var arms := []
 	for sd in [-1.0, 1.0]:

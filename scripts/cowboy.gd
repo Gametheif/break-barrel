@@ -371,7 +371,7 @@ static func torso_parts(prof: Array, shirt: Color, pants: Color, skin: Color, be
 		Skel.open(Skel.trunk(prof, shirt, Boxes.CLOTH, sides)),
 		Skel.open(Boxes.loft([[0, 1.33, 0.002, 0.115, 0.12], [0, 1.43, -0.004, 0.106, 0.12]], Boxes.dark(skin, 0.93), Boxes.SKIN, 2.0, 8)),
 		# the seat of the trousers: goes on inside the thighs
-		Skel.open(Boxes.loft([[0, 0.885, g.z, g.x - 0.006, g.y - 0.006], [0, 0.835, g.z * 0.6, 0.372, 0.232], [0, 0.775, 0.0, 0.33, 0.2], [0, 0.735, 0.0, 0.2, 0.13]], pants, Boxes.CLOTH, 2.6, 12), 2),
+		Skel.open(Boxes.loft([[0, 0.885, g.z, g.x - 0.006, g.y - 0.006], [0, 0.835, g.z * 0.6, maxf(0.372, g.x - 0.024), maxf(0.232, g.y - 0.03)], [0, 0.775, 0.0, 0.33, 0.2], [0, 0.735, 0.0, 0.2, 0.13]], pants, Boxes.CLOTH, 2.6, 12), 2),
 		Skel.strap(prof, 0.872, 0.056, 0.014, belt, 0.012, 0.0, 12, Boxes.LEATHER, 0.01 if holster else 0.0),
 	]
 	var f := Skel.spot(prof, 0.872, 0.0, 0.016)
@@ -446,9 +446,9 @@ static func head_parts(skin: Color, hair: Color, face: String, band = null, bald
 	var shade := Boxes.dark(skin, 0.8)
 	var out := [Skel.open(Skel.trunk(HEAD, skin, Boxes.SKIN, 12, 2.7), 2)]
 	# hair: over the ears and down the neck, and the top of the head (seen when the hat is off)
-	var locks := [[1.61, 0.094, 0.01], [1.57, 0.099, 0.012], [1.52, 0.1005, 0.012], [1.475, 0.096, 0.013]]
+	var locks := [[1.61, 0.094, 0.01], [1.57, 0.099, 0.012], [1.52, 0.1005, 0.012], [1.475, 0.1, 0.013]]
 	if face != "mask":
-		locks.append([1.425, 0.074, 0.016])
+		locks.append([1.425, 0.084, 0.02])
 	out.append(Skel.robe(HEAD, locks, 6, hair, 0.012, false, 0, Boxes.PLAIN))
 	if not bald:
 		out.append(Skel.open(Boxes.loft([[0, 1.6, 0.004, 0.226, 0.246], [0, 1.658, 0.007, 0.168, 0.182], [0, 1.68, 0.008, 0.07, 0.08]], hair, 0, 2.7, 12), 2))
@@ -497,7 +497,7 @@ static func hat_parts(col: Color, kind := "cattleman", band := Color(-1, 0, 0), 
 		brim.append(row)
 	var crown := []
 	var top: float = {"cattleman": 0.108, "gambler": 0.1, "slouch": 0.092}[kind]
-	for q in [[-0.055, 1.0, 0.0], [0.045, 0.94, 0.08], [top - 0.012, 0.88, 0.75], [top, 0.78, 1.0], [top - 0.006, 0.55, 1.0], [top - 0.03, 0.03, 1.0]]:
+	for q in [[-0.055, 1.0, 0.0], [0.045, 0.94, 0.08], [top - 0.012, 0.88, 0.75], [top, 0.78, 1.0], [top - 0.006, 0.55, 1.0], [top - 0.03, 0.03, 0.0]]:
 		var row := PackedVector3Array()
 		var inner := maxf(0.0, (0.8 - float(q[1])) / 0.6)
 		for j in N:
@@ -598,7 +598,7 @@ static func gun_parts(kind: String, long := 0.0) -> Array:
 	var two := kind == "shotgun"
 	var out := [
 		Boxes.loft([[0, -0.24, 0.082, 0.042, 0.118], [0, -0.33, 0.066, 0.04, 0.094], [0, -0.42, 0.04, 0.034, 0.062], [0, -0.49, 0.018, 0.034, 0.05], [0, -0.52, 0.006, 0.036, 0.054]], EWOOD, W, 2.5, 8),
-		Boxes.loft([[0, -0.228, 0.083, 0.036, 0.108], [0, -0.242, 0.083, 0.044, 0.122]], EBRASS if not two else ESTEEL, M, 2.6, 8),
+		Boxes.loft([[0, -0.228, 0.083, 0.036, 0.108], [0, -0.242, 0.083, 0.044, 0.122]], Boxes.dark(EWOOD, 0.55), W, 2.6, 8),
 		Boxes.loft([[0, -0.49, -0.012, 0.034, 0.052], [0, -0.505, -0.01, 0.046, 0.068], [0, -0.632, -0.013, 0.044, 0.064]], Color(0.3, 0.29, 0.29) if two else EBRASS, M if two else Boxes.BRASS, 3.6, 8),
 		# the lever (or guard) under the grip
 		Skel.open(Boxes.loft([[0, -0.6, 0.018, 0.014, 0.008], [0, -0.59, 0.05, 0.014, 0.008], [0, -0.55, 0.056, 0.014, 0.008], [0, -0.53, 0.036, 0.014, 0.008]], ESTEEL, M, 40.0, 4)),
