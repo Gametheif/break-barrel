@@ -129,3 +129,8 @@ request, unless the owner asks for it straight on `main`.
 ## Ideas not started
 - `audio/vo/annoying_guy/` holds voices for an enemy that isn't in the game yet.
 - A credits screen (needed for the five credited recordings if the game is released).
+
+## Menus and display redone (2026-12-22)
+The owner found the old UI too clean and AI-like (the health bar was fine and is unchanged). It is now nailed-up printed posters,
+scraps of paper and a leather shell belt; see the ui lines in CLAUDE.md. The parry ring turns from ochre to pale when it is time.
+

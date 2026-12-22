@@ -196,45 +196,51 @@ static func _restart(m: int) -> void:
 
 # ------------------------------------------------------------------------------------- the buttons
 
-## "GRAPHICS  [High] [Low] [Ultra low]". Used on the title and pause screen and in the F1 menu.
+## "Graphics  High  Low  Ultra low", the chosen one ringed in pen. It sits on paper (Sheet), on the title and pause
+## posters and in the F1 menu.
 class Picker extends VBoxContainer:
 	var btns: Array[Button] = []
-	var note: Label
+	var head := Label.new()
+	var note := Label.new()
 	var asked := -1      # a restart in the middle of a game asks first
 
-	func _ready() -> void:
+	func _init() -> void:
 		process_mode = Node.PROCESS_MODE_ALWAYS
-		add_theme_constant_override("separation", 4)
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
 		var row := HBoxContainer.new()
 		row.alignment = BoxContainer.ALIGNMENT_CENTER
-		row.add_theme_constant_override("separation", 8)
 		row.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		mouse_filter = Control.MOUSE_FILTER_IGNORE
 		add_child(row)
-		var l := Label.new()
-		l.text = "GRAPHICS"
-		l.add_theme_font_size_override("font_size", 15)
-		l.add_theme_color_override("font_color", Color(1.0, 0.81, 0.5))
-		row.add_child(l)
+		row.add_child(head)
+		head.text = "Graphics"
 		for m in Gfx.NAMES.size():
-			var b := Button.new()
-			b.custom_minimum_size = Vector2(96, 32)
-			b.focus_mode = Control.FOCUS_NONE
-			b.add_theme_font_size_override("font_size", 15)
+			var b := Sheet.Choice.new("ring")
 			b.pressed.connect(press.bind(m))
 			row.add_child(b)
 			btns.append(b)
-		note = Label.new()
-		note.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		note.add_theme_font_size_override("font_size", 12)
-		note.add_theme_color_override("font_color", Color(0.98, 0.93, 0.82, 0.8))
-		note.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		add_child(note)
+		note.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		for l: Label in [head, note]:
+			l.add_theme_font_override("font", Sheet.body())
+			l.add_theme_color_override("font_color", Sheet.INK)
+			l.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		visibility_changed.connect(func() -> void:
 			asked = -1
 			refresh())
+		fit(1.0, 380.0)
 		refresh()
 
+	## `u`: screen pixels per design pixel.
+	func fit(u: float, w: float) -> void:
+		add_theme_constant_override("separation", roundi(1 * u))
+		head.add_theme_font_size_override("font_size", roundi(15 * u))
+		note.add_theme_font_size_override("font_size", roundi(12 * u))
+		for b in btns:
+			b.add_theme_font_size_override("font_size", roundi(16 * u))
+			b.custom_minimum_size = Vector2(92, 32) * u
+		custom_minimum_size.x = w
+		size = Vector2(w, 0)
 	func press(m: int) -> void:
 		if m == Gfx.mode:
 			asked = -1
@@ -251,6 +257,6 @@ class Picker extends VBoxContainer:
 	func refresh() -> void:
 		for m in btns.size():
 			btns[m].text = "Restart?" if asked == m else Gfx.NAMES[m]
-			btns[m].add_theme_color_override("font_color", Color(0.6, 1.0, 0.6) if m == Gfx.mode else Color(0.9, 0.85, 0.8))
+			(btns[m] as Sheet.Choice).on = m == Gfx.mode
 		if note:
-			note.text = "Click again: the game restarts at the beginning of this canyon." if asked >= 0 else "For slow computers: Low or Ultra low. Changing to or from High restarts the game."
+			note.text = "Click again and the game starts over at the beginning of this canyon." if asked >= 0 else "Low and Ultra low are for slow computers. High needs a restart."

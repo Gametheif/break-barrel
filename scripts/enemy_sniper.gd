@@ -100,7 +100,7 @@ func _start_aim() -> void:
 	Sfx.play("cock", _vol())
 	if not told and G.hud:
 		told = true
-		G.hud.show_banner("SNIPER", "red glint · the pan can't stop his rounds · get off the red line, or shoot him down", 3.5)
+		G.hud.show_banner("SNIPER", "Your pan can't stop his rounds. Stay off the red line, or shoot him down.", 3.5)
 
 
 func _aims() -> bool:
@@ -167,7 +167,7 @@ func shoot() -> void:
 			_shot_trail(mz, chest - d * 0.6)
 			G.player.hurt(DMG, global_position)
 			if G.player.parry_t > 0.0 and G.hud:   # tried to parry it: tell them why that failed
-				G.hud.show_banner("NO PARRY", "a sniper round goes clean through the pan", 1.8)
+				G.hud.show_banner("NO PARRY", "His rounds go clean through the pan.", 1.8)
 			return
 	var h := G.shot_ray(mz, far, G.L_WORLD | G.L_PROP, ex)
 	var end: Vector3 = h.position if h else far

@@ -67,6 +67,13 @@ Everything is created in code; `main.tscn` is just a Node3D with `scripts/main.g
   `Player.hurt`), flying (`ModMenu.fly`, in `Player._physics_process`: no gravity, Space up, Ctrl/C down) and
   Regenerate map (`ModMenu.next_seed` read by `main._pick_seed`, then straight into play). Toggles are static, so
   they survive the reload. Tests: `tests/areas/ui.gd`.
+- Menus and on-screen display (ui area): printed paper and saddle leather, not app windows. `sheet.gd` (`Sheet`): a torn sheet
+  (`shaders/paper.gdshader`) with an ink layer (`shaders/ink.gdshader`) that a `print_on` function draws with `type()`,
+  `words()`, `para()`, `leader()`, `rule()`; `Sheet.Choice` is a tick box or a pen-ringed option. `wood_type.gd` (`WoodType`):
+  our own poster letters and the woodcut, as SVG outlines made into pictures on first use (capitals, figures, `$.,'!-`).
+  `posters.gd` (`Posters`): title, pause, death and end. `shell_belt.gd` (`ShellBelt`): ammo and gun numbers, read from `Guns.LIST`.
+  The owner finds clean, centred, glowing or rounded UI "AI slop": no see-through boxes, no `·` separators, short plain words.
+  Pictures of every screen: `--area=ui --screens --shot=...`
 - `health_bar.gd` (`HealthBar`, ui area): the plank, straps and star are drawn in `_draw()`; the blood and its running edge are
   `shaders/blood_bar.gdshader`. `jug.gd` is the drink bottle (lathed meshes; back and front glass are separate materials).
 - `skel.gd` (`Skel`): the outlaws' 13 bones, shared by the living body (`Cowboy.bones`) and the ragdoll. Outfits are still
@@ -187,7 +194,7 @@ opens the game for the user. Two or three agents at a time is the sensible ceili
 | world | `level.gd`, `level_gen.gd`, `houses.gd`, `glass.gd`, `barrel.gd`, `breakable.gd`, `jug.gd`, `tumbleweed.gd`, `shaders/world.gdshader`, `tests/gentest.gd` |
 | effects | `fx.gd`, `liquid.gd`, `fire.gd`, `dust.gd` |
 | audio | `sfx.gd` (voices and recipes) |
-| ui | `hud.gd`, `main.gd`, `mod_menu.gd` |
+| ui | `hud.gd`, `main.gd`, `mod_menu.gd`, `sheet.gd`, `posters.gd`, `wood_type.gd`, `shell_belt.gd`, `health_bar.gd` |
 | feature `<name>` | `scripts/feat_<name>.gd`, its enemies' `scripts/enemy_<type>.gd`, `tests/areas/feat_<name>.gd` (see `features.gd`) |
 | new files | a new script is owned by whoever creates it (name it after the area or the feature) |
 
