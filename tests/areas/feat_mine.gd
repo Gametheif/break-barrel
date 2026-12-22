@@ -141,6 +141,9 @@ static func sentries(t, m, p, mks: Array, near: Vector3) -> Array:
 
 
 func tests(t, m, p) -> void:
+	preload("res://tests/areas/feat_bank.gd").looks_tests(t, "mine")
+	if "--looks" in OS.get_cmdline_user_args():
+		return
 	if "--pics" in OS.get_cmdline_user_args():     # (only the pictures: with --shot=)
 		return
 	var res := try_many(FM, "mine", FM.CH)
@@ -157,7 +160,7 @@ func tests(t, m, p) -> void:
 	print("  INFO mine seed %d rect %s face %d section %d outlaws %d" % [lv.map_seed, r, d.face, d.sec, d.outlaws])
 	var mks := lv.markers.filter(func(mk): return mk.get("feat", "") == "mine")
 	t.check("mine_outlaws", mks.size() >= 3 and mks.size() <= 5 and mks.all(func(mk): return mk.sec == d.sec and Rect2(r).has_point(Vector2(mk.pos.x, mk.pos.z)))
-		and mks.any(func(mk): return FM.FB._p(fr, 0, 0, FM.AP + FM.TUN).distance_to(mk.pos) < 4.5), "%d" % mks.size())
+		and mks.any(func(mk): return (FM.FB._p(fr, 0, 0, FM.AP + FM.TUN) + up).distance_to(mk.pos) < 4.5), "%d" % mks.size())
 	var bs := bad_spots(mks, base)
 	t.check("mine_outlaws_on_ground", bs == "", bs)
 	# closed: from the chamber and the tunnel every ray that doesn't go out of the adit hits rock, within a few metres
@@ -247,6 +250,13 @@ func shots(t, m, p, path: String) -> void:
 		return
 	ModMenu.god = true
 	var fr := FM.FB.frame(d)
+	var F := func(u: float, y: float, dd: float) -> Vector3: return FM.FB._p(fr, u, y, dd)
+	await preload("res://tests/areas/feat_bank.gd").studio(t, m, p, d, [["s_front", F.call(0.6, 1.9, -3.4), F.call(0, 2.6, 3)], ["s_left", F.call(-3.0, 1.7, -1.4), F.call(0.4, 1.3, 3)],
+		["s_right", F.call(3.0, 1.7, -1.4), F.call(-0.4, 1.3, 3)], ["s_mouth", F.call(0.2, 1.7, 1.2), F.call(0, 1.6, 8)], ["s_end", F.call(0.3, 1.8, 5.6), F.call(-0.1, 1.2, 9)],
+		["s_cart", F.call(0.95, 1.6, 6.3), F.call(0, 0.6, 7.55)], ["s_a", F.call(2.0, 1.8, 6.5), F.call(-1.6, 1.0, 9.6)], ["s_b", F.call(-2.0, 1.8, 6.5), F.call(1.6, 1.0, 9.6)],
+		["s_out", F.call(0.7, 1.7, 9.4), F.call(-0.2, 1.3, 4)], ["s_tools", F.call(1.2, 1.2, 1.0), F.call(2.4, 0.6, 2.8)], ["s_tools2", F.call(-1.2, 1.2, 1.0), F.call(-2.4, 0.6, 2.8)], ["s_high", F.call(4.0, 10.5, -4.5), F.call(0, 3.0, 6)]], path)
+	if "--looks" in OS.get_cmdline_user_args():
+		return
 	var up := Vector3.UP * (G.level.get_node("Mine") as Node3D).global_position.y
 	var P := func(u: float, y: float, dd: float) -> Vector3: return FM.FB._p(fr, u, y, dd) + up
 	for v: Array in [["front", P.call(0.6, 0.2, -2.6), P.call(0, 2.0, 3)], ["left", P.call(-3.2, 0.1, -1.0), P.call(0.4, 1.3, 3)], ["right", P.call(3.2, 0.1, -1.0), P.call(-0.4, 1.3, 3)],

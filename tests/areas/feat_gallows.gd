@@ -7,6 +7,9 @@ const MT := preload("res://tests/areas/feat_mine.gd")     # the helpers both set
 
 
 func tests(t, m, p) -> void:
+	preload("res://tests/areas/feat_bank.gd").looks_tests(t, "gallows")
+	if "--looks" in OS.get_cmdline_user_args():
+		return
 	if "--pics" in OS.get_cmdline_user_args():
 		return
 	var res := MT.try_many(FG, "gallows", FG.CH)
@@ -88,6 +91,13 @@ func shots(t, m, p, path: String) -> void:
 	var D: float = fr.D
 	var s := signf(((d.foot as Vector3) - fr.c).dot(fr.t))
 	var P := func(u: float, y: float, dd: float) -> Vector3: return FG.FB._p(fr, u * s, y, dd) + up
+	var F := func(u: float, y: float, dd: float) -> Vector3: return FG.FB._p(fr, u * s, y, dd)
+	await preload("res://tests/areas/feat_bank.gd").studio(t, m, p, d, [["s_front", F.call(0.5, 1.8, -4.0), F.call(-0.4, 2.2, 4)], ["s_steps", F.call(5.2, 1.8, -0.3), F.call(0.2, 1.8, 4)],
+		["s_deck", F.call(0.2, 4.0, D - 0.6), F.call(-1.6, 3.4, D - 2.4)], ["s_noose", F.call(-0.3, 4.1, D - 3.3), F.call(-1.0, 4.2, D - 1.7)], ["s_under", F.call(-3.2, 1.4, 0.8), F.call(0.2, 1.4, D - 0.8)],
+		["s_trap", F.call(0.3, 3.3, D - 3.0), F.call(-1.3, 2.1, D - 1.5)], ["s_bench", F.call(1.8, 1.5, -0.2), F.call(0.3, 0.3, D - 3.6)], ["s_coffin", F.call(3.6, 1.6, 0.6), F.call(2.0, 0.2, D - 2.4)],
+		["s_back", F.call(2.5, 2.4, D + 3.6), F.call(-0.6, 1.8, D - 1.0)], ["s_high", F.call(4.0, 6.5, -2.5), F.call(-0.3, 1.8, 4)]], path)
+	if "--looks" in OS.get_cmdline_user_args():
+		return
 	var views := [["front", P.call(0.3, 0.2, -3.0), P.call(-0.5, 2.0, 4)], ["steps", P.call(4.2, 0.3, 0.3), P.call(-0.5, 1.8, 4)], ["far", P.call(-5.0, 0.3, -1.5), P.call(0, 2.0, 4)],
 			["high", P.call(3.0, 5.5, -2.5), P.call(-0.3, 1.8, 4)], ["deck", (d.top as Vector3), P.call(-3.5, 2.8, D - 2.2)], ["under", P.call(-2.2, 0, 1.0), P.call(0.5, 1.2, D)]]
 	for v: Array in views:
