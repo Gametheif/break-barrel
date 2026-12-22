@@ -116,6 +116,11 @@ change code). Get them with `git fetch origin sound-sources` and
 `git worktree add ../break-barrel-sounds origin/sound-sources`; that folder is the `SRC_DIR` of every bake tool.
 Keep the credits in `sounds/CREDITS.txt`: five recordings need a visible credit if the game is ever released.
 
+## The Skinner (gun 6, on branch `misc`)
+The owner asked for a black double barrel with two larger barrels and blued steel accents whose two vacuum shots rip clothes and skin off an outlaw,
+who then screams and runs like a burning one; the skin flies into the barrel that fired and out of the breech with the shell at the
+reload. The peel had to look like cloth physics but be made beforehand, so that it costs little. How it works: `CLAUDE.md`.
+
 ## Working from several computers
 Pull before you start, push when the tests pass. Never force-push. If `main` moved meanwhile, merge it and test again.
 The first PC has a coordinator session with the agents above; a cloud agent should put its work on a branch and open a pull

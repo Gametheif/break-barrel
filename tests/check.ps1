@@ -11,7 +11,7 @@ $root = Split-Path $PSScriptRoot; Set-Location $root
 $godot = Find-Godot
 
 $base  = 'g|main|gfx|boxes'
-$body  = 'cowboy|body_anim|skel|ragdoll|rag_part|goap|character_voice|scream_limiter|enemy_\w+'
+$body  = 'cowboy|body_anim|skel|ragdoll|rag_part|goap|character_voice|scream_limiter|enemy_\w+|flay|hide_cloth'
 $hand  = 'player|guns|break_action|projectile|shockwave|match'
 $land  = 'level|level_gen|features|terrain|rocks|grass|world_chunks|houses|glass|breakable|barrel|jug|tumbleweed'
 $fluid = 'fx|liquid|fire|dust'
@@ -22,6 +22,7 @@ $groups = @(     # (the slowest first)
     @('audio',    '--headless --path . -- --autotest --area=audio', 'g|sfx|ambience|character_voice|scream_limiter', '^sounds/|^audio/|^tools/', 150),
     @('core',     "$T --area=core",                             "$base|$hand|$body|$land|$fluid|hud|sfx", '', 90),
     @('hands',    "$T --area=guns,coach_gun,ui,graphics",       "$base|$hand|$fluid|hud|mod_menu|health_bar|posters|sheet|shell_belt|wood_type|grass|sfx", '', 90),
+    @('skinner',  "$T --area=skinner",                          "$base|$hand|$body|$fluid|level", '^textures/hide_peel', 90),
     @('enemies',  "$T --area=enemies,body_anim",                "$base|$body|player|level|terrain|breakable|barrel", '^audio/vo/', 120),
     @('ragdoll',  "$T --area=ragdoll",                          "$base|$body|level|terrain", '', 120),
     @('town',     "$T --area=world,town",                       "$base|$land", '', 120),
