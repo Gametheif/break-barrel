@@ -23,7 +23,7 @@ float noise(vec2 p) {
 	return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), f.x), mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), f.x), f.y);
 }
 float band(float f, float w) { return smoothstep(0.0, w, f) * smoothstep(1.0, 1.0 - w, f); }
-vec3 lin(vec3 c) { return pow(c, vec3(2.2)); }
+vec3 lin(vec3 c) { return pow(max(c, vec3(0.0)), vec3(2.2)); }   // (below zero gives white dots)
 // how far a pattern of `freq` lines per unit has faded to its average at this pixel size (0 sharp, 1 gone)
 float fz(float px, float freq) { return clamp(px * freq * 2.0 - 0.5, 0.0, 1.0); }
 // band() with edges at least a pixel wide, so thin grooves do not flicker
