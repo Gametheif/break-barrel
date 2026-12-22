@@ -137,6 +137,7 @@ void fragment() {
 		base *= 0.74 + 0.2 * noise(p.xz * 2.3 + p.y * 1.7) + 0.16 * mix(noise(vec2(hc * 9.0, p.y * 9.0)), 0.5, fz(px, 9.0));
 		base *= 0.88 + 0.12 * clamp(n.y + 0.4, 0.0, 1.0);
 	} else if (mat > 19.5) {         // 20 plaster: soft stains
+		base = lin(max(COLOR.rgb, vec3(0.0)));   // MSAA stretches shaded faces' colours past their edge, below 0: NaN in lin()
 		float bare = 1.0;   // how much of the brickwork shows: all of it (said), or where the plaster has flaked off
 		vec2 w = side ? vec2(hc, p.y) : p.xz;
 		if (!said) {
@@ -155,6 +156,7 @@ void fragment() {
 			base = mix(base, mix(base * (said ? 1.25 : 0.62), clay, mix(joint, 0.85, far)), bare);
 		}
 	} else if (mat > 18.5) {         // 19 weathered timber
+		base = lin(max(COLOR.rgb, vec3(0.0)));   // MSAA stretches shaded faces' colours past their edge, below 0: NaN in lin()
 		float g19 = noise(vec2(gr.x * 26.0, gr.y * 1.6));
 		base *= 0.74 + 0.32 * mix(g19, 0.5, fz(px, 26.0)) + 0.08 * noise(vec2(gr.x * 5.0, gr.y * 1.1));
 		base *= 1.0 - 0.32 * smoothstep(0.78, 0.9, noise(vec2(gr.x * 13.0, gr.y * 0.9) + 5.0)) * (1.0 - fz(px, 13.0));   // cracks

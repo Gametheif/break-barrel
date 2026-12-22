@@ -80,6 +80,7 @@ func _seeds(t, m) -> void:
 	var bad := 0
 	var ms := 0
 	var sig := ""
+	var dead := 0
 	for sd: int in [6, 6, 11, 12, 13]:
 		var lv := Level.new()
 		lv.map_seed = sd
@@ -99,15 +100,40 @@ func _seeds(t, m) -> void:
 		for c in lv.get_children():
 			if c is MeshInstance3D and (c as MeshInstance3D).mesh is ArrayMesh:
 				n += tris((c as MeshInstance3D).mesh)
+				dead += dead_normals((c as MeshInstance3D).mesh, sd, dead < 12)
 		print("  LEVEL seed %d: %d triangles, %d ms" % [sd, n, took])
 		G.level = real
 		lv.free()
 	Level.SECTIONS = secs
 	print("  SOLID ", sig)
 	print("  BUILD %d ms for 5 levels" % ms)
+	t.check("town_no_dead_normals", dead == 0, "corners=%d" % dead)
 	t.check("town_no_flicker", bad == 0, "faces=%d" % bad)
 	var two := sig.split(" ")
 	t.check("town_looks_change_nothing_solid", two[0] == two[1], sig)
+
+
+## Triangles with a corner that faces nowhere, or two corners that face opposite ways: the shader's normalize() gives
+## NaN there, which glow (High) blows up into a white ball.
+static func dead_normals(mesh: Mesh, sd: int, tell: bool) -> int:
+	var bad := 0
+	for s in mesh.get_surface_count():
+		var arr: Array = mesh.surface_get_arrays(s)
+		if arr[Mesh.ARRAY_INDEX] == null or arr[Mesh.ARRAY_NORMAL] == null:
+			continue
+		var P: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
+		var N: PackedVector3Array = arr[Mesh.ARRAY_NORMAL]
+		var I: PackedInt32Array = arr[Mesh.ARRAY_INDEX]
+		for k in range(0, I.size(), 3):
+			var a := N[I[k]]
+			var b := N[I[k + 1]]
+			var c := N[I[k + 2]]
+			var low := minf(a.dot(b), minf(b.dot(c), c.dot(a)))
+			if not (a.length_squared() > 0.5 and b.length_squared() > 0.5 and c.length_squared() > 0.5 and low > -0.98):
+				bad += 1
+				if tell and bad < 6:
+					print("  DEAD seed %d at %s %s %s normals %s %s %s uv %s" % [sd, P[I[k]], P[I[k + 1]], P[I[k + 2]], a, b, c, arr[Mesh.ARRAY_TEX_UV][I[k]]])
+	return bad
 
 
 ## A fingerprint of all that can be bumped into: boxes of the level's body, panes, crates and barrels (set pieces left out:
