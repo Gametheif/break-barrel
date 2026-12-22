@@ -297,14 +297,12 @@ func _views(t, path: String, d: Dictionary) -> void:
 	go.y = lv.cell_y((d.rect as Rect2i).get_center())
 	var g: Vector3 = d.graves[0]
 	g.y = go.y
-	var g2: Vector3 = d.graves[d.graves.size() - 1]
-	g2.y = go.y
 	var c := Vector3((d.rect as Rect2i).get_center().x, go.y, (d.rect as Rect2i).get_center().y)
 	var r := Rect2(d.rect)
 	var tz := r.position.y + 0.65 if go.z - r.position.y > r.end.y - go.z else r.end.y - 0.65
 	var tree := Vector3(go.x - out.x * 1.4, go.y + 1.4, tz)
 	for v in [["gate", go + out * 2.6 + Vector3(0, 1.65, 0.6), go + Vector3(0, 1.3, 0)], ["graves", g + Vector3(0.5, 1.5, 2.4), g + Vector3(0.2, 0.3, -0.6)],
-			["graves2", g2 + Vector3(-1.0, 1.1, 1.7), g2 + Vector3(-0.2, 0.35, -0.8)], ["tree", tree + Vector3(-out.x * 2.6, 0.5, signf(c.z - tz) * 2.2), tree + Vector3(0, 0.2, 0)],
+			["graves2", Vector3(c.x, c.y + 1.5, r.end.y - 0.5), Vector3(c.x, c.y + 0.3, r.position.y + 1.2)], ["tree", tree + Vector3(-out.x * 2.6, 0.5, signf(c.z - tz) * 2.2), tree + Vector3(0, 0.2, 0)],
 			["over", c + out * 6.5 + Vector3(0, 4.5, 3.5), c]]:
 		cam.look_at_from_position(v[1], v[2])
 		cam.make_current()

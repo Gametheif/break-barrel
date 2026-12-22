@@ -231,7 +231,7 @@ static func _fence(lv: Level, bx: ChunkBoxes, rng: RandomNumberGenerator, a: Vec
 
 ## A round post with a weathered, sloping head.
 static func _post(bx: ChunkBoxes, g: RandomNumberGenerator, foot: Vector3, top: Vector3, r: float) -> void:
-	var col := _tone(g, DARK_WOOD, 0.12)
+	var col := _tone(g, Boxes.dark(DARK_WOOD, 1.25), 0.12)
 	var up := (top - foot).normalized()
 	Houses._bar(bx, foot - up * 0.08, top - up * r * 0.8, r * 1.08, r * 0.94, col, Boxes.OLDWOOD, 7, 0)
 	Houses._bar(bx, top - up * r * 0.8, top, r * 0.94, r * 0.35, Boxes.dark(col, 1.25), Boxes.OLDWOOD, 7, 2)
@@ -244,7 +244,7 @@ static func _picket(bx: ChunkBoxes, g: RandomNumberGenerator, xf: Transform3D, h
 	if not whole:
 		top = PackedVector2Array([Vector2(-w, h - 0.02), Vector2(-w * 0.2, h - 0.1), Vector2(w, h + 0.03)])
 	var b := Boxes.new()
-	b.add_slab(top, PackedVector2Array([Vector2(-w, -0.05), Vector2(0, -0.05), Vector2(w, -0.05)]), Vector3(0, 0, 0.012), Vector3.RIGHT, Vector3.UP, Vector3.BACK, 0.024, _tone(g, WOOD, 0.14))
+	b.add_slab(top, PackedVector2Array([Vector2(-w, -0.05), Vector2(0, -0.05), Vector2(w, -0.05)]), Vector3(0, 0, 0.012), Vector3.RIGHT, Vector3.UP, Vector3.BACK, 0.024, _tone(g, Boxes.dark(WOOD, 1.18), 0.14))
 	Boxes.put_in(bx, b, xf)
 
 
