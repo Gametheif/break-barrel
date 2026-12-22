@@ -271,7 +271,8 @@ func _animate_viewmodel(delta: float, real: float, g: Dictionary, s: Dictionary)
 	pan_mesh.set_instance_shader_parameter("glow", pan_glow * 0.9)
 	boot.visible = ka > 0.0
 	if ka > 0.0:
-		boot.transform = Transform3D(Basis(Vector3.RIGHT, -0.35 - ka * 0.5), Vector3(-0.06, -0.85 + ka * 0.42, -0.25 - ka * 0.4))
+		# the knee comes up, then the sole goes forward: toes up, the leg running back under you
+		boot.transform = Transform3D(Basis(Vector3.UP, 0.06) * Basis(Vector3.RIGHT, 0.75 + ka * 0.95), Vector3(-0.06, -0.85 + ka * 0.5, -0.25 - ka * 0.5))
 
 
 # ---------------------------------------------------------------- weapons

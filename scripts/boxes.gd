@@ -366,9 +366,9 @@ func add_turned(c: Vector3, axis: Vector3, prof: Array, col: Color, mat := 0, si
 	for i in segs.size():
 		var n0: Vector2 = segs[i]
 		var n1: Vector2 = segs[i]
-		if i > 0 and n0.dot(segs[i - 1]) > 0.6:     # shallow bends are smooth, sharp ones keep their edge
+		if i > 0 and n0.dot(segs[i - 1]) > 0.75:    # shallow bends are smooth, sharp ones keep their edge
 			n0 = (n0 + segs[i - 1]).normalized()
-		if i < segs.size() - 1 and n1.dot(segs[i + 1]) > 0.6:
+		if i < segs.size() - 1 and n1.dot(segs[i + 1]) > 0.75:
 			n1 = (n1 + segs[i + 1]).normalized()
 		var cc: Color = prof[i][2] if (prof[i] as Array).size() > 2 else col
 		var base := P.size()

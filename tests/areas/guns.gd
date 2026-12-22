@@ -119,6 +119,9 @@ func shots(t, _m, p, path: String) -> void:
 		for ph in [["open", float(s.plan.eject) - 0.01], ["load", float(s.plan.load) + BreakAction.T_TRIP * 0.5]]:
 			s.reload = s.rtot - ph[1]
 			await t._snap(path, tag + ph[0], func(): pass, 3)
+			if ph[0] == "load":
+				var hb: Basis = (p.cam.global_basis.inverse() * v.hand.global_basis).orthonormalized()
+				print("COVER arm dir ", hb.inverse() * Vector3(-0.6, -0.65, 0.45).normalized(), " hand at ", p.cam.global_transform.affine_inverse() * v.hand.global_position)
 		p.hold_reload = false
 		v.finish(s, true)
 		s.reload = 0.0
