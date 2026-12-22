@@ -168,7 +168,10 @@ Everything is created in code; `main.tscn` is just a Node3D with `scripts/main.g
   title/pause screen or in the F1 menu (`Gfx.Picker`). Saved in `user://graphics.cfg`; going to or from High restarts the
   game (`override.cfg` next to project.godot, not in git) on the same canyon. Tests always run in High unless given
   `--gfx=1|2`. New effects with many nodes, particles or lights: scale them by `Gfx.fx` or a limit in `Gfx._limits()`,
-  and check they show in Compatibility too. Speed test: `--area=graphics --bench`, alone on the machine (see `tests/areas/graphics.gd`).
+  and check they show in Compatibility too. FSR (`Gfx.fsr`: Off, Quality, Performance): High uses Godot's own; the light
+  renderer has none, so `fsr.gd` (`Fsr`) draws the world in a smaller viewport with the player's camera and
+  `shaders/fsr_upscale.gdshader` + `fsr_sharpen.gdshader` enlarge it. The window's own 3D is then off: take the size of the 3D picture from
+  `Gfx.upscaler.view`. Tests run with it off (`--fsr=1|2`; pictures: `--area=graphics --fsr-pics --shot=`). Speed test: `--area=graphics --bench`, alone on the machine (see `tests/areas/graphics.gd`).
 
 - Round and curved gun parts: a box list may also hold `Boxes.loft()` entries (a cross-section swept along a path: barrels,
   stocks, hammers). Gun materials 13 (`CASEHARD`, mottled steel) and 14 (`CHECKER`, cut wood) are in `world.gdshader`.

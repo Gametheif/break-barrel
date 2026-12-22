@@ -14,10 +14,15 @@ class_name Gfx
 
 enum {HIGH, LOW, ULTRA}
 const NAMES := ["High", "Low", "Ultra low"]
+enum {FSR_OFF, FSR_QUALITY, FSR_FAST}
+const FSR_NAMES := ["Off", "Quality", "Performance"]
+const FSR_SHARE := [1.0, 0.667, 0.5]      # lines drawn, of the window's
 const FILE := "user://graphics.cfg"
 const LIGHT_RENDERER := "gl_compatibility"
 
 static var mode := HIGH
+static var fsr := FSR_QUALITY     # draw the 3D picture smaller, then enlarge and sharpen it
+static var upscaler: Fsr          # in the light renderer only
 static var started := false
 static var resume_seed := 0      # after a restart: the canyon you were in
 
@@ -42,12 +47,14 @@ static func start() -> void:
 		return
 	started = true
 	mode = HIGH
+	fsr = FSR_OFF if testing() else FSR_QUALITY
 	resume_seed = 0
 	var args := OS.get_cmdline_user_args()
 	if not testing():
 		var c := ConfigFile.new()
 		if c.load(FILE) == OK:
 			mode = clampi(int(c.get_value("graphics", "mode", HIGH)), HIGH, ULTRA)
+			fsr = clampi(int(c.get_value("graphics", "fsr", FSR_QUALITY)), FSR_OFF, FSR_FAST)
 			resume_seed = int(c.get_value("graphics", "resume_seed", 0))
 			if resume_seed != 0:   # (only for this one start)
 				c.set_value("graphics", "resume_seed", 0)
@@ -55,6 +62,8 @@ static func start() -> void:
 	for a in args:
 		if a.begins_with("--gfx="):
 			mode = clampi(a.substr(6).to_int(), HIGH, ULTRA)
+		if a.begins_with("--fsr="):
+			fsr = clampi(a.substr(6).to_int(), FSR_OFF, FSR_FAST)
 	_limits()
 
 
@@ -75,16 +84,27 @@ static func needs_restart(m: int) -> bool:
 static func choose(m: int) -> void:
 	var again := needs_restart(m)
 	mode = m
-	var c := ConfigFile.new()
-	c.set_value("graphics", "mode", m)
-	c.set_value("graphics", "resume_seed", G.level.map_seed if again and G.level else 0)
-	c.save(FILE)
+	_save(G.level.map_seed if again and G.level else 0)
 	_limits()
 	if again:
 		_write_renderer(m)
 		_restart(m)
 	else:
 		apply()
+
+
+static func choose_fsr(k: int) -> void:
+	fsr = k
+	_save(0)
+	_scale()
+
+
+static func _save(resume: int) -> void:
+	var c := ConfigFile.new()
+	c.set_value("graphics", "mode", mode)
+	c.set_value("graphics", "fsr", fsr)
+	c.set_value("graphics", "resume_seed", resume)
+	c.save(FILE)
 
 
 # ------------------------------------------------------------------------------------- the settings
@@ -136,15 +156,26 @@ static func apply() -> void:
 	(G.level.get_node("Grass") as Grass).set_detail([1.0, 0.7, 0.35][mode], [Grass.FAR, 30.0, 18.0][mode], mode == HIGH)
 
 
-## Fewer pixels: the 3D picture is drawn at 480 lines at most and stretched (the text on top stays sharp).
+## Fewer pixels: how large the 3D picture is drawn. Without FSR it is simply stretched (ULTRA 480 lines, LOW 900 at most);
+## with it, it is drawn smaller still, then enlarged and sharpened. The text on top always stays sharp.
 static func _scale() -> void:
-	var vp: Viewport = G.main.get_viewport()
-	var lines: float = maxf(1.0, vp.get_visible_rect().size.y)
-	if vp is Window:
-		lines = maxf(1.0, (vp as Window).size.y)
-	vp.scaling_3d_mode = Viewport.SCALING_3D_MODE_BILINEAR
-	vp.scaling_3d_scale = clampf((480.0 if mode == ULTRA else 900.0) / lines, 0.25, 1.0) if mode != HIGH else 1.0
-
+	var win := G.main.get_tree().root as Window
+	var h := maxf(1.0, win.size.y)
+	var share := 1.0 if mode == HIGH else minf(1.0, (480.0 if mode == ULTRA else 900.0) / h)
+	var on := fsr != FSR_OFF
+	if on:
+		share = clampf(minf(share, FSR_SHARE[fsr]), minf(1.0, 360.0 / h), 1.0)
+	var own := on and is_light() and share < 1.0 and DisplayServer.get_name() != "headless"
+	if own and not is_instance_valid(upscaler):
+		upscaler = Fsr.new()
+		G.main.add_child(upscaler)
+	elif not own and is_instance_valid(upscaler):
+		upscaler.free()
+	if own:
+		upscaler.fit(win.size, share)
+	win.scaling_3d_mode = Viewport.SCALING_3D_MODE_FSR if on and not is_light() else Viewport.SCALING_3D_MODE_BILINEAR
+	win.fsr_sharpness = 0.2
+	win.scaling_3d_scale = clampf(share, 0.25, 1.0)
 
 ## ULTRA draws every box in its plain colour, lit per corner, without the wood grain, planks and rock layers.
 static func _shader() -> void:
@@ -202,7 +233,9 @@ static func _restart(m: int) -> void:
 ## posters and in the F1 menu.
 class Picker extends VBoxContainer:
 	var btns: Array[Button] = []
+	var fsr_btns: Array[Button] = []
 	var head := Label.new()
+	var head2 := Label.new()
 	var note := Label.new()
 	var asked := -1      # a restart in the middle of a game asks first
 
@@ -220,10 +253,24 @@ class Picker extends VBoxContainer:
 			b.pressed.connect(press.bind(m))
 			row.add_child(b)
 			btns.append(b)
+		var row2 := HBoxContainer.new()
+		row2.alignment = BoxContainer.ALIGNMENT_CENTER
+		row2.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		add_child(row2)
+		row2.add_child(head2)
+		head2.text = "FSR"
+		for k in Gfx.FSR_NAMES.size():
+			var b := Sheet.Choice.new("ring")
+			b.text = Gfx.FSR_NAMES[k]
+			b.pressed.connect(func() -> void:
+				Gfx.choose_fsr(k)
+				get_tree().call_group("gfx_pickers", "refresh"))
+			row2.add_child(b)
+			fsr_btns.append(b)
 		add_child(note)
 		note.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		for l: Label in [head, note]:
+		for l: Label in [head, head2, note]:
 			l.add_theme_font_override("font", Sheet.body())
 			l.add_theme_color_override("font_color", Sheet.INK)
 			l.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -236,13 +283,16 @@ class Picker extends VBoxContainer:
 	## `u`: screen pixels per design pixel.
 	func fit(u: float, w: float) -> void:
 		add_theme_constant_override("separation", roundi(1 * u))
-		head.add_theme_font_size_override("font_size", roundi(15 * u))
+		for l: Label in [head, head2]:
+			l.add_theme_font_size_override("font_size", roundi(15 * u))
+			l.custom_minimum_size.x = 66 * u
 		note.add_theme_font_size_override("font_size", roundi(12 * u))
-		for b in btns:
+		for b: Button in btns + fsr_btns:
 			b.add_theme_font_size_override("font_size", roundi(16 * u))
-			b.custom_minimum_size = Vector2(92, 32) * u
+			b.custom_minimum_size = Vector2(100, 30) * u
 		custom_minimum_size.x = w
 		size = Vector2(w, 0)
+
 	func press(m: int) -> void:
 		if m == Gfx.mode:
 			asked = -1
@@ -260,5 +310,7 @@ class Picker extends VBoxContainer:
 		for m in btns.size():
 			btns[m].text = "Restart?" if asked == m else Gfx.NAMES[m]
 			(btns[m] as Sheet.Choice).on = m == Gfx.mode
+		for k in fsr_btns.size():
+			(fsr_btns[k] as Sheet.Choice).on = k == Gfx.fsr
 		if note:
-			note.text = "Click again and the game starts over at the beginning of this canyon." if asked >= 0 else "Low and Ultra low are for slow computers. High needs a restart."
+			note.text = "Click again and the game starts over at the beginning of this canyon." if asked >= 0 else "Low and Ultra low are for slow computers. High needs a restart. FSR draws a smaller picture and sharpens it, for more speed."
