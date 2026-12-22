@@ -57,7 +57,7 @@ func _ready() -> void:
 		add_child(t)
 	G.hud = Hud.new()
 	add_child(G.hud)
-	G.hud.show_overlay("BREAK BARREL", "Outlaws hold the canyon road to the town's last water tower. Fight your way north through five sections.%s" % ("" if G.level.map_seed == 0 else "\n\nCanyon #%d" % G.level.map_seed), "CLICK TO DRAW")
+	G.hud.show_overlay("BREAK BARREL", "Outlaws hold the road to the town's last water tower. Clear them out, all the way north.", "CLICK TO START")
 	add_child(ModMenu.new())   # F1
 	Gfx.apply()
 	if ModMenu.autostart:   # "Regenerate map" from the mod menu: straight into the new canyon
@@ -147,7 +147,7 @@ func pause() -> void:
 	G.state = "paused"
 	get_tree().paused = true
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
-	G.hud.show_overlay("PAUSED", "Take a breath, partner.", "CLICK TO RESUME")
+	G.hud.show_overlay("PAUSED", "You stopped in %s." % Level.SECTIONS[maxi(0, section)][0], "CLICK TO GO ON")
 
 
 func overlay_click() -> void:
@@ -168,7 +168,7 @@ func on_death() -> void:
 	get_tree().paused = true
 	Engine.time_scale = 1.0
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
-	G.hud.show_overlay("SIX FEET UNDER", "Gunned down in %s." % Level.SECTIONS[maxi(0, section)][0], "CLICK TO RETRY FROM CHECKPOINT")
+	G.hud.show_overlay("SIX FEET UNDER", "Shot dead in %s." % Level.SECTIONS[maxi(0, section)][0], "CLICK TO TRY AGAIN")
 
 
 ## Back to the start of the current section with the bounty you had when you entered it.
@@ -224,7 +224,7 @@ func _process(delta: float) -> void:
 			G.state = "won"
 			get_tree().paused = true
 			Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
-			G.hud.show_overlay("THE WATER IS SAFE", "You cleared the canyon: %d outlaws down, $%d in bounties." % [G.kills, G.bounty], "CLICK TO RIDE AGAIN")
+			G.hud.show_overlay("THE WATER IS SAFE", "The town can drink again. Collect your pay.", "CLICK FOR A NEW CANYON")
 
 
 func _sections() -> void:
@@ -241,8 +241,7 @@ func _sections() -> void:
 			if m.sec == k:
 				pending.append({"t": 0.8 + n * 0.35, "type": m.type, "pos": m.pos, "sec": k, "roof": m.roof, "swirl": false})
 				n += 1
-		var tip := " · Q as the ring closes to parry · F to kick" if k == 0 else ""
-		G.hud.show_banner(String(Level.SECTIONS[k][0]).to_upper(), "%d outlaws%s" % [n, tip], 4.5 if k == 0 else 2.6)
+		G.hud.show_banner(String(Level.SECTIONS[k][0]).to_upper(), "%d outlaws" % n, 2.6)
 		Sfx.play("wave")
 	for k in Level.SECTIONS.size():
 		if not triggered[k] or cleared[k]:
@@ -252,7 +251,7 @@ func _sections() -> void:
 		cleared[k] = true
 		Sfx.play("clear")
 		if k == Level.SECTIONS.size() - 1:
-			G.hud.show_banner("THE WATER IS SAFE", "the tower is yours, partner", 4.0)
+			G.hud.show_banner("THE WATER IS SAFE", "That was the last of them.", 4.0)
 			win_t = 3.5
 		else:
-			G.hud.show_banner(String(Level.SECTIONS[k][0]).to_upper() + " CLEARED", "push north", 2.4)
+			G.hud.show_banner(String(Level.SECTIONS[k][0]).to_upper() + " CLEARED", "Go north.", 2.4)
