@@ -24,7 +24,6 @@ const PART_FOAM := 4
 const PART_PUFFS := 5
 
 const WET_ROCK := Color(0.42, 0.25, 0.18)
-const DARK := Color(0.12, 0.08, 0.06)
 
 static var shader: Shader
 
@@ -189,28 +188,16 @@ static func build(lv: Level, data: Dictionary, bx: ChunkBoxes, glow: ChunkBoxes)
 	var rng := RandomNumberGenerator.new()
 	rng.seed = r.x * 131 + r.y * 7 + 5
 
-	# --- the rock: a buttress of wet rock in front of the canyon face, a cleft the water comes out of,
-	# and a lip it pours over (turned a hair, so no face of it is flush with the canyon's columns)
+	# --- the rock: a buttress of the canyon's own layered sandstone, dark where it is wet, with a cleft the water
+	# comes out of and a lip it pours over; fallen boulders at its foot
 	var at := func(o: Vector3) -> Vector3: return F + basis * o
-	var rk := func(o: Vector3, s: Vector3, col: Color, tilt: float) -> void:
-		var b := basis * Basis(Vector3.UP, rng.randf_range(-tilt, tilt)) * Basis(Vector3.RIGHT, rng.randf_range(-tilt, tilt) * 0.5)
-		bx.add_xf(Transform3D(b * Basis.from_scale(s), at.call(o)), Boxes.jit(col, 0.05), Boxes.ROCK)
 	var wet := WET_ROCK
-	var dry := Level.ROCK.darkened(0.05)
-	rk.call(Vector3(0, h * 0.3, -0.3), Vector3(2.5, h * 0.6, 0.9), wet, 0.02)                  # behind the fall, low
-	rk.call(Vector3(0, h * 0.78, -0.34), Vector3(2.3, h * 0.42, 0.85), wet.lerp(dry, 0.3), 0.02)
-	rk.call(Vector3(-1.45, h * 0.42, -0.25), Vector3(0.8, h * 0.84, 1.0), wet.lerp(dry, 0.45), 0.06)   # cheeks
-	rk.call(Vector3(1.45, h * 0.47, -0.22), Vector3(0.85, h * 0.94, 1.05), wet.lerp(dry, 0.4), 0.06)
-	rk.call(Vector3(-0.95, h + 0.45, -0.05), Vector3(0.75, 1.3, 0.9), dry, 0.1)               # round the cleft
-	rk.call(Vector3(0.95, h + 0.55, -0.02), Vector3(0.7, 1.5, 0.95), dry, 0.1)
-	rk.call(Vector3(0, h + 1.25, -0.2), Vector3(2.2, 0.7, 1.1), dry, 0.05)                    # lintel
-	rk.call(Vector3(0, h + 0.5, -0.31), Vector3(1.25, 0.95, 0.5), DARK, 0.0)                 # the cleft (dark)
-	rk.call(Vector3(0, h, 0.32), Vector3(1.8, 0.32, 0.95), wet, 0.03)                         # the lip
-	rk.call(Vector3(0.1, h - 0.4, 0.12), Vector3(1.4, 0.5, 0.6), wet, 0.05)
-	for k in 5:   # wet boulders at the foot, either side of the fall
+	_rock_face(bx, rng, F, basis, h)
+	for k in 9:
 		var sgn := -1.0 if k % 2 == 0 else 1.0
-		var s := rng.randf_range(0.45, 0.85)
-		rk.call(Vector3(sgn * rng.randf_range(1.0, 1.6), s * 0.35, rng.randf_range(0.2, 0.7)), Vector3(s, s * rng.randf_range(0.6, 1.1), s * 0.9), wet.darkened(0.1), 0.5)
+		var s := rng.randf_range(0.6, 1.0) if k < 4 else rng.randf_range(0.28, 0.5)
+		var o := Vector3(sgn * (rng.randf_range(1.15, 1.6) if k < 4 else rng.randf_range(0.85, 1.75)), s * 0.2, rng.randf_range(0.2, 0.5) if k < 4 else rng.randf_range(0.55, 0.95))
+		bx.add_blob(at.call(o), Vector3(s * 1.2, s * rng.randf_range(0.75, 1.05), s), _shade(rng, wet, 0.82, 1.05), Boxes.STONE, rng.randi() % 9999, 0.15)
 	var cs := BoxShape3D.new()   # collision for the buttress (the canyon rock behind has its own)
 	cs.size = Vector3(3.4, h + 1.6, 1.1)
 	var col := CollisionShape3D.new()
@@ -218,28 +205,35 @@ static func build(lv: Level, data: Dictionary, bx: ChunkBoxes, glow: ChunkBoxes)
 	col.transform = Transform3D(basis, at.call(Vector3(0, (h + 1.6) / 2.0, -0.4)))
 	lv.body.add_child(col)
 
-	# --- the pool rim: wet stones half sunk in the sand, reeds; and a couple of stones in the water
+	# --- the pool rim: wet stones half sunk in the sand, big and small together, reeds; some stones in the water too
 	var in_pool := {}
 	for p: Vector2i in pool:
 		in_pool[p] = true
 	for p: Vector2i in pool:
 		for e: Vector2i in DIRS:
 			var n := p + e
-			if in_pool.has(n) or lv.is_rock(n.x, n.y) or rng.randf() < 0.5:
+			if in_pool.has(n) or stream.has(n):
 				continue
-			var s := rng.randf_range(0.16, 0.3)
-			var pos := Vector3(p.x + 0.5, 0, p.y + 0.5) + Vector3(e.x, 0, e.y) * rng.randf_range(0.42, 0.6) + Vector3(e.y, 0, e.x) * rng.randf_range(-0.35, 0.35)
-			_stone(bx, rng, pos, s, wet.darkened(0.15))
-			if rng.randf() < 0.35:
-				_reeds(bx, rng, pos + Vector3(e.x, 0, e.y) * 0.25)
-	for k in 2:
+			var out := Vector3(e.x, 0, e.y)
+			var along := Vector3(e.y, 0, e.x)
+			var mid := Vector3(p.x + 0.5, 0, p.y + 0.5)
+			var by_rock := lv.is_rock(n.x, n.y)
+			for k in rng.randi_range(1, 4):
+				var s := rng.randf_range(0.26, 0.46) if k == 0 else rng.randf_range(0.1, 0.22)
+				_stone(bx, rng, mid + out * (rng.randf_range(0.38, 0.5) if by_rock else rng.randf_range(0.4, 0.64)) + along * rng.randf_range(-0.45, 0.45), s, wet)
+			if rng.randf() < 0.4:
+				_reeds(bx, rng, mid + out * (0.36 if by_rock else 0.6) + along * rng.randf_range(-0.35, 0.35))
+	for k in 3:
 		var p: Vector2i = pool[rng.randi_range(0, pool.size() - 1)]
-		_stone(bx, rng, Vector3(p.x + rng.randf_range(0.3, 0.7), 0, p.y + rng.randf_range(0.3, 0.7)), rng.randf_range(0.25, 0.4), wet.darkened(0.2))
-
+		_stone(bx, rng, Vector3(p.x + rng.randf_range(0.2, 0.8), 0, p.y + rng.randf_range(0.2, 0.8)), rng.randf_range(0.25, 0.42), wet.darkened(0.12))
+	for p: Vector2i in stream:   # pebbles along the stream
+		for k in rng.randi_range(2, 4):
+			var a := rng.randf() * TAU
+			_stone(bx, rng, Vector3(p.x + 0.5, 0, p.y + 0.5) + Vector3(cos(a), 0, sin(a)) * rng.randf_range(0.32, 0.5), rng.randf_range(0.08, 0.2), wet.lerp(Rocks.LAYERS[0], 0.4))
 	# --- water
 	var impact := at.call(Vector3(0, 0, 1.0)) as Vector3
 	_mesh(root, _fall(at, h), PART_FALL, 2, impact)
-	_mesh(root, _ribbon([at.call(Vector3(0, h + 0.19, -0.1)), at.call(Vector3(0, h + 0.19, 0.78))], 1.2, 1.35, false), PART_STREAM, 1, impact)
+	_mesh(root, _ribbon([at.call(Vector3(0, h + 0.19, -0.1)), at.call(Vector3(0, h + 0.19, 0.74))], 1.2, 1.35, false), PART_STREAM, 1, impact)
 	_mesh(root, _field(lv, pool, [], 0.5, 0.05, true), PART_POOL, 0, impact)
 	_mesh(root, _field(lv, pool, stream, 1.0, 0.025, false), PART_WET, -1, impact)
 	if not stream.is_empty():
@@ -269,20 +263,112 @@ static func build(lv: Level, data: Dictionary, bx: ChunkBoxes, glow: ChunkBoxes)
 		snd.play()
 
 
-static func _stone(bx: Boxes, rng: RandomNumberGenerator, pos: Vector3, s: float, col: Color) -> void:
-	var size := Vector3(s * rng.randf_range(0.9, 1.4), s * rng.randf_range(0.5, 0.8), s)
-	bx.add(pos + Vector3(0, size.y * 0.25, 0), size, Boxes.jit(col, 0.08), Boxes.ROCK,
-			Vector3(rng.randf_range(-0.25, 0.25), rng.randf() * TAU, rng.randf_range(-0.25, 0.25)))
+static func _shade(rng: RandomNumberGenerator, col: Color, lo: float, hi: float) -> Color:
+	return Boxes.dark(col, rng.randf_range(lo, hi))
 
 
-static func _reeds(bx: Boxes, rng: RandomNumberGenerator, pos: Vector3) -> void:
-	for k in rng.randi_range(3, 6):
-		var hh := rng.randf_range(0.45, 1.1)
-		var o := Vector3(rng.randf_range(-0.18, 0.18), 0, rng.randf_range(-0.18, 0.18))
-		var col := Color(0.42, 0.55, 0.24).lerp(Color(0.62, 0.58, 0.3), rng.randf())
-		bx.add(pos + o + Vector3(0, hh / 2.0, 0), Vector3(0.04, hh, 0.04), Boxes.jit(col, 0.08), Boxes.PLAIN,
-				Vector3(rng.randf_range(-0.25, 0.25), rng.randf() * TAU, rng.randf_range(-0.25, 0.25)))
+## [height, out at the sides, out in the middle, layer (Rocks.LAYERS), brightness]. The first ten heights are from the
+## ground, the rest from the lip.
+const FACE := [[-0.4, -0.02, -0.02, 0, 0.8], [0.5, -0.12, -0.1, 0, 0.84], [0.64, 0.1, 0.08, 1, 1.0], [1.9, 0.05, 0.0, 1, 1.04], [2.02, -0.14, -0.14, 2, 0.82],
+	[2.7, -0.18, -0.16, 2, 0.8], [2.84, 0.15, 0.1, 3, 1.0], [4.3, 0.05, 0.02, 3, 1.08], [4.42, -0.2, -0.16, 4, 0.8], [5.05, -0.24, -0.14, 4, 0.8],
+	[-0.95, 0.14, 0.02, 5, 0.98], [-0.3, 0.12, 0.6, 5, 1.0], [0.12, 0.1, 0.72, 5, 1.06], [0.15, 0.08, -0.5, 4, 0.5], [0.88, 0.02, -0.52, 4, 0.4],
+	[0.98, 0.05, 0.12, 5, 0.98], [1.6, -0.14, -0.12, 5, 1.1]]
+## The columns of points across it: [x, how much of the middle it takes, height of its top over the lip]
+const COLS := [[-1.85, 0.0, -1.7], [-1.52, 0.0, -1.0], [-1.2, 0.0, 0.7], [-0.9, 0.35, 1.3], [-0.62, 1.0, 1.55], [-0.2, 1.0, 1.75], [0.24, 1.0, 1.65],
+	[0.62, 1.0, 1.6], [0.9, 0.35, 1.45], [1.22, 0.0, 0.95], [1.54, 0.0, -0.5], [1.85, 0.0, -1.4]]
 
+
+## The rock round the fall: one closed surface like the canyon's (rocks.gd), sunk into the wall behind.
+static func _rock_face(bx: ChunkBoxes, rng: RandomNumberGenerator, foot: Vector3, basis: Basis, h: float) -> void:
+	var s := Rocks.Soup.new()
+	var rings := []
+	var bend := []
+	var tops := []
+	var gully := []
+	for c: Array in COLS:
+		bend.append(Vector3(float(c[0]) * 0.2, 0, 0.35))
+		tops.append(h + float(c[2]) + rng.randf_range(-0.12, 0.12))
+		gully.append(rng.randf_range(-0.07, 0.05))
+	for b: Vector3 in [Vector3(0.9, 0, -0.1), Vector3(-0.9, 0, -0.1)]:   # (the back, inside the canyon's rock)
+		bend.append(b.normalized() * 0.35)
+	for n in FACE.size():
+		var q: Array = FACE[n]
+		var y0: float = float(q[0]) + (h if n > 9 else 0.0)
+		var ring := []
+		for k in COLS.size():
+			var x: float = COLS[k][0]
+			var mid: float = COLS[k][1]
+			var y := y0 * (float(tops[k]) / (h + 1.6) if y0 > 0.0 else 1.0)
+			if mid > 0.9 and n > 9 and n < 16:
+				y = y0
+			var z := lerpf(q[1], q[2], mid) + float(gully[k]) * (1.0 - mid) + rng.randf_range(-0.045, 0.045) * (0.3 if n > 10 and n < 14 else 1.0)
+			if k == 0 or k == COLS.size() - 1:
+				z = -0.6
+			var p := Vector3(x + rng.randf_range(-0.05, 0.05), y + (rng.randf_range(-0.09, 0.09) if n > 1 and n < 11 else 0.0), z)
+			var col: Color = Boxes.dark(Rocks.LAYERS[q[3]], float(q[4]) * rng.randf_range(0.95, 1.05))
+			# wet behind the fall, beside it less and less, and all along the foot
+			var damp := clampf(1.9 - absf(x) * 0.95, 0.0, 1.0) * smoothstep(h + 0.6, h - 0.1, y)
+			damp = maxf(damp, smoothstep(2.6, 0.5, y) * 0.95)
+			var dark := Color(col.r * 0.46, col.g * 0.47, col.b * 0.5)
+			dark = dark.lerp(Color(0.2, 0.21, 0.12), 0.35 * smoothstep(2.4, 0.3, y))   # (moss low down)
+			ring.append([p, col.lerp(dark, damp)])
+		var top_r: float = tops[COLS.size() - 2]
+		for e: Array in [[1.0, top_r], [-1.0, float(tops[1])]]:
+			ring.append([Vector3(e[0] * 1.0, minf(y0, float(e[1])) if n < 16 else h + 1.1, -1.35), Boxes.dark(Rocks.LAYERS[q[3]], 0.9)])
+		rings.append(ring)
+	var m := (rings[0] as Array).size()
+	for n in rings.size() - 1:
+		for k in m:
+			var j := (k + 1) % m
+			var a: Array = rings[n][k]
+			var b: Array = rings[n + 1][k]
+			var c: Array = rings[n + 1][j]
+			var d: Array = rings[n][j]
+			s.quad(a[0], b[0], c[0], d[0], a[1], b[1], c[1], d[1], bend[k], bend[j])
+	var last: Array = rings[rings.size() - 1]
+	var hub := Vector3(0.05, h + 1.72, -0.75)
+	for k in m:
+		s.tri(hub, last[k][0], last[(k + 1) % m][0], Rocks.DUST, last[k][1], last[(k + 1) % m][1])
+	_put(bx, s, Transform3D(basis, foot), Boxes.ROCK)
+
+
+## Loose triangles, moved by xf and lifted like everything else, into the level's mesh.
+static func _put(bx: ChunkBoxes, s: Rocks.Soup, xf: Transform3D, mat: int) -> void:
+	var out := Rocks.Soup.new()
+	xf.origin.y += bx.lift
+	out.stamp(s, xf)
+	out.put(bx._tile(xf.origin), mat)
+
+
+static func _stone(bx: ChunkBoxes, rng: RandomNumberGenerator, pos: Vector3, s: float, col: Color) -> void:
+	var r := Vector3(s * rng.randf_range(0.5, 0.7), s * rng.randf_range(0.34, 0.48), s * 0.5)
+	var c := _shade(rng, col, 0.8, 1.1)
+	if s > 0.3:
+		bx.add_blob(pos + Vector3(0, r.y * 0.45, 0), r * 2.0, c, Boxes.STONE, rng.randi() % 9999, 0.13)
+		return
+	var soup := Rocks.Soup.new()
+	Rocks.stone(soup, Vector3.ZERO, r, c, rng)
+	_put(bx, soup, Transform3D(Basis.IDENTITY, pos + Vector3(0, r.y * 0.4, 0)), Boxes.STONE)
+
+
+## A clump of reeds: bent blades, and a cattail or two standing over them.
+static func _reeds(bx: ChunkBoxes, rng: RandomNumberGenerator, pos: Vector3) -> void:
+	var soup := Rocks.Soup.new()
+	for k in rng.randi_range(6, 9):
+		var hh := rng.randf_range(0.4, 0.95)
+		var a := rng.randf() * TAU
+		var out := Vector3(cos(a), 0, sin(a))
+		var o := out * rng.randf_range(0.02, 0.14)
+		var bow := rng.randf_range(0.05, 0.3) * hh
+		var col := _shade(rng, Color(0.4, 0.5, 0.23).lerp(Color(0.64, 0.58, 0.32), rng.randf()), 0.8, 1.05)
+		Rocks.twig(soup, [o - Vector3(0, 0.08, 0), o + out * bow * 0.3 + Vector3.UP * hh * 0.55, o + out * bow + Vector3.UP * hh], 0.02, 0.004, col)
+	for k in rng.randi_range(1, 2):
+		var a := rng.randf() * TAU
+		var foot := Vector3(cos(a), 0, sin(a)) * 0.06
+		var tip := foot * 2.0 + Vector3.UP * rng.randf_range(0.95, 1.25)
+		Rocks.twig(soup, [foot - Vector3(0, 0.08, 0), tip], 0.011, 0.007, Color(0.5, 0.5, 0.27))
+		bx.add_loft(Boxes.rod(pos + tip - Vector3(0, 0.2, 0), pos + tip - Vector3(0, 0.03, 0), 0.026, 0.024, Color(0.33, 0.19, 0.1), Boxes.PLANT, 6))
+	_put(bx, soup, Transform3D(Basis.IDENTITY, pos), Boxes.PLANT)
 
 static func _mesh(root: Node3D, m: ArrayMesh, part: int, prio: int, impact: Vector3, margin := 1.0) -> void:
 	if m == null:

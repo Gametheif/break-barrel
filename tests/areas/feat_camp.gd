@@ -5,6 +5,7 @@ extends RefCounted
 
 const FC := preload("res://scripts/feat_camp.gd")
 const TT := preload("res://tests/areas/feat_train.gd")   # its helpers
+const FW := preload("res://tests/areas/feat_waterfall.gd")   # weigh()
 
 
 func tests(t, m, p) -> void:
@@ -40,6 +41,7 @@ func tests(t, m, p) -> void:
 		print("  (no camp in this canyon: run with --seed=N --features=camp for the build checks)")
 		return
 	print("INFO camp seed %d: rect %s side %d head %d outlaws %d" % [G.level.map_seed, d.rect, d.side, d.head, d.outlaws])
+	FW.weigh(t, "camp", d)
 	TT.planes(t, d)
 	var base := TT.ground(d.edge)
 	# in from the road, up to the fire, round its open side and out again
@@ -80,6 +82,7 @@ func shots(t, m, p, path: String) -> void:
 	var hz := (d.rect as Rect2i).size.y / 2.0
 	var f: Vector3 = o.affine_inverse() * (d.fire as Vector3)
 	f.y = 0.0
+	G.hud.visible = false
 	ModMenu.fly = true
 	for v in [
 			["road", Vector3(hx + 3.0, 0.6, 0.5), Vector3(-0.5, 0.8, 0)],
@@ -87,6 +90,10 @@ func shots(t, m, p, path: String) -> void:
 			["fire", f + Vector3(1.7, -0.4, -0.7), f + Vector3(0, 0.55, 0)],
 			["wagon", Vector3(hx - 1.6, 0.0, -hz + 1.9), Vector3(-hx + 1.2, 1.2, 0.4)],
 			["tail", Vector3(-hx + 2.3, 0.0, hz - 0.9), Vector3(-hx + 1.2, 1.2, 0.8)],
+			["bed", f + Vector3(0.9, 0.2, 0.2), Vector3(hx - 0.8, 0.0, f.z + 1.0)],
+			["front", Vector3(-hx + 2.6, 0.1, -2.6), Vector3(-hx + 1.2, 1.2, -0.6)],
+			["stores", Vector3(-hx + 2.6, 0.0, hz - 1.9), Vector3(-hx + 0.8, 0.5, hz - 0.5)],
+			["rifles", Vector3(hx - 3.0, -0.2, hz - 2.3), Vector3(hx - 2.55, 0.6, hz - 0.55)],
 			["tents", Vector3(0.6, 0.1, -0.9), Vector3(hx - 1.8, 0.7, hz - 1.4)]]:
 		TT.look(p, o * (v[1] as Vector3) + base, o * (v[2] as Vector3) + base, o * Vector3(minf(v[1].x, hx - 0.5), v[1].y, v[1].z) + base)
 		await t._snap(path, "camp_" + v[0], func(): pass, 12)
@@ -96,4 +103,5 @@ func shots(t, m, p, path: String) -> void:
 	TT.look(p, o * Vector3(hx + 2.5, 1.0, -1.0) + base, o * Vector3(-0.3, 0.7, 0) + base, o * Vector3(hx - 0.2, 1.0, -1.0) + base)
 	await t._snap(path, "camp_gang", func(): pass, 20)
 	ModMenu.fly = false
+	G.hud.visible = true
 	t._clear(m)
