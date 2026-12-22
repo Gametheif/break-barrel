@@ -101,6 +101,8 @@ func reset(pos: Vector3) -> void:
 	for i in guns.size():
 		guns[i].ammo = Guns.LIST[i].mag
 		guns[i].cool = 0.0
+		guns[i].hides = {}
+		guns[i].sucking = 0
 		if guns[i].reload > 0.0:
 			views[i].finish(guns[i], true)
 		guns[i].reload = 0.0
@@ -146,7 +148,7 @@ func _unhandled_input(e: InputEvent) -> void:
 	elif e is InputEventKey and e.is_pressed() and not e.is_echo():
 		var k := (e as InputEventKey).physical_keycode
 		match k:
-			KEY_1, KEY_2, KEY_3, KEY_4, KEY_5: select(k - KEY_1)
+			KEY_1, KEY_2, KEY_3, KEY_4, KEY_5, KEY_6: select(k - KEY_1)
 			KEY_X: select(prev_gun)
 			KEY_R: start_reload()
 			KEY_Q: try_parry()
@@ -235,6 +237,8 @@ func _process(delta: float) -> void:
 		start_reload()
 	if firing:
 		fire()
+	if g.get("vacuum", false) and Engine.get_process_frames() % 20 == 0:
+		Flay.ready_one()
 	_animate_viewmodel(delta, real, g, s)
 	var sh := G.trauma * G.trauma
 	var t := G.time
@@ -300,7 +304,7 @@ func select(i: int) -> void:
 
 func start_reload() -> void:
 	var s: Dictionary = guns[cur]
-	if s.reload > 0.0 or s.ammo >= Guns.LIST[cur].mag or switch_t > 0.0:
+	if s.reload > 0.0 or s.ammo >= Guns.LIST[cur].mag or switch_t > 0.0 or s.get("sucking", 0) > 0:
 		return
 	s.rtot = (views[cur] as BreakAction).plan(s)
 	s.reload = s.rtot
@@ -330,6 +334,9 @@ func fire() -> void:
 	var u := cb.y
 	var eye := cam.global_position
 	var muzzle := eye + f * 0.7 + r * 0.17 - u * 0.14
+	if g.get("vacuum", false):
+		_vacuum(g, s, chamber, eye, f)
+		return
 	flash_t = 0.05
 	Fx.flash(muzzle, Color(1.0, 0.75, 0.4), 2.2, 7.0, 0.06)
 	G.shake(g.shake)
@@ -402,6 +409,63 @@ func fire() -> void:
 		sw.setup_cone(muzzle, f, 12.0, 32.0, 24.0)
 		G.main.add_child(sw)
 		fov_kick = 7.0
+
+
+## The Skinner: no lead and no flash. Air rushes into the barrel, and whoever you point it at loses clothes and skin to it
+## (Cowboy.flay, Flay): they fly into this barrel and stay there until the reload throws them out.
+func _vacuum(g: Dictionary, s: Dictionary, chamber: int, eye: Vector3, f: Vector3) -> void:
+	var view: BreakAction = views[cur]
+	var mouth := func() -> Vector3: return view.global_transform * view.muzzle_of(chamber)
+	G.shake(g.shake)
+	punch += g.kick
+	fov_kick = -5.0
+	var at: Vector3 = mouth.call()
+	var c := _vacuum_target(eye, f)
+	var far := eye.distance_to(c.center()) if c else 7.0
+	# dust and air drawn in from all round the line of the shot
+	for k in 5:
+		var from := eye + f * minf(far, 9.0) * randf_range(0.35, 1.0) + Vector3(randf_range(-1, 1), randf_range(-0.8, 0.8), randf_range(-1, 1)) * 0.9
+		var to := at - from
+		Fx.burst(from, 3, Color(0.8, 0.7, 0.55, 0.16), to.length() * 2.2, 0.4, 0.05, {"dir": to.normalized(), "spread": 3.0, "grav": 0.0, "radius": 0.3})
+	for k in 3:
+		Fx.air_trail(eye + f * minf(far, 12.0) + Vector3(randf_range(-0.5, 0.5), randf_range(-0.5, 0.5), randf_range(-0.5, 0.5)), at, 0.5)
+	if c == null:
+		return
+	var hides: Dictionary = s.get_or_add("hides", {})
+	s.sucking = int(s.get("sucking", 0)) + 1
+	Sfx.play("flay")
+	Fx.blood(c.center(), (at - c.center()).normalized() + Vector3.UP * 0.15, 26, 6.0, 40.0, 0.8)
+	Flay.strip(c, mouth, func(hide: Dictionary) -> void:
+		hides[chamber] = hide
+		s.sucking = maxi(int(s.sucking) - 1, 0)
+		s.recoil = maxf(float(s.recoil), 0.35)      # the gun jerks as it swallows
+		Sfx.play("thunk", 0.8))
+	c.flay(at)
+
+
+## The outlaw the Skinner is pointed at: the one nearest the crosshair within a narrow cone, with nothing solid between.
+func _vacuum_target(eye: Vector3, f: Vector3) -> Cowboy:
+	var near := []
+	for c: Cowboy in G.cowboys():
+		if not c.can_flay():
+			continue
+		var to := c.center() - eye
+		var along := to.dot(f)
+		if along < 0.2 or along > 32.0:
+			continue
+		# how far the line of sight passes from its body: an upright one is tall
+		var off := to - f * along
+		off.y = signf(off.y) * maxf(absf(off.y) - 0.7 * c.s, 0.0) if c.rag == null else off.y
+		var room := 0.32 + along * 0.055
+		if off.length() < room:
+			near.append([off.length() / room, c])
+	near.sort_custom(func(a: Array, b: Array) -> bool: return a[0] < b[0])
+	for e: Array in near:
+		for y: float in [0.0, 0.5]:      # its middle, or its head over cover
+			var p: Vector3 = (e[1] as Cowboy).center() + Vector3.UP * y * (e[1] as Cowboy).s
+			if not G.shot_ray(eye, p, G.L_WORLD | G.L_PROP):
+				return e[1]
+	return null
 
 
 # ---------------------------------------------------------------- parry & kick

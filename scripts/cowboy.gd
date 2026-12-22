@@ -166,6 +166,7 @@ static var vo_cache := {}
 const FALL_DROP := 2.0             # ground this far (m) under where it last stood: it is falling off something
 var vox: CharacterVoice            # plays through vox_p; both move to the ragdoll when it dies
 var vox_p: AudioStreamPlayer3D
+var skinned := false               # the Skinner has been at it (flay)
 var burn_voice := "fire"           # this burn's scream: one action, so calling it again never cuts it off
 var floor_y := NAN                 # height it last stood at
 var fell := false                  # has screamed for this fall
@@ -734,7 +735,17 @@ func die(imp: Vector3, parried := false) -> void:
 func ignite() -> void:
 	if dead or burn_t > 0.0:
 		return
-	burn_t = randf_range(2.8, 3.8) + minf(oil * 2e5, 1.0)
+	_agony(minf(oil * 2e5, 1.0))
+	Sfx.play("ignite", _vol())
+	flames = _flame_fx(Vector3(0.22, 0.75, 0.14) * s)
+	add_child(flames)
+	flames.position = Vector3.UP * 0.95 * s
+	flames.emitting = true
+
+
+## The end of it, on fire or without its skin: a few seconds of running about, screaming and flailing.
+func _agony(more := 0.0) -> void:
+	burn_t = randf_range(2.8, 3.8) + more
 	burn_dps = maxf(hp, 1.0) / burn_t
 	burn_anim = 0.0
 	panic = false
@@ -743,11 +754,40 @@ func ignite() -> void:
 	_release()
 	crouch_want = 0.0
 	act = null
-	Sfx.play("ignite", _vol())
-	flames = _flame_fx(Vector3(0.22, 0.75, 0.14) * s)
-	add_child(flames)
-	flames.position = Vector3.UP * 0.95 * s
-	flames.emitting = true
+
+
+## The Skinner's shot: clothes, hat and skin are gone at once (flay.gd shows them being torn off) and it dies of it
+## as if it burnt. gun: where they fly to. False: there is nothing to take.
+func flay(gun: Vector3) -> bool:
+	if not can_flay():
+		return false
+	skinned = true
+	var to := (gun - center()).normalized()
+	if has_method("knock_off"):       # a guard's plates go first
+		for z: String in get("armour").keys():
+			call("knock_off", z, to)
+	var hat: MeshInstance3D = rag.hat_mi if rag else hat_mi
+	if hat and hat.visible and hat.mesh:
+		Fx.loose_hat(hat.mesh, hat.global_transform, to * 2.2 + Vector3.UP * 3.0)
+		hat.visible = false
+	var bare := Flay.muscle(Flay.kind_of(self)).duplicate()
+	bare.gun = meshes.gun
+	bare.hat = null
+	meshes = bare
+	for n: String in bones:
+		((bones[n] as Node3D).get_child(0) as MeshInstance3D).mesh = bare[Skel.mesh_key(n)]
+		if rag and rag.part.has(n):
+			var mi: MeshInstance3D = (rag.part[n] as Node3D).get_child(0)
+			mi.mesh = bare[Skel.mesh_key(n)]
+			if n.begins_with("shin"):
+				(mi.get_child(0) as MeshInstance3D).mesh = bare.foot
+	if burn_t <= 0.0:
+		_agony()
+	return true
+
+
+func can_flay() -> bool:
+	return not dead and not skinned and (rag != null or collision_layer != 0)   # (the last: a zombie still in its grave)
 
 
 ## A lit match touched it: an oily outlaw goes up; a dry one just gets a small burn.
@@ -773,8 +813,11 @@ func _burn(delta: float) -> void:
 	burn_tick -= delta
 	if burn_tick <= 0.0:
 		burn_tick = 0.2
-		Fire.sim().ignite_at(global_position + Vector3.UP * 0.1, 0.5)   # oil it runs through goes up
-		for c in G.cowboys():
+		if skinned:
+			Fx.blood(center() + Vector3(randf_range(-0.2, 0.2), randf_range(-0.5, 0.3), randf_range(-0.2, 0.2)) * s, Vector3.DOWN, 2, 1.2, 70.0, 0.0)
+		if flames:
+			Fire.sim().ignite_at(global_position + Vector3.UP * 0.1, 0.5)   # oil it runs through goes up
+		for c in (G.cowboys() if flames else []):
 			if c != self and c.burn_t <= 0.0 and c.global_position.distance_to(global_position) < 0.9:
 				c.ignite()
 	if hp <= 0.0 or burn_t <= 0.0:
@@ -1943,7 +1986,7 @@ func _process(delta: float) -> void:
 		if stagger(blast_dir):
 			return
 	blast = 0.0
-	if burn_t > 0.0:   # charring as it burns
+	if burn_t > 0.0 and flames:   # charring as it burns
 		var ch := clampf(burn_anim / 3.0, 0.0, 0.8)
 		for m in mis:
 			m.set_instance_shader_parameter("tint", Color(0.04, 0.03, 0.025, ch))

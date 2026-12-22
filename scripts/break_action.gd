@@ -181,6 +181,7 @@ func events(s: Dictionary, t0: float, t1: float) -> void:
 		for i in (s.ch as Array).size():
 			if int(s.ch[i]) == 2:
 				_throw_hull(i, n)
+				Flay.spit(s, i, (chamber_shells[i] as Node3D).global_position)   # (the Skinner: what it tore off comes out too)
 				s.ch[i] = 0
 				n += 1
 		if n > 0:

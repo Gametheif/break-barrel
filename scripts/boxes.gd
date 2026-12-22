@@ -25,6 +25,7 @@ const OLDWOOD := 19    # weathered timber, the grain along the longest side
 const PLASTER := 20
 const STONE := 21      # loose rock and boulders
 const PLANT := 22
+const MUSCLE := 23      # raw flesh, the fibres running up and down (flay.gd)
 
 const HARD := [SIDING, ADOBE, SAND, SHINGLES, ROCK, 11, 12]   # walls and ground meet flush: their edges stay sharp
 const ROUND := 0.22    # how much of a box's thinnest side its rounded edge takes ...
