@@ -1,5 +1,5 @@
 class_name Player extends CharacterBody3D
-## First-person cowboy: movement, the four shotguns, parry (right-click / E) and kick (F).
+## First-person cowboy: movement, the four shotguns, parry (right-click / Q) and kick (F).
 
 const EYE := 1.6
 const SPEED := 4.8
@@ -140,13 +140,15 @@ func _unhandled_input(e: InputEvent) -> void:
 			MOUSE_BUTTON_WHEEL_DOWN:
 				if b.pressed:
 					select((cur + 1) % Guns.LIST.size())
+	elif e is InputEventKey and (e as InputEventKey).physical_keycode == KEY_E:   # shoots like the left button: hold to keep firing
+		firing = e.is_pressed()
 	elif e is InputEventKey and e.is_pressed() and not e.is_echo():
 		var k := (e as InputEventKey).physical_keycode
 		match k:
 			KEY_1, KEY_2, KEY_3, KEY_4, KEY_5: select(k - KEY_1)
-			KEY_Q: select(prev_gun)
+			KEY_X: select(prev_gun)
 			KEY_R: start_reload()
-			KEY_E: try_parry()
+			KEY_Q: try_parry()
 			KEY_F, KEY_V: kick()
 			KEY_ESCAPE: G.main.pause()
 

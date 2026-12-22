@@ -238,7 +238,7 @@ func _sections() -> void:
 			if m.sec == k:
 				pending.append({"t": 0.8 + n * 0.35, "type": m.type, "pos": m.pos, "sec": k, "roof": m.roof, "swirl": false})
 				n += 1
-		var tip := " · right-click as the ring closes to parry · F to kick" if k == 0 else ""
+		var tip := " · Q as the ring closes to parry · F to kick" if k == 0 else ""
 		G.hud.show_banner(String(Level.SECTIONS[k][0]).to_upper(), "%d outlaws%s" % [n, tip], 4.5 if k == 0 else 2.6)
 		Sfx.play("wave")
 	for k in Level.SECTIONS.size():

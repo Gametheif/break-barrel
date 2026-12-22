@@ -10,6 +10,22 @@ func _menu(m) -> ModMenu:
 
 
 func tests(t, m, p) -> void:
+	# E shoots (while held), Q parries, X takes the last gun
+	var press := func(k: Key, down: bool) -> void:
+		var ev := InputEventKey.new()
+		ev.physical_keycode = k
+		ev.pressed = down
+		p._unhandled_input(ev)
+	p.parry_t = 0.0
+	p.firing = false
+	press.call(KEY_E, true)
+	var on: bool = p.firing and p.parry_t <= 0.0
+	press.call(KEY_E, false)
+	var off: bool = not p.firing
+	await t.frames(60)
+	press.call(KEY_Q, true)
+	t.check("keys_e_shoots_q_parries", on and off and p.parry_t > 0.0, "E down=%s up=%s parry=%.2f state=%s" % [on, off, p.parry_t, G.state])
+	await t.frames(60)
 	var mm := _menu(m)
 	t.check("mod_menu_exists", mm != null)
 	if mm == null:

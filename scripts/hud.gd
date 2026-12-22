@@ -49,7 +49,7 @@ func _ready() -> void:
 	top = _label(20, Color.WHITE, true)
 	obj = _label(13, Color(1, 1, 1, 0.75))
 	hints = _label(12, Color(0.75, 1.0, 1.0, 0.85))
-	hints.text = "RIGHT-CLICK  raise the pan when the ring closes\nF  kick barrels, crates & outlaws"
+	hints.text = "Q  raise the pan when the ring closes\nF  kick barrels, crates & outlaws"
 	hp_bar = HealthBar.new(west)
 	add_child(hp_bar)
 	wname = _label(26, Color.WHITE, true)
@@ -133,11 +133,11 @@ func _build_overlay() -> void:
 	o_msg.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	o_msg.custom_minimum_size.x = 640
 	var keys := _label(14, Color(0.98, 0.93, 0.82, 0.9), false, vb)
-	keys.text = "WASD move · Shift sprint · Space jump · Mouse look · hold Left Mouse to fire\n" \
-		+ "Right-click / E  PARRY: when an outlaw's gun flashes a ring closes on your crosshair; parry as it closes to send the bullet back\n" \
+	keys.text = "WASD move · Shift sprint · Space jump · Mouse look · hold E or Left Mouse to fire\n" \
+		+ "Q / Right-click  PARRY: when an outlaw's gun flashes a ring closes on your crosshair; parry as it closes to send the bullet back\n" \
 		+ "F  KICK: send barrels flying into outlaws (they ragdoll), smash crates, boot outlaws\n" \
 		+ "Red barrels explode when shot, kicked hard, or caught in a blast\n" \
-		+ "1-5 / wheel  Quad Barrel · Coach Gun · Tremor Single · Cinder Burst · Kindling Coach · R reload · Esc pause"
+		+ "1-5 / wheel  Quad Barrel · Coach Gun · Tremor Single · Cinder Burst · Kindling Coach · X last gun · R reload · Esc pause"
 	keys.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	keys.custom_minimum_size.x = 640
 	o_go = _label(16, Color(1.0, 0.81, 0.5), false, vb)
