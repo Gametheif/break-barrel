@@ -228,6 +228,9 @@ func tests(t, m, p) -> void:
 	var at := _spot()
 	p.reset(at + Vector3(0, 0, 11))
 	await t.frames(20)
+	for b: Node3D in t.get_tree().get_nodes_in_group("barrels"):   # (a body thrown against a powder barrel sets it off)
+		if b.global_position.distance_to(at) < 12.0:
+			b.queue_free()
 	if not "--deaths" in OS.get_cmdline_user_args():
 		if not "--blasts" in OS.get_cmdline_user_args():   # (--pain --blasts: only the real guns' blasts)
 			await _pain(t, m, at)

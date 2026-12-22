@@ -220,7 +220,9 @@ func jerk(dir: Vector3) -> void:
 		return
 	var d := Vector3(dir.x, 0, dir.z).normalized()
 	var w: RagPart = part[wound]
-	w.linear_velocity += d * (4.0 if wound.begins_with("arm") or wound.begins_with("fore") else (2.5 if _leg_hurt() else 1.2))
+	w.linear_velocity += d * (3.0 if wound.begins_with("arm") or wound.begins_with("fore") else (2.5 if _leg_hurt() else 1.2))
+	if (wound.begins_with("arm") or wound.begins_with("fore")) and not numb:   # (time to get the other hand round it)
+		hold = maxf(hold, 1.4)
 	if _leg_hurt() and not numb:
 		hold = maxf(hold, knee_t + 0.4)
 
