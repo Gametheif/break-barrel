@@ -278,6 +278,19 @@ func _point(p: Vector3, n: Vector3, col: Color, uv: Vector2) -> void:
 	C.append(col)
 	U.append(uv)
 
+## Loose triangles (three points each, already wound) of one material: see rocks.gd.
+func add_raw(p: PackedVector3Array, n: PackedVector3Array, c: PackedColorArray, mat: int) -> void:
+	var base := P.size()
+	P.append_array(p)
+	N.append_array(n)
+	C.append_array(c)
+	var uv := PackedVector2Array()
+	uv.resize(p.size())
+	uv.fill(Vector2(mat * 10 + 0.5, 0.5))
+	U.append_array(uv)
+	I.append_array(PackedInt32Array(range(base, base + p.size())))
+
+
 func add_loft(e: Array, xf := Transform3D.IDENTITY) -> void:
 	var rings: Array = e[3]
 	var n: int = e[7]
