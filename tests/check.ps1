@@ -41,7 +41,7 @@ $groups = @(     # (the slowest first)
 # a test file no group mentions gets a group of its own, which depends on everything
 foreach ($f in Get-ChildItem tests/areas/*.gd) {
     $n = $f.BaseName
-    if ($n -notlike '_*' -and -not ($groups | Where-Object { $_[1] -match "--area=(\S+,)?$n(,|$)" })) { $groups += , @($n, "$T --area=$n", '\w+', '', 120) }
+    if ($n -notlike '_*' -and -not ($groups | Where-Object { $_[1] -match ("--area=(\S+,)?" + $n + "(,| |$)") })) { $groups += , @($n, "$T --area=$n", '\w+', '', 120) }
 }
 
 # every file that can matter, with the hash of its contents
