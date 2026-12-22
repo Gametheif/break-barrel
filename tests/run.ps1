@@ -1,6 +1,6 @@
 param([string[]]$GodotArgs, [int]$Timeout = 60)
 # Runs the Godot console exe with a hard timeout (a GDScript error makes Godot hang instead of exiting).
-$g = "$env:LOCALAPPDATA\Microsoft\WinGet\Packages\GodotEngine.GodotEngine_Microsoft.Winget.Source_8wekyb3d8bbwe\Godot_v4.8-stable_win64_console.exe"
+. "$PSScriptRoot\godot.ps1"; $g = Find-Godot
 # Debug runs are silent (dummy audio driver) and open their window in the middle of the main screen (Godot's default).
 # A fresh checkout (e.g. a new git worktree for a parallel agent) has no .godot cache yet, so the
 # class_name scripts would not resolve: import once first.
