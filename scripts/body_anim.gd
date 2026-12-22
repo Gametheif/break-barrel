@@ -96,6 +96,8 @@ var pain_v := Vector3.ZERO
 var buckle := PackedFloat32Array([0.0, 0.0])     # seconds left, per knee
 var wound_t := 9.0
 var wound_len := 0.0
+var hurting := 0.0                            # 0 .. 1: bent over the wound
+var rw := 0.0                                 # the gun hand: 1 on a wounded left arm
 var wound_on := CHEST
 var wound_at := Vector3.ZERO                  # in that bone
 var lw := 0.0                                 # left hand: 0 swings .. 1 at its place (gun, wound, knee)
@@ -151,6 +153,8 @@ func reset() -> void:
 	buckle[1] = 0.0
 	pain_t = 9.0
 	wound_t = 9.0
+	hurting = 0.0
+	rw = 0.0
 	got = 0.0
 	got_most = 0.0
 	got_at = Vector3.INF
@@ -265,6 +269,13 @@ func _motion(delta: float) -> void:
 	vel0 = v
 	a = Vector3(a.x * cy - a.z * sy, 0, a.x * sy + a.z * cy)
 	acc = acc.lerp(a.limit_length(25.0), minf(1.0, delta * 7.0))
+	if near and acc.length_squared() > 2.0:   # its own weight: head and arms lag when it sets off, stops or turns
+		var pull := Vector3.UP.cross(acc) * delta
+		chv -= pull * 1.2
+		nkv -= pull * 1.6
+		alv -= pull * 2.6
+		arv -= pull * 2.6
+		ringing = true
 	aw += ((1.0 if aims or (c.recoil > 0.6 and c.up_t <= 0.0) else 0.0) - aw) * minf(1.0, delta * 14.0)
 
 
@@ -302,6 +313,20 @@ func _torso(delta: float) -> void:
 			hip.x += 0.05 * sd * b
 			pel.z -= 0.22 * sd * b
 			che.x -= 0.14 * b
+	hurting = move_toward(hurting, 1.0 if wound_t < 9.0 else 0.0, delta * 3.0)
+	if hurting > 0.0:   # bent over the wound, breathing hard; a hurt leg gives at every step
+		var e := hurting * (1.0 - 0.7 * aw)
+		var legs := wound_on == LEG_L or wound_on == LEG_R
+		var fold := 0.6 if legs or wound_on == PELVIS else 0.42
+		che.x -= (fold + sin(clock * 10.0) * 0.035) * e
+		pel.x -= fold * 0.3 * e
+		hip.y -= 0.05 * e
+		hip.z += 0.06 * e
+		if legs:
+			var sd := -1.0 if wound_on == LEG_L else 1.0
+			var on_it := maxf(0.0, -mid * sd) * w
+			hip.y -= (0.05 + 0.07 * on_it) * e
+			pel.z -= 0.13 * sd * on_it * e
 	_style()
 	var knock := ch
 	if pain_t < 1.7:
@@ -573,6 +598,11 @@ func _arms(delta: float) -> void:
 			var th := _turn(ar)
 			a = th * a
 			f = _turn(ar * 1.5) * f
+		rw = move_toward(rw, 1.0 if wound_t > CLUTCH_IN and wound_t < 9.0 and wound_on == ARM_L and not aims else 0.0, delta * 6.0)
+		if rw > 0.0:   # the gun hand across the chest to the other arm
+			_reach(sr, chest_at + cq * Vector3(-0.2, 0.14, -0.16), Vector3(0.3, -0.7, -0.8))
+			a = a.slerp(ik_a, rw)
+			f = f.slerp(ik_a * Quaternion(Vector3.RIGHT, ik_b), rw)
 		e = sr - a * Vector3(0, UPPER, 0)
 	if aw > 0.001:
 		# As it always was: from the gun shoulder, along arm_a. The arm is bent a little and a long gun sits nearer the
@@ -600,7 +630,9 @@ func _arms(delta: float) -> void:
 	if c.up_t > 0.0:
 		want = 1.0
 		lhand = hip + pq * Vector3(-0.1, HIP_AT.y, 0) + (pq * q[LEG_L]) * Vector3(0, -THIGH + 0.03, -0.12)
-	elif wound_t > CLUTCH_IN and wound_t < 9.0 and not (two and (aims or keep_hands)):
+	elif wound_on == ARM_L and wound_t < 9.0 and not (two and aims):   # that arm hangs
+		want = 0.0
+	elif wound_t > CLUTCH_IN and wound_t < 9.0 and not (two and aims):
 		want = 1.0
 		match wound_on:
 			CHEST:
@@ -722,13 +754,13 @@ func _ring(dmg: float, dir: Vector3, at: Vector3) -> void:
 	var bend := Vector3(-0.3, 0, 0.12 * signf(-p.x) if where != CHEST else rng.randf_range(-0.1, 0.1)) * k
 	pain_v = bend + Vector3(0, bend.length() * 0.5 * (1.0 if spin > 0.0 else -1.0), 0)
 	pain_t = 0.0
-	if at != Vector3.INF and where != ARM_L and c.gun_mi != null:
+	if at != Vector3.INF and c.gun_mi != null:
 		wound_on = where
 		wound_t = 0.0
-		wound_len = CLUTCH_IN + lerpf(1.2, 2.0, k)
+		wound_len = CLUTCH_IN + lerpf(2.0, 3.5, k)
 		if where == CHEST:
 			wound_at = Vector3(clampf(p.x, -0.13, 0.13), clampf(p.y - Skel.WAIST, -0.02, 0.25), -0.17)
-		elif where != HEAD:
+		elif where == LEG_L or where == LEG_R:
 			wound_at = Vector3(HIP_AT.x * (-1.0 if where == LEG_L else 1.0), -0.17, -0.12)
 
 
@@ -832,6 +864,56 @@ func lie(p: Dictionary, on_back: bool) -> void:
 	look = Vector2.ZERO
 	lw = 1.0
 	_write()
+
+
+## It stumbled as a ragdoll but kept its feet (bone -> global transform): goes on from that very pose.
+func take(p: Dictionary) -> void:
+	var c := cb
+	sy = sin(c.yaw)
+	cy = cos(c.yaw)
+	var back := Quaternion(Vector3.UP, -c.yaw)
+	var all: Array[Quaternion] = []
+	var i := 0
+	for b: String in Skel.BONES:
+		var above := all[UP_BONE[i]] if i > 0 else Quaternion.IDENTITY
+		var mine := (back * (p[b] as Transform3D).basis.orthonormalized().get_rotation_quaternion()).normalized() if p.has(b) else above
+		all.append(mine)
+		q[i] = (above.inverse() * mine).normalized()
+		i += 1
+	hip = _local((p.pelvis as Transform3D).origin - c.global_position) / c.s
+	shoulder_l = SHOULDER_AT * Vector3(-1, 1, 1)
+	neck_in = 0.0
+	flail = false
+	_write()
+	melt(0.45)
+
+
+## Goes on holding a wound the ragdoll had (Ragdoll.wound, wound_at in that part's space, not scaled).
+func nurse(bone: String, at: Vector3) -> void:
+	if cb.gun_mi == null:
+		return
+	wound_t = CLUTCH_IN
+	wound_len = rng.randf_range(2.0, 3.8)
+	hurting = 1.0
+	lw = 1.0
+	match bone:
+		"head":
+			wound_on = HEAD
+		"arm_l", "fore_l":
+			wound_on = ARM_L
+			lw = 0.0
+			rw = 1.0
+		"arm_r", "fore_r":
+			wound_on = ARM_R
+		"leg_l", "shin_l", "leg_r", "shin_r":
+			wound_on = LEG_L if bone.ends_with("_l") else LEG_R
+			wound_at = Vector3(HIP_AT.x * (-1.0 if wound_on == LEG_L else 1.0), -0.17, -0.12)
+		"pelvis":
+			wound_on = PELVIS
+			wound_at = Vector3(clampf(at.x, -0.12, 0.12), 0.04, -0.16)
+		_:
+			wound_on = CHEST
+			wound_at = Vector3(clampf(at.x, -0.13, 0.13), clampf(at.y + 0.18, -0.02, 0.25), -0.17)
 
 
 ## u: 0 lying as it fell .. 1 standing. The pose worked out for this frame (kneeling, then rising as the crouch

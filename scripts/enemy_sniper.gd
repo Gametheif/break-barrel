@@ -59,6 +59,14 @@ func _ready() -> void:
 
 # ---------------------------------------------------------------- braced: no knock-down, no parry kill
 
+func tumble() -> void:
+	pass
+
+
+func stagger(_dir: Vector3) -> bool:
+	return false   # (braced: it only flinches)
+
+
 func ragdoll(imp: Vector3) -> void:
 	if dead:
 		return

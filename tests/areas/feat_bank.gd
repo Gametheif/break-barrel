@@ -127,7 +127,7 @@ func _guard_tests(t, m, p) -> void:
 	await t.frames(3)
 	c.set_physics_process(false)   # stand still: the shots go where the plates are
 	c.cd = 99.0
-	t.check("guard_spawns", c.type == "guard" and c.armour.size() == 6 and not c.roof and c.hp == 60.0,
+	t.check("guard_spawns", c.type == "guard" and c.armour.size() == 6 and not c.roof and c.hp == 120.0,
 		"armour=%d hp=%s" % [c.armour.size(), c.hp])
 	var zones := {}
 	for z: String in c.armour:

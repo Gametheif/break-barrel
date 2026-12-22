@@ -179,6 +179,7 @@ func _aiming(t, m, p) -> void:
 func _hits(t, m) -> void:
 	# the chest: kicked one way at 3-6 rad/s, on its way back within 0.15 s, settled in the end; the outlaw itself unchanged
 	var c := _spawn(m, "brute", G.level.on_ground(base + Vector3(0, 0, -6)))
+	c.stagger_cd = 1000.0   # (the flinch only; the stumble is tested in ragdoll.gd)
 	_go(c, Vector3.ZERO, 30)
 	var q0: Quaternion = (c.bones.chest as Node3D).global_basis.get_rotation_quaternion()
 	var cd := c.cd
@@ -191,7 +192,7 @@ func _hits(t, m) -> void:
 	var clutch := 9.0
 	var kick := 0.0                          # (the snap alone, without the pain lean that follows it)
 	var kick_i := 0
-	for i in 200:
+	for i in 290:
 		_go(c, Vector3.ZERO, 1)
 		var a := absf(Skel.turn(q0, (c.bones.chest as Node3D).global_basis.get_rotation_quaternion()).length())
 		if c.body.ch.length() > kick:
@@ -207,7 +208,7 @@ func _hits(t, m) -> void:
 			var fist: Vector3 = (c.bones.fore_l as Node3D).global_transform * Vector3(0, -0.25, 0)
 			clutch = minf(clutch, fist.distance_to((c.bones.chest as Node3D).global_transform * Vector3(0.0, 0.18, -0.12)) / c.s)
 	t.check("body_hit_chest", speed > 2.0 and speed < 7.0 and top > 0.08 and kick_i >= 2 and kick_i <= 6 and was < 0.06 and c.hp == hp and c.cd == cd and c.velocity.length() < 0.01,
-		"%.1f rad/s, the snap turns back after %.2f s (%.2f rad); with the pain lean %.2f rad at %.2f s, %.3f rad left after 3.3 s" % [speed, (kick_i + 1) * DT, kick, top, (top_i + 1) * DT, was])
+		"%.1f rad/s, the snap turns back after %.2f s (%.2f rad); with the pain lean %.2f rad at %.2f s, %.3f rad left after 4.8 s" % [speed, (kick_i + 1) * DT, kick, top, (top_i + 1) * DT, was])
 	t.check("body_hit_clutch", clutch < 0.2, "free hand %.2f m from the wound" % clutch)
 	# a leg: that knee gives way
 	var hip0 := _joint(c, "pelvis").y
@@ -220,7 +221,7 @@ func _hits(t, m) -> void:
 		_go(c, Vector3.ZERO, 1)
 		low = minf(low, _joint(c, "pelvis").y)
 		bent = maxf(bent, _bend(c, "shin_l"))
-	_go(c, Vector3.ZERO, 120)
+	_go(c, Vector3.ZERO, 270)
 	t.check("body_hit_leg", hip0 - low > 0.07 and bent > k0 + 20.0 and absf(_joint(c, "pelvis").y - hip0) < 0.03, "hips drop %.2f m, knee %.0f -> %.0f deg" % [hip0 - low, k0, bent])
 	# while it aims, a hit doesn't turn the gun
 	c.set_physics_process(false)

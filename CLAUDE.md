@@ -72,6 +72,8 @@ Everything is created in code; `main.tscn` is just a Node3D with `scripts/main.g
   STAND (balances with real steps, holds the wound, kneels), FALL (hands to the ground, or whirling when thrown high), DOWN
   (writhes), LIMP. At most `Gfx.muscled` use their muscles at once, the rest just drop. Knees and elbows are limited hinges,
   the other joints pins with limits in `_limits()`. Tests and pictures: `--area=ragdoll` (add `--pics` with `--shot=` to skip the tests).
+  Living ones use it too: a solid hit makes them stumble and hold the wound (`Cowboy.stagger()`), and losing the ground makes
+  them flail and land softly (`Cowboy.tumble()`). `--pain` runs only those tests (or, with `--pics`, only their pictures).
   `barrel.gd`, `breakable.gd` (crates/barricades).
 - `projectile.gd` (Cinder Burst), `shockwave.gd`, `dust.gd` (MultiMesh dust), `fx.gd` (particles/tracers).
 - `fire.gd` (`Fire`): lamp oil wet patches + fuel in 0.5 m cells, spreading fire, burn damage.

@@ -14,9 +14,9 @@ class_name Cowboy extends CharacterBody3D
 ## screaming and flailing to cover about 10 m away, cowers a moment, then fights on.
 
 const TYPES := {
-	"gunslinger": {"s": 1.0, "hp": 35.0, "speed": 2.8, "range": Vector2(5, 11), "cd": Vector2(1.8, 3.2), "dmg": 10.0, "acc": 0.8, "bounty": 50, "gun": "revolver"},
-	"rifleman": {"s": 1.0, "hp": 30.0, "speed": 2.4, "range": Vector2(9, 18), "cd": Vector2(2.6, 4.0), "dmg": 18.0, "acc": 0.85, "bounty": 80, "gun": "rifle", "coat": true},
-	"brute": {"s": 1.25, "hp": 140.0, "speed": 2.0, "range": Vector2(3, 8), "cd": Vector2(2.2, 3.4), "dmg": 24.0, "acc": 0.9, "bounty": 150, "gun": "shotgun", "belly": true},
+	"gunslinger": {"s": 1.0, "hp": 70.0, "speed": 2.8, "range": Vector2(5, 11), "cd": Vector2(1.8, 3.2), "dmg": 10.0, "acc": 0.8, "bounty": 50, "gun": "revolver"},
+	"rifleman": {"s": 1.0, "hp": 60.0, "speed": 2.4, "range": Vector2(9, 18), "cd": Vector2(2.6, 4.0), "dmg": 18.0, "acc": 0.85, "bounty": 80, "gun": "rifle", "coat": true},
+	"brute": {"s": 1.25, "hp": 280.0, "speed": 2.0, "range": Vector2(3, 8), "cd": Vector2(2.2, 3.4), "dmg": 24.0, "acc": 0.9, "bounty": 150, "gun": "shotgun", "belly": true},
 }
 const SHIRTS := [Color(0.7, 0.22, 0.16), Color(0.3, 0.38, 0.62), Color(0.85, 0.78, 0.64), Color(0.38, 0.48, 0.32), Color(0.55, 0.3, 0.45), Color(0.78, 0.55, 0.25)]
 const VESTS := [Color(0.15, 0.12, 0.1), Color(0.42, 0.28, 0.16), Color(0.3, 0.3, 0.32), Color(0.5, 0.35, 0.22)]
@@ -51,7 +51,7 @@ static var glint_cyan: StandardMaterial3D
 var type := "gunslinger"
 var T: Dictionary
 var s := 1.0
-var hp := 35.0
+var hp := 70.0
 var sec := 0
 var roof := false             # rooftop riflemen hold their spot
 var dead := false
@@ -67,6 +67,7 @@ var leg_l: Node3D
 var leg_r: Node3D
 var arm_l: Node3D
 var arm_r: Node3D
+var stagger_cd := 0.0            # until the next hit can make it stumble again
 var last_at := Vector3.INF     # where the last bullet went in (INF: a blast), for the ragdoll
 var bones := {}           # bone name (Skel.BONES) -> Node3D; the limbs above are some of them
 var body: BodyAnim        # moves them (looks only)
@@ -165,6 +166,7 @@ var vox_p: AudioStreamPlayer3D
 var burn_voice := "fire"           # this burn's scream: one action, so calling it again never cuts it off
 var floor_y := NAN                 # height it last stood at
 var fell := false                  # has screamed for this fall
+var leapt := false                 # in the air by its own jump
 
 
 func setup(type_: String, sec_: int, roof_: bool) -> void:
@@ -434,9 +436,9 @@ func hurt(dmg: float, dir: Vector3, knock: float, head := false, at := Vector3.I
 
 func parry_hit(imp: Vector3) -> void:
 	flash = 0.2
-	all_dmg += minf(160.0, maxf(hp, 0.0))
+	all_dmg += minf(PARRY_DMG, maxf(hp, 0.0))
 	bleed(center(), imp, 40.0)
-	hp -= 160.0
+	hp -= PARRY_DMG
 	if hp <= 0.0:
 		die(imp, true)
 		G.hud.hitmark(true)
@@ -549,6 +551,21 @@ func _scream(action: String, delta: float) -> void:
 		_say(action)
 
 
+## Is it falling, with nothing under its feet for half a metre? (Not when it jumped, and not running down a slope.)
+func _tumbles() -> bool:
+	if velocity.y > -1.0 or leapt or rag != null or dead or is_nan(floor_y):
+		return false
+	var at := global_position + Vector3.UP * 0.2
+	return G.ray(at, at + Vector3.DOWN * (0.2 + 0.4 * s), WALLS).is_empty()
+
+
+## Lost the ground, if only for a short drop: arms and legs flail at once and it lands as a soft ragdoll.
+func tumble() -> void:
+	var v := velocity
+	_make_rag(Vector3.ZERO)
+	rag.tumble(v)
+
+
 ## Knocked or walked off a roof or tower: screams once, as soon as there is only a long drop under it.
 func _fall_check(at: Vector3) -> void:
 	if fell or is_nan(floor_y):
@@ -614,11 +631,24 @@ func ragdoll(imp: Vector3) -> void:
 	_make_rag(imp)
 
 
+## A bullet that hurts but doesn't kill: for a second or so its body is all physics (ragdoll.gd). It stumbles, holds the
+## place, and carries on if it kept its feet. False: it stays as it is (too many bodies using their muscles already).
+func stagger(dir: Vector3) -> bool:
+	if dead or rag or Ragdoll.active.size() >= Gfx.muscled:
+		return false
+	_make_rag(Vector3(dir.x, 0, dir.z).normalized() * 1.5)
+	rag.hold = randf_range(0.7, 1.3)
+	rag.kneel = false
+	stagger_cd = randf_range(2.6, 3.6)
+	return true
+
+
 func _make_rag(imp: Vector3) -> void:
 	rag = Ragdoll.new()
 	G.main.add_child(rag)
 	rag.setup(self, imp)
 	vis.visible = false
+	flash = 0.0
 	glint.visible = false
 	collision_layer = 0
 	collision_mask = 0
@@ -649,6 +679,8 @@ func stand_up(pos: Vector3) -> void:
 	G.dust.push(global_position, 1.2, 1.5, 1.0)
 
 
+const PARRY_DMG := 320.0          # a bullet sent back kills anyone but the sniper
+const STAGGER_DMG := 11.0         # a hit this hard (one frame's pellets together) makes it stumble and hold the wound
 const UP_FRONT := 0.9             # getting up off its front, off its back (s)
 const UP_BACK := 1.0
 
@@ -870,8 +902,12 @@ func _physics_process(delta: float) -> void:
 	if is_on_floor():
 		floor_y = global_position.y
 		fell = false
+		leapt = false
 	else:
 		_fall_check(global_position + Vector3.UP * 0.3)
+		if _tumbles():
+			tumble()
+			return
 	if is_on_floor() and not was_floor and vy < -6.0:
 		G.dust.push(global_position, 1.2, 1.5, 1.0)
 	var hs := Vector2(velocity.x, velocity.z).length()
@@ -942,6 +978,7 @@ func _headway(move: Vector3, hs: float, delta: float) -> void:
 	stuck = 0
 	if _low_ahead(move.normalized()):
 		velocity.y = 7.6
+		leapt = true
 		return
 	wander_t = 1.0
 	wander_a = randf() * TAU
@@ -1645,6 +1682,11 @@ func _process(delta: float) -> void:
 		ragdoll(Vector3(blast_dir.x, 0, blast_dir.z).normalized() * 7.0 + Vector3.UP * 3.5)
 		blast = 0.0
 		return
+	stagger_cd -= delta
+	if blast >= STAGGER_DMG and hp > 0.0 and stagger_cd <= 0.0 and burn_t <= 0.0 and up_t <= 0.0:
+		blast = 0.0
+		if stagger(blast_dir):
+			return
 	blast = 0.0
 	if burn_t > 0.0:   # charring as it burns
 		var ch := clampf(burn_anim / 3.0, 0.0, 0.8)

@@ -5,7 +5,7 @@ extends Cowboy
 ## (body shots less); bullets, kicks, blasts and fire all work on it as on any outlaw.
 ## Voice: the user's zombie recordings only (audio/vo/zombie: fire and grunt; it has no others).
 
-const STATS := {"s": 1.0, "hp": 60.0, "speed": 1.25, "range": Vector2(0, 1.5), "cd": Vector2(1.1, 1.6), "dmg": 14.0,
+const STATS := {"s": 1.0, "hp": 120.0, "speed": 1.25, "range": Vector2(0, 1.5), "cd": Vector2(1.1, 1.6), "dmg": 14.0,
 	"acc": 1.0, "bounty": 60, "gun": "revolver"}   # (gun: Cowboy builds a muzzle node from it; the zombie draws none)
 const RISE_R := 9.0          # you within this (flat) of its grave wakes it and the dead near it
 const RISE_T := 2.0          # seconds to climb out
@@ -171,6 +171,16 @@ func ragdoll(imp: Vector3) -> void:
 	super.ragdoll(imp)
 
 
+func stagger(dir: Vector3) -> bool:
+	if state != WALK:
+		return false
+	atk_t = 0.0
+	if not super.stagger(dir):
+		return false
+	rag.numb = true   # the dead stumble but feel nothing
+	return true
+
+
 func launch(v: Vector3) -> void:
 	if state != WALK:
 		return
@@ -272,6 +282,13 @@ func _physics_process(delta: float) -> void:
 	velocity.z = lerpf(velocity.z, move.z * sp, a)
 	velocity.y -= 22.0 * delta
 	move_and_slide()
+	if is_on_floor():
+		floor_y = global_position.y
+		leapt = false
+	elif _tumbles():
+		tumble()
+		rag.numb = true
+		return
 	# really stuck (no headway for 2 s) against something low (a headstone, the fence, a crate): heave itself over it
 	if is_on_wall() and is_on_floor() and move != Vector3.ZERO and atk_t <= 0.0 and Vector2(velocity.x, velocity.z).length() < 0.35:
 		stuck_t += delta
@@ -280,6 +297,7 @@ func _physics_process(delta: float) -> void:
 			side = -side
 			if _low_ahead(move.normalized()):
 				velocity.y = 6.2
+				leapt = true
 	else:
 		stuck_t = maxf(0.0, stuck_t - delta)
 	var hs := Vector2(velocity.x, velocity.z).length()

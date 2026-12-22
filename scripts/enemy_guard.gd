@@ -10,7 +10,7 @@ extends Cowboy
 ## Blasts, burning and kicks (hurt() directly) go round the armour. Plates still on stay on the ragdoll;
 ## the helmet comes off when it dies.
 
-const STATS := {"s": 1.08, "hp": 60.0, "speed": 2.2, "range": Vector2(3.5, 9.0), "cd": Vector2(2.0, 3.2), "dmg": 16.0,
+const STATS := {"s": 1.08, "hp": 120.0, "speed": 2.2, "range": Vector2(3.5, 9.0), "cd": Vector2(2.0, 3.2), "dmg": 16.0,
 		"acc": 0.85, "bounty": 140, "gun": "shotgun"}
 ## piece -> [body part, armour hp, bone it rides on, centre in the space of that bone's mesh (Skel.mesh_at)]
 const PIECES := {

@@ -93,7 +93,7 @@ func _ready() -> void:
 		await frames(1)
 		if c.rag:
 			ragged = true
-	check("kick_barrel_ragdoll", ragged and c.hp < 140.0, "hp=%d" % c.hp)
+	check("kick_barrel_ragdoll", ragged and c.hp < float(c.T.hp), "hp=%d" % c.hp)
 	await frames(240)
 	check("ragdoll_gets_up", is_instance_valid(c) and c.rag == null and not c.dead)
 	_clear(m)
