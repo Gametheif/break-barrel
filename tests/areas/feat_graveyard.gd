@@ -7,6 +7,9 @@ extends RefCounted
 ## Pictures: add '--shot=C:/dir/gy.png' (needs a window, no --headless).
 
 
+const FW := preload("res://tests/areas/feat_waterfall.gd")   # weigh()
+
+
 ## Open sand with nothing on it, west of the map past the canyon wall (only the floor reaches out there):
 ## the behaviour tests run there on any map. _spot(d) is the point d m north of it.
 func _spot(d := 0.0) -> Vector3:
@@ -62,6 +65,7 @@ func tests(t, m, p) -> void:
 	var feat: Array = lv.features.filter(func(d): return d.name == "graveyard")
 	if not feat.is_empty():
 		var d: Dictionary = feat[0]
+		FW.weigh(t, "graveyard", d)
 		var zs := lv.markers.filter(func(mk): return mk.type == "zombie")
 		var r := Rect2(d.rect)
 		var in_plot := zs.all(func(mk): return r.has_point(Vector2(mk.pos.x, mk.pos.z)))
@@ -247,6 +251,8 @@ func shots(t, m, p, path: String) -> void:
 		await t.frames(3)
 		t._look(p, c3 + Vector3.UP * 0.2)
 		await t._snap(path, "graveyard", func(): pass, 20)
+		await _views(t, path, d)
+		p.cam.make_current()
 		var zs := []
 		for g in (d.raised as Array):
 			zs.append(m.spawn_cowboy("zombie", g, lv.markers.filter(func(mk): return mk.type == "zombie")[0].sec, false))
@@ -277,3 +283,31 @@ func shots(t, m, p, path: String) -> void:
 	await t._snap(path, "zombie_close", func(): pass, 10)
 	ModMenu.god = false
 	t._clear(m)
+
+
+## The yard from a camera of its own: from the gate, along the graves, the tree. (--views: only these)
+func _views(t, path: String, d: Dictionary) -> void:
+	var lv: Level = G.level
+	var cam := Camera3D.new()
+	cam.fov = 70.0
+	lv.add_child(cam)
+	G.hud.visible = false
+	var out := Vector3(float(d.gate), 0, 0)
+	var go: Vector3 = d.gate_out
+	go.y = lv.cell_y((d.rect as Rect2i).get_center())
+	var g: Vector3 = d.graves[0]
+	g.y = go.y
+	var g2: Vector3 = d.graves[d.graves.size() - 1]
+	g2.y = go.y
+	var c := Vector3((d.rect as Rect2i).get_center().x, go.y, (d.rect as Rect2i).get_center().y)
+	var r := Rect2(d.rect)
+	var tz := r.position.y + 0.65 if go.z - r.position.y > r.end.y - go.z else r.end.y - 0.65
+	var tree := Vector3(go.x - out.x * 1.4, go.y + 1.4, tz)
+	for v in [["gate", go + out * 2.6 + Vector3(0, 1.65, 0.6), go + Vector3(0, 1.3, 0)], ["graves", g + Vector3(0.5, 1.5, 2.4), g + Vector3(0.2, 0.3, -0.6)],
+			["graves2", g2 + Vector3(-1.0, 1.1, 1.7), g2 + Vector3(-0.2, 0.35, -0.8)], ["tree", tree + Vector3(-out.x * 2.6, 0.5, signf(c.z - tz) * 2.2), tree + Vector3(0, 0.2, 0)],
+			["over", c + out * 6.5 + Vector3(0, 4.5, 3.5), c]]:
+		cam.look_at_from_position(v[1], v[2])
+		cam.make_current()
+		await t._snap(path, "yard_" + v[0], func(): pass, 6)
+	G.hud.visible = true
+	cam.queue_free()

@@ -180,6 +180,32 @@ func add_list(list: Array, xf := Transform3D.IDENTITY) -> void:
 				e[6], e[7] if e.size() > 7 else 0)
 
 
+## Puts something made on its own (all its parts, at y = 0) into the level's mesh: whole, in the tile it stands in, moved,
+## turned or mirrored by xf. Timber keeps its grain, and what b `kept` goes along for the overlapping-face check.
+static func put_in(bx: Boxes, b: Boxes, xf: Transform3D) -> void:
+	xf.origin.y += bx.lift
+	var to: Boxes = bx.call("_tile", xf.origin) if bx.has_method("_tile") else bx
+	if bx.keep:
+		for k: Transform3D in b.kept:
+			bx.kept.append(xf * k)
+	var base := to.P.size()
+	to.P.append_array(xf * b.P)
+	var nb := Transform3D(xf.basis.inverse().transposed(), Vector3.ZERO)
+	for v in nb * b.N:
+		to.N.append(v.normalized())
+	to.C.append_array(b.C)
+	var turned := [grain(xf.basis.x), grain(xf.basis.y), grain(xf.basis.z)]
+	for uv in b.U:
+		var m := floori(uv.x / 10.0 + 0.001)
+		if (m == OLDWOOD or m == PLANKS) and uv.y > 1.5 and uv.y < 4.5:
+			uv.y = turned[roundi(uv.y) - 2]
+		to.U.append(uv)
+	var flip := 1 if xf.basis.determinant() < 0.0 else 0
+	for i in range(0, b.I.size(), 3):
+		to.I.append(base + b.I[i])
+		to.I.append(base + b.I[i + 1 + flip])
+		to.I.append(base + b.I[i + 2 - flip])
+
 ## A smooth shape for box lists: a cross-section swept along a path. rings: [x, y, z, width, height] each, in order;
 ## the width is across (x), the height square to the path. (On a path along x the width lies along z.)
 ## square: 2 = round, 4 = rounded box, 8 = nearly a box. The ends are closed flat.
