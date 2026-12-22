@@ -653,7 +653,7 @@ static func _clad(lv: Level, bx: Boxes, b: Dictionary, openings: Dictionary, hol
 				# a foot worn thick and soft, and a rounded lip of plaster round the roof
 				for e: Array in _cut(run, hs, 0.0, 0.6):
 					_sweep(bx, _path(run, e[0], e[1], rnd), PackedVector2Array([Vector2(0.1, -0.06), Vector2(0.088, 0.08), Vector2(0.055, 0.24), Vector2(0.018, 0.42), Vector2(0.0, 0.6)]),
-						Boxes.dark(col, 0.86), Boxes.PLASTER, true, true)
+						col, Boxes.PLASTER, true, true, PackedFloat32Array(), PackedFloat32Array([0.7, 0.8, 0.88, 0.95, 1.0]))   # (dirtier towards the ground)
 				_sweep(bx, _path(run, 0.0, run.len, rnd), PackedVector2Array([Vector2(0.0, 2.62), Vector2(0.045, 2.7), Vector2(0.085, 2.8), Vector2(0.1, 2.92), Vector2(0.085, 3.03),
 					Vector2(0.03, 3.1), Vector2(-0.05, 3.125), Vector2(-0.13, 3.1), Vector2(-0.19, 3.04)]), Boxes.dark(col, 0.97), Boxes.PLASTER, true)
 		if st.kind == MUD:

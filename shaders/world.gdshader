@@ -141,7 +141,8 @@ void fragment() {
 		vec2 w = side ? vec2(hc, p.y) : p.xz;
 		if (!said) {
 			base *= 0.86 + 0.14 * noise(w * 1.7) + 0.07 * mix(noise(w * 11.0), 0.5, fz(px, 11.0));
-			float spot = noise(w * 0.8 + n.xz * 9.0) + 0.09 * noise(w * 7.0);
+			// (not where the wall bends round a corner: there the spots would smear into streaks)
+			float spot = (noise(w * 0.8 + step(abs(n.x), abs(n.z)) * 9.0) + 0.09 * noise(w * 7.0)) * step(0.985, max(abs(n.x), abs(n.z)) + 0.02 * step(0.05, abs(n.y)));
 			bare = side ? smoothstep(0.845, 0.865, spot) : 0.0;
 			base *= 1.0 - 0.3 * smoothstep(0.82, 0.85, spot) * (1.0 - bare) * (side ? 1.0 : 0.0);
 		}
