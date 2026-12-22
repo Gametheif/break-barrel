@@ -1129,8 +1129,9 @@ static func _facade(bx: Boxes, f: Dictionary, st: Dictionary, n: int, hp: float,
 	else:
 		_sweep(bx, frames, PackedVector2Array([Vector2(-0.2, -0.06), Vector2(0.03, -0.06), Vector2(0.045, -0.01), Vector2(0.09, 0.03), Vector2(0.095, 0.075), Vector2(-0.23, 0.08), Vector2(-0.23, 0.0), Vector2(-0.2, -0.06)]),
 			st.trim, Boxes.OLDWOOD, false, true)
+		var lo := 3.12 if absf((f.n as Vector3).z) > 0.5 else 3.135   # (boards of two fronts meeting at a corner)
 		for u: float in [-e + 0.05, e - 0.05]:   # a board down each edge
-			_fb(bx, f, u, (3.12 + y0 - 0.05) / 2.0, 0.018, 0.1, y0 - 0.05 - 3.12, 0.05, st.trim, Boxes.OLDWOOD)
+			_fb(bx, f, u, (lo + y0 - 0.05) / 2.0, 0.018, 0.1, y0 - 0.05 - lo, 0.05, st.trim, Boxes.OLDWOOD)
 	for u: float in ([-e * 0.6, e * 0.6] if n > 1 else [0.0]):   # props behind it
 		_bar(bx, _pt(f, u, 3.05, -0.75), _pt(f, u, 3.07 + hp * 0.72, -0.17), 0.035, 0.03, Boxes.dark(TRIM, 1.2), Boxes.OLDWOOD, 6, 0)
 
