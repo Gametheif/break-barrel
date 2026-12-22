@@ -664,6 +664,12 @@ func _s_fight(t, m, p, path: String) -> void:
 const KINDS := ["gunslinger", "rifleman", "brute", "guard", "sniper", "zombie"]
 
 
+## Outfits are made one by one as outlaws come: makes the rest of the four.
+static func _all(c: Cowboy) -> void:
+	while (Cowboy.variants[c.type] as Array).size() < 4:
+		c._variant()
+
+
 ## Every outfit stays within the triangle budget (docs/LOOK.md), and making one costs no hitch worth the name.
 func _looks(t, m) -> void:
 	for type in KINDS:
@@ -671,12 +677,22 @@ func _looks(t, m) -> void:
 		var t0 := Time.get_ticks_usec()
 		var c := _spawn(m, type, base + Vector3(0, 0, -6))
 		var ms := (Time.get_ticks_usec() - t0) / 1000.0
+		_all(c)
 		var most := 0
 		for set_: Dictionary in Cowboy.variants[type]:
 			var n := 0
 			for b: String in Skel.BONES:
 				n += _tris(set_[Skel.mesh_key(b)])
-			most = maxi(most, n + _tris(set_.hat) + _tris(set_.gun))
+			most = maxi(most, n + (_tris(set_.hat) if type != "guard" else 0) + _tris(set_.gun))      # (the guard's cap shows once the helmet is off)
+		if OS.get_cmdline_user_args().has("--parts"):
+			var by := {}
+			for set_: Dictionary in Cowboy.variants[type]:
+				for k: String in set_:
+					by[k] = maxi(int(by.get(k, 0)), _tris(set_[k]))
+			print(type, by)
+			if type == "guard":
+				for k: String in c.piece_meshes:
+					print(k, _tris(c.piece_meshes[k]))
 		if type == "guard":
 			for pc: Mesh in c.piece_meshes.values():
 				most += _tris(pc)
@@ -692,6 +708,7 @@ static func _tris(me: Mesh) -> int:
 func _dressed(m, type: String, k: int) -> Cowboy:
 	var c := _spawn(m, type, base + Vector3(0, 0, -6))
 	if k >= 0:      # outfit k of the four
+		_all(c)
 		var set_: Dictionary = Cowboy.variants[type][k]
 		c.meshes = set_
 		for b: String in Skel.BONES:

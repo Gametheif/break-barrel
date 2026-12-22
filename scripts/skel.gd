@@ -111,9 +111,11 @@ static func _saw_loft(e: Array, y: float, up: Array, low: Array) -> void:
 	var rings: Array = e[3]
 	var first: Array = rings[0]
 	var last: Array = rings[-1]
+	var ends: int = e[8] if e.size() > 8 else 3
 	if float(first[1]) < float(last[1]):
 		rings = rings.duplicate()
 		rings.reverse()
+		ends = (ends & 1) * 2 + ends / 2
 	var top := float(rings[0][1]) + float(e[1])
 	var bot := float(rings[-1][1]) + float(e[1])
 	var flat := Vector2(float(last[0]) - float(first[0]), float(last[2]) - float(first[2])).length()
@@ -137,14 +139,18 @@ static func _saw_loft(e: Array, y: float, up: Array, low: Array) -> void:
 				ring.append(lerpf(float(q[j]), float(r[j]), k))
 	var rad := minf(float(ring[3]), float(ring[4])) * 0.5
 	a.append(ring)
-	a.append([ring[0], cy - rad * 0.55, ring[2], float(ring[3]) - rad * 0.33, float(ring[4]) - rad * 0.33])
-	a.append([ring[0], cy - rad * 0.95, ring[2], float(ring[3]) - rad * 1.35, float(ring[4]) - rad * 1.35])
-	var c := [[ring[0], cy + rad * 0.9, ring[2], float(ring[3]) - rad * 1.4, float(ring[4]) - rad * 1.4],
-		[ring[0], cy + rad * 0.52, ring[2], float(ring[3]) - rad * 0.38, float(ring[4]) - rad * 0.38], ring]
+	var wide: bool = float(ring[3]) > 0.25      # the waist: straight on a little first, so no shadow line shows
+	if wide:
+		a.append([ring[0], cy - 0.02, ring[2], ring[3], ring[4]])
+	a.append([ring[0], cy - rad * 0.7, ring[2], float(ring[3]) - rad * 0.6, float(ring[4]) - rad * 0.6])
+	var c := [[ring[0], cy + rad * 0.68, ring[2], float(ring[3]) - rad * 0.64, float(ring[4]) - rad * 0.64], ring]
+	if wide:
+		c.insert(1, [ring[0], cy + 0.02, ring[2], float(ring[3]) * 0.985, float(ring[4]) * 0.985])
 	c.append_array(b)
-	for q in [[a, up], [c, low]]:
-		var part := e.duplicate()
+	for q in [[a, up, ends & 1], [c, low, ends & 2]]:      # (the ends inside the joint stay open)
+		var part := e.slice(0, 8)
 		part[3] = q[0]
+		part.append(q[2])
 		(q[1] as Array).append(part)
 
 
@@ -174,9 +180,10 @@ static func _saw_sheet(e: Array, y: float, up: Array, low: Array) -> void:
 			b.append(rows[i])
 	a.append(_row_at(rows, mean, y, 1.0))
 	a.append(_row_at(rows, mean, y - OVER, 1.03))
-	for q in [[a, up], [b, low]]:
+	for q in [[a, up, 4], [b, low, 6]]:
 		var part := e.duplicate()
 		part[4] = q[0]
+		part[10] = int(e[10]) & int(q[2])
 		(q[1] as Array).append(part)
 
 
@@ -194,21 +201,121 @@ static func _row_at(rows: Array, mean: PackedFloat32Array, y: float, wide: float
 
 # ------------------------------------------------------------------------------------- shapes for the outfits
 
-## As Boxes.mesh(), for lists that may hold sheets too.
+## As Boxes.mesh(), for lists that may hold sheets too. (Lofts are done here, faster: an outfit is made while you play.)
 static func mesh(list: Array) -> ArrayMesh:
 	var b := Boxes.new()
 	for e: Array in list:
-		if e[3] is String and e[3] == "sheet":
+		if e[3] is Array:
+			_add_tube(b, e)
+		elif e[3] is String and e[3] == "sheet":
 			_add_sheet(b, e)
 		else:
 			b.add_list([e])
 	return b.commit()
 
 
+## A loft with only some of its ends closed. ends: 0 none, 1 the first, 2 the last (3: both, as usual).
+static func open(loft: Array, ends := 0) -> Array:
+	loft.append(ends)
+	return loft
+
+
+## A small flat-faced block (16 triangles) lying across z.
+static func slab(c: Vector3, sz: Vector3, col: Color, mat := Boxes.PLAIN) -> Array:
+	return Boxes.loft([[c.x, c.y, c.z + sz.z * 0.5, sz.x, sz.y], [c.x, c.y, c.z - sz.z * 0.5, sz.x, sz.y]], col, mat, 40.0, 4)
+
+
+static var _rounds := {}      # Vector2(sides, square) -> the outline, 1 m wide
+
+
+static func _fill(b: Boxes, n: int, col: Color, uv: Vector2) -> void:
+	var c := PackedColorArray()
+	c.resize(n)
+	c.fill(col)
+	b.C.append_array(c)
+	var u := PackedVector2Array()
+	u.resize(n)
+	u.fill(uv)
+	b.U.append_array(u)
+
+
+## A Boxes.loft(): the same shape and shading.
+static func _add_tube(b: Boxes, e: Array) -> void:
+	var rings: Array = e[3]
+	var n: int = e[7]
+	var m := rings.size()
+	var ends: int = e[8] if e.size() > 8 else 3
+	var key := Vector2(n, e[6])
+	if not _rounds.has(key):
+		var o := PackedVector2Array()
+		var pw := 2.0 / float(e[6])
+		for k in n:
+			var a := TAU * (k + 0.5) / n
+			o.append(Vector2(signf(cos(a)) * pow(absf(cos(a)), pw), signf(sin(a)) * pow(absf(sin(a)), pw)) * 0.5)
+		_rounds[key] = o
+	var out: PackedVector2Array = _rounds[key]
+	var mid := PackedVector3Array()
+	for r: Array in rings:
+		mid.append(Vector3(e[0] + r[0], e[1] + r[1], e[2] + r[2]))
+	var g := PackedVector3Array()
+	g.resize(n * m)
+	for i in m:
+		var t := (mid[mini(i + 1, m - 1)] - mid[maxi(i - 1, 0)]).normalized()
+		var wx := Vector3.BACK if absf(t.x) > 0.9 else Vector3.RIGHT
+		wx = (wx - t * wx.dot(t)).normalized()
+		var hy := t.cross(wx) * float(rings[i][4])
+		wx *= float(rings[i][3])
+		var c := mid[i]
+		for k in n:
+			g[i * n + k] = c + wx * out[k].x + hy * out[k].y
+	var base := b.P.size()
+	var nn := PackedVector3Array()
+	nn.resize(n * m)
+	var ix := PackedInt32Array()
+	ix.resize(n * (m - 1) * 6)
+	var q := 0
+	for i in m:
+		var up := maxi(i - 1, 0) * n
+		var dn := mini(i + 1, m - 1) * n
+		var at := i * n
+		for k in n:
+			var k1 := k + 1 if k < n - 1 else 0
+			nn[at + k] = (g[at + k1] - g[at + (k - 1 if k > 0 else n - 1)]).cross(g[dn + k] - g[up + k]).normalized()
+			if i < m - 1:
+				var a := base + at + k
+				var c := base + at + k1
+				ix[q] = a
+				ix[q + 1] = c + n
+				ix[q + 2] = c
+				ix[q + 3] = a
+				ix[q + 4] = a + n
+				ix[q + 5] = c + n
+				q += 6
+	b.P.append_array(g)
+	b.N.append_array(nn)
+	b.I.append_array(ix)
+	var pts := n * m
+	for end in 2:
+		if ends & (1 << end) == 0:
+			continue
+		var dir := (mid[0] - mid[1] if end == 0 else mid[-1] - mid[-2]).normalized()
+		var o := base + pts
+		for k in n:
+			b.P.append(g[(0 if end == 0 else (m - 1) * n) + k])
+			b.N.append(dir)
+		for k in range(1, n - 1):
+			b.I.append(o)
+			b.I.append(o + (k if end == 0 else k + 1))
+			b.I.append(o + (k + 1 if end == 0 else k))
+		pts += n
+	_fill(b, pts, e[4], Vector2(int(e[5]) * 10 + 0.5, 0.5))
+
+
 ## A curved surface through a grid of points: rows (PackedVector3Array, all as long), facing away from the body's
-## middle line. wrap: each row is a closed loop. thick: turned-in edges this deep (0: none). lined: the inside shows.
-static func sheet(rows: Array, col: Color, mat := Boxes.CLOTH, wrap := false, thick := 0.0, lined := false) -> Array:
-	return [0.0, float(rows[0][0].y), 0.0, "sheet", rows, col, mat, wrap, thick, lined]
+## middle line. wrap: each row is a closed loop. thick: turned-in edges this deep, on the sides in `rims` (1 the first
+## row, 2 the last, 4 the two ends of the rows). lined: the inside shows.
+static func sheet(rows: Array, col: Color, mat := Boxes.CLOTH, wrap := false, thick := 0.0, lined := false, rims := 6) -> Array:
+	return [0.0, float(rows[0][0].y), 0.0, "sheet", rows, col, mat, wrap, thick, lined, rims]
 
 
 static func _add_sheet(b: Boxes, e: Array) -> void:
@@ -223,50 +330,66 @@ static func _add_sheet(b: Boxes, e: Array) -> void:
 	for r: PackedVector3Array in rows:
 		p.append_array(r)
 	var nn := PackedVector3Array()
+	nn.resize(p.size())
 	var side := 0.0
 	for i in m:
+		var up := maxi(i - 1, 0) * n
+		var dn := mini(i + 1, m - 1) * n
 		for j in n:
 			var l := (j + n - 1) % n if wrap else maxi(j - 1, 0)
 			var r := (j + 1) % n if wrap else mini(j + 1, n - 1)
-			var v := (p[i * n + r] - p[i * n + l]).cross(p[mini(i + 1, m - 1) * n + j] - p[maxi(i - 1, 0) * n + j])
-			side += v.x * p[i * n + j].x + v.z * p[i * n + j].z
-			nn.append(v.normalized() if v.length_squared() > 1e-14 else Vector3.UP)
-	var sg := -1.0 if side < 0.0 else 1.0
-	var base := b.P.size()
-	for i in p.size():
-		b._point(p[i], nn[i] * sg, col, uv)
+			var k := i * n + j
+			var v := (p[i * n + r] - p[i * n + l]).cross(p[dn + j] - p[up + j])
+			side += v.x * p[k].x + v.z * p[k].z
+			nn[k] = v.normalized() if v.length_squared() > 1e-14 else Vector3.UP
+	if side < 0.0:
+		for k in nn.size():
+			nn[k] = -nn[k]
 	var cols := n if wrap else n - 1
 	var lined: bool = e[9]
 	var dk := Boxes.dark(col, 0.72)
-	if lined:
-		for i in p.size():
-			b._point(p[i] - nn[i] * sg * thick, -nn[i] * sg, dk, uv)
+	var inner := PackedVector3Array()
+	if thick > 0.0:
+		inner.resize(p.size())
+		for k in p.size():
+			inner[k] = p[k] - nn[k] * thick
 	for s in (2 if lined else 1):
-		var o := base + s * p.size()
+		var o := b.P.size()
+		b.P.append_array(p if s == 0 else inner)
+		if s == 1:
+			for k in nn.size():
+				nn[k] = -nn[k]
+		b.N.append_array(nn)
+		_fill(b, p.size(), col if s == 0 else dk, uv)
+		var flip := (side < 0.0) != (s == 1)
 		for i in m - 1:
 			for j in cols:
 				var a := o + i * n + j
 				var c := o + i * n + (j + 1) % n
-				b._side(a, c, c + n)
-				b._side(a, c + n, a + n)
+				if flip:
+					b.I.append_array(PackedInt32Array([a, c, c + n, a, c + n, a + n]))
+				else:
+					b.I.append_array(PackedInt32Array([a, c + n, c, a, a + n, c + n]))
 	if thick <= 0.0:
 		return
-	var rims := [[0, 1, n, cols, n], [(m - 1) * n, 1, -n, cols, n]]      # [first point, step along, step inwards, how many, points]
-	if not wrap:
-		rims.append_array([[0, n, 1, m - 1, m], [n - 1, n, -1, m - 1, m]])
-	for q: Array in rims:
+	var bits: int = e[10]
+	for q: Array in [[1, 0, 1, n, cols, n], [2, (m - 1) * n, 1, -n, cols, n], [4, 0, n, 1, m - 1, m], [4, n - 1, n, -1, m - 1, m]]:   # [which, first point, step along, step inwards, how many, points]
+		if bits & int(q[0]) == 0 or (wrap and q[0] == 4):
+			continue
 		var o := b.P.size()
+		for k: int in q[5]:
+			var i: int = q[1] + q[2] * k
+			var v := (p[i] - p[i + int(q[3])]).normalized()
+			b.P.append(p[i])
+			b.P.append(inner[i])
+			b.N.append(v)
+			b.N.append(v)
+		_fill(b, int(q[5]) * 2, col.lerp(dk, 0.5), uv)
 		for k: int in q[4]:
-			var i: int = q[0] + q[1] * k
-			var v := (p[i] - p[i + int(q[2])]).normalized()
-			b._point(p[i], v, col, uv)
-			b._point(p[i] - nn[i] * sg * thick, v, dk, uv)
-		for k: int in q[3]:
 			var c: int = o + k * 2
-			var d: int = o + ((k + 1) % int(q[4])) * 2
+			var d: int = o + ((k + 1) % int(q[5])) * 2
 			b._side(c, d, d + 1)
 			b._side(c, d + 1, c + 1)
-
 
 ## A body's outline: profile [[y, width, depth, z], ...] from the top down -> [width, depth, z] at height y.
 static func girth(prof: Array, y: float) -> Vector3:
@@ -299,7 +422,7 @@ static func angle_at(prof: Array, y: float, x: float, sq := 2.6) -> float:
 
 
 ## The body itself.
-static func trunk(prof: Array, col: Color, mat := Boxes.CLOTH, sides := 14, sq := 2.6) -> Array:
+static func trunk(prof: Array, col: Color, mat := Boxes.CLOTH, sides := 12, sq := 2.6) -> Array:
 	var rings := []
 	for r: Array in prof:
 		rings.append([0.0, r[0], r[3], r[1], r[2]])
@@ -326,7 +449,7 @@ static func robe(prof: Array, rows: Array, cols: int, col: Color, thick := 0.01,
 
 
 ## A belt round the body, h high; tilt: how much higher it lies at the right side, lean: in front.
-static func strap(prof: Array, y: float, h: float, off: float, col: Color, tilt := 0.0, lean := 0.0, sides := 14, mat := Boxes.LEATHER, thick := 0.01) -> Array:
+static func strap(prof: Array, y: float, h: float, off: float, col: Color, tilt := 0.0, lean := 0.0, sides := 12, mat := Boxes.LEATHER, thick := 0.01) -> Array:
 	var rows := [PackedVector3Array(), PackedVector3Array()]
 	for j in sides:
 		var a := PI * 0.5 - TAU * (j + 0.5) / sides      # (the same corners as trunk())
@@ -335,25 +458,29 @@ static func strap(prof: Array, y: float, h: float, off: float, col: Color, tilt 
 			var p := spot(prof, at, a, off)
 			p.y += h * (0.5 - i)
 			rows[i].append(p)
-	return sheet(rows, col, mat, true, thick)
+	return sheet(rows, col, mat, true, thick, false, 3)
 
 
 ## A strip lying on the front (or back) of the body: path [[y, x, half its width], ...] from the top down.
 static func strip(prof: Array, path: Array, off: float, col: Color, mat := Boxes.CLOTH, back := false, thick := 0.008) -> Array:
 	var rows := []
+	var cols := 2
+	for r: Array in path:
+		if float(r[2]) > 0.045:      # a broad one bends with the body
+			cols = 4
 	var fine := [path[0]]
 	for i in range(1, path.size()):      # often enough to follow the body
-		var n := maxi(1, roundi((float(path[i - 1][0]) - float(path[i][0])) / 0.05))
+		var n := maxi(1, roundi((float(path[i - 1][0]) - float(path[i][0])) / 0.075))
 		for k in n:
 			var w := (k + 1.0) / n
 			fine.append([lerpf(path[i - 1][0], path[i][0], w), lerpf(path[i - 1][1], path[i][1], w), lerpf(path[i - 1][2], path[i][2], w)])
 	for r: Array in fine:
 		var row := PackedVector3Array()
-		for k in 2:
-			var a := angle_at(prof, r[0], float(r[1]) + float(r[2]) * (k * 2 - 1))
+		for k in cols:
+			var a := angle_at(prof, r[0], float(r[1]) + float(r[2]) * (k * 2.0 / (cols - 1) - 1.0))
 			row.append(spot(prof, r[0], PI - a if back else a, off))
 		rows.append(row)
-	return sheet(rows, col, mat, false, thick)
+	return sheet(rows, col, mat, false, thick, false, 4)
 
 ## Two-bone reach, for legs and arms: from the joint `from` to `to`, bones l1 and l2 long. right: the body's right (+X).
 ## bend +1: a knee (the middle joint comes forward), -1: an elbow (it goes back).

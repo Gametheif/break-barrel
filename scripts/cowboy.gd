@@ -45,7 +45,7 @@ const COAT := [[1.392, 0.16, 0.15, 0.01], [1.372, 0.29, 0.2, 0.005], [1.342, 0.4
 	[1.1, 0.44, 0.27, 0.0], [1.0, 0.41, 0.262, 0.004], [0.9, 0.43, 0.285, 0.008], [0.8, 0.455, 0.315, 0.012], [0.65, 0.49, 0.355, 0.02], [0.35, 0.54, 0.41, 0.03]]
 const HEAD := [[1.668, 0.07, 0.08, 0.008], [1.652, 0.145, 0.16, 0.006], [1.615, 0.2, 0.218, 0.004], [1.57, 0.215, 0.24, 0.0], [1.527, 0.214, 0.222, 0.006],
 	[1.48, 0.206, 0.226, 0.002], [1.435, 0.184, 0.2, -0.01], [1.4, 0.142, 0.146, -0.03], [1.382, 0.08, 0.08, -0.042]]
-static var variants := {}     # type -> Array of mesh sets (4 random outfits per type)
+static var variants := {}     # type -> Array of mesh sets (4 random outfits per type, made as they come)
 static var EXTRA_TYPES := {}  # types added by enemy_<type>.gd scripts (features.gd), same keys as TYPES
 var parryable := true         # false: a parry doesn't send its bullet back (the shot just hits or misses)
 static var glint_gold: StandardMaterial3D
@@ -313,11 +313,12 @@ func _aims() -> bool:
 
 func _variant() -> Dictionary:
 	if not variants.has(type):
-		var list := []
-		for k in 4:
-			list.append(Skel.cut(_build_meshes()))
-		variants[type] = list
-	return variants[type].pick_random()
+		variants[type] = []
+	var list: Array = variants[type]
+	if list.size() < 4:      # the first four each get a new one (one at a time: no long hitch)
+		list.append(Skel.cut(_build_meshes()))
+		return list[-1]
+	return list.pick_random()
 
 
 ## Lists of one outfit: a torso, a head, a hat and straight limbs (Skel.cut makes the joints).
@@ -340,8 +341,8 @@ func _build_meshes() -> Dictionary:
 		body.append_array(d.body)
 	elif stout:
 		for sd in [-1.0, 1.0]:      # braces over a big belly
-			body.append(Skel.strip(prof, [[1.335, sd * 0.1, 0.018], [1.25, sd * 0.105, 0.018], [1.12, sd * 0.105, 0.018], [0.99, sd * 0.1, 0.018], [0.9, sd * 0.09, 0.018]], 0.012, LEATHER, Boxes.LEATHER))
-			body.append(Skel.strip(prof, [[1.335, sd * 0.1, 0.018], [1.18, sd * 0.07, 0.018], [0.9, sd * 0.07, 0.018]], 0.012, LEATHER, Boxes.LEATHER, true))
+			body.append(Skel.strip(prof, [[1.335, sd * 0.1, 0.018], [1.25, sd * 0.105, 0.018], [1.12, sd * 0.105, 0.018], [0.99, sd * 0.1, 0.018], [0.9, sd * 0.09, 0.018]], 0.016, LEATHER, Boxes.LEATHER))
+			body.append(Skel.strip(prof, [[1.335, sd * 0.1, 0.018], [1.18, sd * 0.07, 0.018], [0.9, sd * 0.07, 0.018]], 0.016, LEATHER, Boxes.LEATHER, true))
 	else:
 		body.append_array(vest_parts(prof, vest))
 	if band == null:
@@ -364,55 +365,55 @@ func _build_meshes() -> Dictionary:
 # All in body space (feet at y = 0, facing -Z), limbs from their shoulder or hip down. Also used by enemy_<type>.gd.
 
 ## Trunk, neck, hips, belt with buckle, a holster and a pouch.
-static func torso_parts(prof: Array, shirt: Color, pants: Color, skin: Color, belt := LEATHER, buckle := EBRASS, holster := true) -> Array:
+static func torso_parts(prof: Array, shirt: Color, pants: Color, skin: Color, belt := LEATHER, buckle := EBRASS, holster := true, sides := 12) -> Array:
 	var g := Skel.girth(prof, 0.89)
 	var out := [
-		Skel.trunk(prof, shirt),
-		Boxes.loft([[0, 1.31, 0.004, 0.12, 0.125], [0, 1.37, 0.0, 0.108, 0.115], [0, 1.43, -0.004, 0.106, 0.12]], Boxes.dark(skin, 0.93), Boxes.SKIN, 2.0, 10),
+		Skel.open(Skel.trunk(prof, shirt, Boxes.CLOTH, sides)),
+		Skel.open(Boxes.loft([[0, 1.33, 0.002, 0.115, 0.12], [0, 1.43, -0.004, 0.106, 0.12]], Boxes.dark(skin, 0.93), Boxes.SKIN, 2.0, 8)),
 		# the seat of the trousers: goes on inside the thighs
-		Boxes.loft([[0, 0.9, g.z, g.x + 0.004, g.y + 0.004], [0, 0.84, g.z * 0.6, 0.372, 0.232], [0, 0.775, 0.0, 0.33, 0.2], [0, 0.735, 0.0, 0.2, 0.13]], pants, Boxes.CLOTH, 2.8, 12),
-		Skel.strap(prof, 0.872, 0.056, 0.013, belt, 0.012, 0.0, 14),
+		Skel.open(Boxes.loft([[0, 0.885, g.z, g.x - 0.006, g.y - 0.006], [0, 0.835, g.z * 0.6, 0.372, 0.232], [0, 0.775, 0.0, 0.33, 0.2], [0, 0.735, 0.0, 0.2, 0.13]], pants, Boxes.CLOTH, 2.6, 12), 2),
+		Skel.strap(prof, 0.872, 0.056, 0.014, belt, 0.012, 0.0, 12, Boxes.LEATHER, 0.01 if holster else 0.0),
 	]
 	var f := Skel.spot(prof, 0.872, 0.0, 0.016)
-	out.append([0, 0.872, f.z, 0.074, 0.058, 0.014, buckle, Boxes.BRASS])
-	out.append([0, 0.872, f.z - 0.006, 0.04, 0.028, 0.012, Boxes.dark(belt, 0.6)])
+	out.append(Skel.slab(Vector3(0, 0.872, f.z), Vector3(0.076, 0.06, 0.018), buckle, Boxes.BRASS))
+	out.append(Skel.slab(Vector3(0, 0.872, f.z - 0.006), Vector3(0.04, 0.028, 0.012), Boxes.dark(belt, 0.6)))
 	if not holster:      # (under a coat)
 		return out
 	var x := g.x * 0.5 + 0.022
-	out.append(Boxes.loft([[-x, 0.89, 0.012, 0.044, 0.1], [-x - 0.004, 0.8, 0.0, 0.052, 0.112], [-x - 0.003, 0.7, -0.012, 0.042, 0.07], [-x, 0.655, -0.018, 0.034, 0.048]], Boxes.dark(belt, 0.85), Boxes.LEATHER, 2.6, 8))
-	out.append(Boxes.loft([[-x - 0.006, 0.815, -0.06, 0.06, 0.016], [-x - 0.006, 0.815, 0.062, 0.06, 0.016]], belt, Boxes.LEATHER, 4.0, 6))
-	out.append(Boxes.loft([[x + 0.004, 0.875, 0.02, 0.05, 0.085], [x + 0.008, 0.82, 0.02, 0.056, 0.092], [x + 0.004, 0.785, 0.02, 0.04, 0.07]], Boxes.dark(belt, 0.85), Boxes.LEATHER, 3.4, 8))
+	out.append(Boxes.loft([[-x, 0.89, 0.012, 0.044, 0.1], [-x - 0.004, 0.8, 0.0, 0.052, 0.112], [-x - 0.003, 0.7, -0.012, 0.042, 0.07], [-x, 0.655, -0.018, 0.034, 0.048]], Boxes.dark(belt, 0.85), Boxes.LEATHER, 2.6, 7))
+	out.append(Boxes.loft([[-x - 0.006, 0.815, -0.06, 0.06, 0.016], [-x - 0.006, 0.815, 0.062, 0.06, 0.016]], belt, Boxes.LEATHER, 40.0, 4))
+	out.append(Boxes.loft([[x + 0.004, 0.875, 0.02, 0.05, 0.085], [x + 0.008, 0.82, 0.02, 0.056, 0.092], [x + 0.004, 0.785, 0.02, 0.04, 0.07]], Boxes.dark(belt, 0.85), Boxes.LEATHER, 3.4, 6))
 	return out
 
 
-## An open waistcoat: V neck, darker edges, buttons, a watch chain.
+## An open waistcoat: V neck, darker edges, buttons.
 static func vest_parts(prof: Array, vest: Color) -> Array:
-	var out := [Skel.robe(prof, [[1.35, 0.075, 0.012], [1.325, 0.075, 0.014], [1.28, 0.066, 0.015], [1.2, 0.04, 0.016], [1.12, 0.014, 0.016], [1.03, 0.012, 0.016], [0.95, 0.018, 0.016], [0.895, 0.05, 0.02]], 14, vest, 0.012)]
+	var out := [Skel.robe(prof, [[1.35, 0.075, 0.014], [1.32, 0.075, 0.016], [1.27, 0.063, 0.017], [1.19, 0.036, 0.017], [1.1, 0.013, 0.018], [0.95, 0.018, 0.018], [0.895, 0.05, 0.022]], 12, vest, 0.012)]
 	for sd in [-1.0, 1.0]:     # lapels
 		out.append(Skel.strip(prof, [[1.33, sd * 0.09, 0.016], [1.25, sd * 0.082, 0.027], [1.17, sd * 0.052, 0.022], [1.125, sd * 0.026, 0.008]], 0.024, Boxes.dark(vest, 0.72)))
 	for i in 3:
 		var p := Skel.spot(prof, 1.09 - i * 0.055, 0.1, 0.018)
-		out.append(Boxes.loft([[p.x, p.y, p.z, 0.018, 0.018], [p.x, p.y, p.z - 0.008, 0.013, 0.013]], EBRASS, Boxes.BRASS, 2.0, 6))
-	out.append(Skel.strip(prof, [[1.055, 0.03, 0.02], [1.046, 0.055, 0.02]], 0.022, EBRASS, Boxes.BRASS, false, 0.004))
+		out.append(Skel.open(Boxes.loft([[p.x, p.y, p.z, 0.019, 0.019], [p.x, p.y, p.z - 0.01, 0.014, 0.014]], EBRASS, Boxes.BRASS, 2.0, 5), 2))
 	return out
 
 
 ## A long coat: the chest part goes on over the skirt at the waist, the skirt over the tails, and the tails ride on the
 ## thighs, so it bends and swings with the body. hem: how low the tails hang.
-static func coat_parts(coat: Color, hem: float) -> Dictionary:
+static func coat_parts(coat: Color, hem: float, lapels := true, cols := 12) -> Dictionary:
 	var dk := Boxes.dark(coat, 0.78)
 	var body := [
-		Skel.robe(COAT, [[1.37, 0.07, 0.0], [1.335, 0.07, 0.0], [1.28, 0.07, 0.0], [1.18, 0.06, 0.0], [1.06, 0.055, 0.0], [0.95, 0.06, 0.0], [0.84, 0.075, 0.0], [0.755, 0.09, 0.004]], 14, coat, 0.014, true),
+		Skel.robe(COAT, [[1.37, 0.07, 0.0], [1.335, 0.07, 0.0], [1.28, 0.07, 0.0], [1.18, 0.06, 0.0], [1.08, 0.055, 0.0], [0.86, 0.072, 0.0], [0.755, 0.09, 0.004]], cols, coat, 0.014),
 		# the collar, standing up at the back
-		Skel.robe([[1.425, 0.2, 0.2, 0.0], [1.35, 0.25, 0.19, 0.004], [1.32, 0.36, 0.22, 0.0]], [[1.42, 0.05, 0.004], [1.355, 0.05, 0.0], [1.325, 0.075, 0.012]], 10, dk, 0.012, true),
+		Skel.robe([[1.425, 0.2, 0.2, 0.0], [1.35, 0.25, 0.19, 0.004], [1.32, 0.36, 0.22, 0.0]], [[1.42, 0.05, 0.004], [1.355, 0.05, 0.0], [1.325, 0.075, 0.012]], 6, dk, 0.012, true),
 	]
 	for sd in [-1.0, 1.0]:
-		body.append(Skel.strip(COAT, [[1.34, sd * 0.095, 0.022], [1.26, sd * 0.1, 0.04], [1.17, sd * 0.088, 0.034], [1.1, sd * 0.066, 0.01]], 0.012, dk, Boxes.CLOTH, false, 0.01))
+		if lapels:
+			body.append(Skel.strip(COAT, [[1.34, sd * 0.095, 0.022], [1.26, sd * 0.1, 0.04], [1.17, sd * 0.088, 0.034], [1.1, sd * 0.066, 0.01]], 0.012, dk, Boxes.CLOTH, false, 0.01))
 		body.append(Skel.strip(COAT, [[0.885, sd * 0.155, 0.042], [0.848, sd * 0.157, 0.042]], 0.012, dk, Boxes.CLOTH, false, 0.01))      # pocket flaps
 	var out := {"body": body}
 	for sd: int in [-1, 1]:
-		var rows := [[0.82, 0.095, -0.014], [0.7, 0.1, -0.004], [0.58, 0.105, 0.0], [hem, 0.115, 0.0]]
-		var tail := Skel.robe(COAT, rows, 7, Boxes.dark(coat, 0.96), 0.012, true, sd, Boxes.CLOTH, 0.006)
+		var rows := [[0.82, 0.095, -0.014], [0.68, 0.1, -0.002], [hem, 0.115, 0.0]]
+		var tail := Skel.robe(COAT, rows, cols / 2, Boxes.dark(coat, 0.96), 0.012, true, sd, Boxes.CLOTH, 0.006)
 		var moved := []
 		for r: PackedVector3Array in tail[4]:
 			var q := PackedVector3Array()
@@ -428,58 +429,60 @@ static func coat_parts(coat: Color, hem: float) -> Dictionary:
 static func scarf_parts(prof: Array, col: Color) -> Array:
 	var f := Skel.spot(prof, 1.27, 0.0, 0.02).z
 	return [
-		Boxes.loft([[0, 1.33, -0.002, 0.2, 0.18], [0, 1.352, -0.006, 0.205, 0.19], [0, 1.385, -0.008, 0.168, 0.17], [0, 1.402, -0.006, 0.125, 0.13]], col, Boxes.CLOTH, 2.0, 12),
-		Boxes.loft([[0, 1.37, -0.085, 0.13, 0.02], [0, 1.325, f * 0.93, 0.115, 0.022], [0, 1.265, f, 0.06, 0.018], [0, 1.225, f - 0.002, 0.012, 0.01]], Boxes.dark(col, 0.9), Boxes.CLOTH, 2.4, 8),
-		Boxes.loft([[-0.02, 1.352, -0.108, 0.02, 0.022], [0, 1.352, -0.114, 0.034, 0.032], [0.02, 1.352, -0.108, 0.02, 0.022]], col, Boxes.CLOTH, 2.0, 6)]
+		Skel.open(Boxes.loft([[0, 1.33, -0.002, 0.2, 0.18], [0, 1.352, -0.006, 0.205, 0.19], [0, 1.385, -0.008, 0.168, 0.17], [0, 1.402, -0.006, 0.125, 0.13]], col, Boxes.CLOTH, 2.0, 10), 0),
+		Boxes.loft([[0, 1.37, -0.085, 0.13, 0.02], [0, 1.325, f * 0.93, 0.115, 0.022], [0, 1.265, f, 0.06, 0.018], [0, 1.225, f - 0.002, 0.012, 0.01]], Boxes.dark(col, 0.9), Boxes.CLOTH, 2.4, 6),
+		Boxes.loft([[-0.02, 1.352, -0.108, 0.02, 0.022], [0, 1.352, -0.114, 0.034, 0.032], [0.02, 1.352, -0.108, 0.02, 0.022]], col, Boxes.CLOTH, 2.0, 5)]
 
 
 ## A shirt collar and its button strip.
 static func collar_parts(prof: Array, shirt: Color) -> Array:
-	return [Skel.robe([[1.41, 0.15, 0.155, 0.0], [1.34, 0.19, 0.17, 0.0]], [[1.4, 0.02, 0.0], [1.345, 0.045, 0.012]], 9, Boxes.dark(shirt, 0.86), 0.01, true),
-		Skel.strip(prof, [[1.32, 0, 0.014], [1.2, 0, 0.014], [1.05, 0, 0.014]], 0.008, Boxes.dark(shirt, 0.88))]
+	return [Skel.robe([[1.41, 0.15, 0.155, 0.0], [1.34, 0.19, 0.17, 0.0]], [[1.4, 0.02, 0.0], [1.345, 0.045, 0.012]], 7, Boxes.dark(shirt, 0.86), 0.01, true),
+		Skel.strip(prof, [[1.32, 0, 0.014], [1.2, 0, 0.014], [1.05, 0, 0.014]], 0.013, Boxes.dark(shirt, 0.88))]
 
 
 ## A head with jaw, nose, brows, eyes and ears. face: "mask" (a bandana in the colour band), "beard", "handlebar", "stubble", "moustache".
-static func head_parts(skin: Color, hair: Color, face: String, band = null) -> Array:
+## bald: no hair on top (always under a cap).
+static func head_parts(skin: Color, hair: Color, face: String, band = null, bald := false) -> Array:
 	var shade := Boxes.dark(skin, 0.8)
-	var out := [Skel.trunk(HEAD, skin, Boxes.SKIN, 14, 2.7)]
+	var out := [Skel.open(Skel.trunk(HEAD, skin, Boxes.SKIN, 12, 2.7), 2)]
 	# hair: over the ears and down the neck, and the top of the head (seen when the hat is off)
 	var locks := [[1.61, 0.094, 0.01], [1.57, 0.099, 0.012], [1.52, 0.1005, 0.012], [1.475, 0.096, 0.013]]
 	if face != "mask":
 		locks.append([1.425, 0.074, 0.016])
-	out.append(Skel.robe(HEAD, locks, 8, hair, 0.012, false, 0, Boxes.PLAIN))
-	out.append(Boxes.loft([[0, 1.6, 0.004, 0.226, 0.246], [0, 1.625, 0.005, 0.216, 0.234], [0, 1.658, 0.007, 0.168, 0.182], [0, 1.68, 0.008, 0.07, 0.08]], hair, 0, 2.6, 10))
+	out.append(Skel.robe(HEAD, locks, 6, hair, 0.012, false, 0, Boxes.PLAIN))
+	if not bald:
+		out.append(Skel.open(Boxes.loft([[0, 1.6, 0.004, 0.226, 0.246], [0, 1.658, 0.007, 0.168, 0.182], [0, 1.68, 0.008, 0.07, 0.08]], hair, 0, 2.7, 12), 2))
 	for sd in [-1.0, 1.0]:
-		out.append(Boxes.loft([[sd * 0.112, 1.485, 0.004, 0.018, 0.022], [sd * 0.117, 1.51, 0.002, 0.024, 0.042], [sd * 0.119, 1.54, 0.004, 0.022, 0.046], [sd * 0.114, 1.557, 0.004, 0.014, 0.024]], shade, Boxes.SKIN, 2.0, 6))
-		out.append(Boxes.loft([[sd * 0.048, 1.523, -0.094, 0.05, 0.03], [sd * 0.048, 1.523, -0.106, 0.036, 0.018]], Color(0.86, 0.82, 0.74), 0, 2.2, 8))
-		out.append(Boxes.loft([[sd * 0.047, 1.523, -0.1, 0.018, 0.019], [sd * 0.047, 1.523, -0.1085, 0.015, 0.017]], Color(0.09, 0.06, 0.05), 0, 2.0, 6))
+		out.append(Boxes.loft([[sd * 0.113, 1.482, 0.004, 0.016, 0.02], [sd * 0.119, 1.535, 0.002, 0.026, 0.05], [sd * 0.115, 1.557, 0.004, 0.014, 0.026]], shade, Boxes.SKIN, 2.0, 6))
+		out.append(Skel.open(Boxes.loft([[sd * 0.048, 1.523, -0.094, 0.05, 0.03], [sd * 0.048, 1.523, -0.106, 0.036, 0.018]], Color(0.86, 0.82, 0.74), 0, 2.2, 8), 2))
+		out.append(Skel.open(Boxes.loft([[sd * 0.047, 1.523, -0.1, 0.018, 0.019], [sd * 0.047, 1.523, -0.1085, 0.015, 0.017]], Color(0.09, 0.06, 0.05), 0, 2.0, 6), 2))
 		# the brow bone hangs over the eye, the eyebrow on it
-		out.append(Boxes.loft([[sd * 0.012, 1.546, -0.104, 0.026, 0.018], [sd * 0.05, 1.549, -0.106, 0.026, 0.022], [sd * 0.088, 1.541, -0.088, 0.022, 0.016]], skin, Boxes.SKIN, 2.2, 6))
-		out.append(Boxes.loft([[sd * 0.02, 1.556, -0.116, 0.012, 0.012], [sd * 0.052, 1.563, -0.118, 0.014, 0.016], [sd * 0.088, 1.553, -0.1, 0.01, 0.009]], hair, 0, 2.2, 5))
+		out.append(Skel.open(Boxes.loft([[sd * 0.012, 1.546, -0.104, 0.026, 0.018], [sd * 0.05, 1.549, -0.106, 0.026, 0.022], [sd * 0.088, 1.541, -0.088, 0.022, 0.016]], skin, Boxes.SKIN, 2.2, 5)))
+		out.append(Boxes.loft([[sd * 0.02, 1.556, -0.116, 0.012, 0.012], [sd * 0.052, 1.563, -0.118, 0.014, 0.016], [sd * 0.088, 1.553, -0.1, 0.01, 0.009]], hair, 0, 2.2, 4))
 	if face == "mask":
 		var cloth: Color = band
-		out.append(Boxes.loft([[0, 1.502, 0.0, 0.222, 0.244], [0, 1.465, -0.004, 0.219, 0.246], [0, 1.42, -0.018, 0.192, 0.204], [0, 1.375, -0.04, 0.14, 0.142], [0, 1.335, -0.07, 0.06, 0.06], [0, 1.31, -0.085, 0.012, 0.014]], cloth, Boxes.CLOTH, 2.3, 12))
+		out.append(Skel.open(Boxes.loft([[0, 1.502, 0.0, 0.222, 0.244], [0, 1.465, -0.004, 0.219, 0.246], [0, 1.42, -0.018, 0.192, 0.204], [0, 1.375, -0.04, 0.14, 0.142], [0, 1.31, -0.082, 0.02, 0.02]], cloth, Boxes.CLOTH, 2.3, 12), 2))
 		out.append(Boxes.loft([[0, 1.51, -0.106, 0.028, 0.026], [0, 1.489, -0.117, 0.046, 0.036], [0, 1.45, -0.11, 0.076, 0.026]], cloth, Boxes.CLOTH, 2.2, 6))
 		out.append(Boxes.loft([[0, 1.545, -0.106, 0.026, 0.03], [0, 1.5, -0.112, 0.032, 0.034]], skin, Boxes.SKIN, 2.2, 6))
-		out.append(Boxes.loft([[0, 1.485, 0.12, 0.05, 0.04], [0, 1.43, 0.135, 0.05, 0.02], [0, 1.375, 0.14, 0.028, 0.012]], Boxes.dark(cloth, 0.85), Boxes.CLOTH, 2.4, 6))   # tied behind
+		out.append(Boxes.loft([[0, 1.485, 0.12, 0.05, 0.04], [0, 1.43, 0.135, 0.05, 0.02], [0, 1.375, 0.14, 0.028, 0.012]], Boxes.dark(cloth, 0.85), Boxes.CLOTH, 2.4, 5))   # tied behind
 		return out
-	out.append(Boxes.loft([[0, 1.553, -0.102, 0.022, 0.022], [0, 1.52, -0.113, 0.027, 0.03], [0, 1.493, -0.121, 0.044, 0.044], [0, 1.479, -0.117, 0.036, 0.036]], Boxes.dark(skin, 0.95), Boxes.SKIN, 2.3, 8))
-	out.append(Boxes.loft([[-0.036, 1.437, -0.093, 0.016, 0.006], [0, 1.44, -0.104, 0.016, 0.011], [0.036, 1.437, -0.093, 0.016, 0.006]], Boxes.dark(skin, 0.5), Boxes.SKIN, 2.2, 6))
+	out.append(Boxes.loft([[0, 1.553, -0.102, 0.022, 0.022], [0, 1.52, -0.113, 0.027, 0.03], [0, 1.493, -0.121, 0.044, 0.044], [0, 1.479, -0.117, 0.036, 0.036]], Boxes.dark(skin, 0.95), Boxes.SKIN, 2.3, 7))
+	out.append(Boxes.loft([[-0.036, 1.437, -0.093, 0.016, 0.006], [0, 1.44, -0.104, 0.016, 0.011], [0.036, 1.437, -0.093, 0.016, 0.006]], Boxes.dark(skin, 0.5), Boxes.SKIN, 2.2, 4))
 	if face == "stubble" or face == "handlebar":
-		out.append(Skel.trunk([[1.464, 0.208, 0.226, -0.002], [1.434, 0.19, 0.207, -0.0105], [1.399, 0.148, 0.152, -0.0305], [1.379, 0.08, 0.08, -0.043]], skin.lerp(hair, 0.28), Boxes.SKIN, 14, 2.7))
+		out.append(Skel.open(Skel.trunk([[1.464, 0.208, 0.226, -0.002], [1.434, 0.19, 0.207, -0.0105], [1.399, 0.148, 0.152, -0.0305], [1.379, 0.08, 0.08, -0.043]], skin.lerp(hair, 0.28), Boxes.SKIN, 12, 2.7), 2))
 	if face == "beard":
-		out.append(Skel.trunk([[1.47, 0.216, 0.236, -0.001], [1.44, 0.204, 0.224, -0.01], [1.4, 0.174, 0.186, -0.032], [1.36, 0.125, 0.125, -0.056], [1.325, 0.055, 0.06, -0.076]], hair, 0, 14, 2.7))
+		out.append(Skel.trunk([[1.47, 0.216, 0.236, -0.001], [1.44, 0.204, 0.224, -0.01], [1.4, 0.174, 0.186, -0.032], [1.36, 0.125, 0.125, -0.056], [1.325, 0.055, 0.06, -0.076]], hair, 0, 12, 2.7))
 	if face != "stubble":
 		var w := 0.075 if face == "handlebar" else 0.058
 		var tip := 1.456 if face == "handlebar" else 1.428
-		out.append(Boxes.loft([[-w, tip, -0.09, 0.01, 0.01], [-w * 0.62, 1.443, -0.114, 0.026, 0.024], [0, 1.461, -0.12, 0.028, 0.024], [w * 0.62, 1.443, -0.114, 0.026, 0.024], [w, tip, -0.09, 0.01, 0.01]], Boxes.dark(hair, 0.9), 0, 2.2, 6))
+		out.append(Boxes.loft([[-w, tip, -0.086, 0.01, 0.01], [-w * 0.62, 1.443, -0.103, 0.026, 0.026], [0, 1.461, -0.111, 0.026, 0.024], [w * 0.62, 1.443, -0.103, 0.026, 0.026], [w, tip, -0.086, 0.01, 0.01]], Boxes.dark(hair, 0.9), 0, 2.2, 5))
 	return out
 
 
 ## A hat round its own middle (it sits at 1.695 on the head): a curved brim, a band and a crown with a crease.
 ## kind: "cattleman" (long crease, pinched in front, brim rolled up at the sides), "gambler" (flat top), "slouch" (dented, drooping).
 static func hat_parts(col: Color, kind := "cattleman", band := Color(-1, 0, 0), wide := 1.0) -> Array:
-	const N := 16
+	const N := 14
 	var ribbon := Boxes.dark(col, 0.45) if band.r < 0.0 else band
 	var curl: float = {"cattleman": 0.075, "gambler": 0.018, "slouch": 0.03}[kind]
 	var droop: float = {"cattleman": 0.022, "gambler": 0.004, "slouch": 0.045}[kind]
@@ -492,10 +495,9 @@ static func hat_parts(col: Color, kind := "cattleman", band := Color(-1, 0, 0), 
 			var z := -cos(a) * lerpf(0.222 * wide, 0.12, q[0])
 			row.append(Vector3(x, -0.052 + (curl * sin(a) * sin(a) - droop * cos(a) * cos(a)) * float(q[1]) + (0.012 * sin(a * 3.0 + 1.0) * float(q[1]) if kind == "slouch" else 0.0), z))
 		brim.append(row)
-	brim.reverse()
 	var crown := []
-	var top: float = {"cattleman": 0.108, "gambler": 0.112, "slouch": 0.092}[kind]
-	for q in [[-0.055, 1.0, 0.0], [0.0, 0.97, 0.0], [0.05, 0.93, 0.1], [top - 0.012, 0.88, 0.75], [top, 0.78, 1.0], [top - 0.006, 0.55, 1.0], [top - 0.03, 0.2, 1.0]]:
+	var top: float = {"cattleman": 0.108, "gambler": 0.1, "slouch": 0.092}[kind]
+	for q in [[-0.055, 1.0, 0.0], [0.045, 0.94, 0.08], [top - 0.012, 0.88, 0.75], [top, 0.78, 1.0], [top - 0.006, 0.55, 1.0], [top - 0.03, 0.03, 1.0]]:
 		var row := PackedVector3Array()
 		var inner := maxf(0.0, (0.8 - float(q[1])) / 0.6)
 		for j in N:
@@ -520,96 +522,100 @@ static func hat_parts(col: Color, kind := "cattleman", band := Color(-1, 0, 0), 
 		var row := PackedVector3Array()
 		for j in N:
 			var a := TAU * j / N
-			row.append(Vector3(sin(a) * 0.1225, y, -cos(a) * 0.1305))
+			row.append(Vector3(sin(a) * 0.125, y, -cos(a) * 0.133))
 		rib.append(row)
-	return [Skel.sheet(brim, col, Boxes.LEATHER, true, 0.013, true), Skel.sheet(crown, col, Boxes.LEATHER, true), Skel.sheet(rib, ribbon, Boxes.LEATHER, true, 0.004)]
+	return [Skel.sheet(brim, col, Boxes.LEATHER, true, 0.013, true), Skel.sheet(crown, col, Boxes.LEATHER, true), Skel.sheet(rib, ribbon, Boxes.LEATHER, true)]
 
 
 ## A sleeve with folds and a cuff (rolled up if bare). sd: -1 left, 1 right. The hand is made by hand_parts().
-static func arm_parts(sd: float, sleeve: Color, skin: Color, fat := 1.0, bare := false) -> Array:
+static func arm_parts(sd: float, sleeve: Color, skin: Color, fat := 1.0, bare := false, sides := 8) -> Array:
 	var k := fat
-	var rings := [[0, 0.052, 0, 0.05 * k, 0.055 * k], [-0.004 * sd, 0.036, 0, 0.108 * k, 0.112 * k], [-0.004 * sd, 0.0, 0, 0.138 * k, 0.144 * k], [0, -0.08, 0, 0.13 * k, 0.138 * k],
-		[0, -0.17, 0.002, 0.112 * k, 0.122 * k], [0, -0.225, 0.004, 0.118 * k, 0.124 * k], [0, -0.28, 0.0, 0.106 * k, 0.112 * k]]
+	var rings := [[0, 0.052, 0, 0.05 * k, 0.055 * k], [-0.004 * sd, 0.036, 0, 0.108 * k, 0.112 * k], [-0.004 * sd, 0.0, 0, 0.138 * k, 0.144 * k], [0, -0.09, 0, 0.128 * k, 0.136 * k],
+		[0, -0.19, 0.002, 0.112 * k, 0.12 * k], [0, -0.235, 0.004, 0.118 * k, 0.124 * k], [0, -0.285, 0.0, 0.104 * k, 0.11 * k]]
 	if bare:
 		rings.append([0, -0.3, 0, 0.108 * k, 0.114 * k])
-		return [Boxes.loft(rings, sleeve, Boxes.CLOTH, 2.2, 10),
-			Boxes.loft([[0, -0.29, 0, 0.116 * k, 0.12 * k], [0, -0.33, 0, 0.12 * k, 0.124 * k], [0, -0.336, 0, 0.1 * k, 0.1 * k]], Boxes.dark(sleeve, 0.85), Boxes.CLOTH, 2.2, 10),
-			Boxes.loft([[0, -0.3, 0, 0.092 * k, 0.098 * k], [0, -0.37, 0, 0.088 * k, 0.09 * k], [0, -0.46, 0, 0.062 * k, 0.066 * k]], skin, Boxes.SKIN, 2.2, 8)]
-	rings.append_array([[0, -0.35, 0, 0.1 * k, 0.106 * k], [0, -0.41, 0, 0.086 * k, 0.092 * k]])
-	return [Boxes.loft(rings, sleeve, Boxes.CLOTH, 2.2, 10),
-		Boxes.loft([[0, -0.392, 0, 0.096 * k, 0.102 * k], [0, -0.436, 0, 0.1 * k, 0.106 * k], [0, -0.44, 0, 0.074 * k, 0.078 * k]], Boxes.dark(sleeve, 0.82), Boxes.CLOTH, 2.4, 10),
-		Boxes.loft([[0, -0.42, 0, 0.058, 0.064], [0, -0.47, 0, 0.06, 0.066]], skin, Boxes.SKIN, 2.2, 8)]
+		return [Skel.open(Boxes.loft(rings, sleeve, Boxes.CLOTH, 2.2, 8), 1),
+			Boxes.loft([[0, -0.29, 0, 0.116 * k, 0.12 * k], [0, -0.33, 0, 0.12 * k, 0.124 * k]], Boxes.dark(sleeve, 0.85), Boxes.CLOTH, 2.2, 8),
+			Skel.open(Boxes.loft([[0, -0.3, 0, 0.092 * k, 0.098 * k], [0, -0.37, 0, 0.088 * k, 0.09 * k], [0, -0.46, 0, 0.062 * k, 0.066 * k]], skin, Boxes.SKIN, 2.2, 8))]
+	rings.append([0, -0.41, 0, 0.088 * k, 0.094 * k])
+	return [Skel.open(Boxes.loft(rings, sleeve, Boxes.CLOTH, 2.2, sides), 1),
+		Boxes.loft([[0, -0.392, 0, 0.096 * k, 0.102 * k], [0, -0.437, 0, 0.1 * k, 0.106 * k]], Boxes.dark(sleeve, 0.82), Boxes.CLOTH, 2.3, 8)]
 
 
 ## A mitten hand round what lies along the arm: palm, a block of fingers and a thumb. The fist is 0.5 down the arm.
 static func hand_parts(sd: float, skin: Color, k := 1.0) -> Array:
 	var dk := Boxes.dark(skin, 0.94)
 	return [
-		Boxes.loft([[0, -0.448, 0.002, 0.058 * k, 0.066 * k], [sd * 0.006, -0.478, 0.008, 0.074 * k, 0.092 * k], [sd * 0.008, -0.52, 0.014, 0.076 * k, 0.1 * k], [sd * 0.008, -0.542, 0.018, 0.06 * k, 0.084 * k]], skin, Boxes.SKIN, 2.8, 10),
-		Boxes.loft([[sd * -0.004, -0.548, -0.026, 0.05 * k, 0.03 * k], [sd * -0.004, -0.55, -0.012, 0.074 * k, 0.044 * k], [sd * -0.004, -0.548, 0.04, 0.074 * k, 0.042 * k], [sd * -0.004, -0.544, 0.062, 0.05 * k, 0.03 * k]], dk, Boxes.SKIN, 3.0, 8),
-		Boxes.loft([[sd * -0.022, -0.474, -0.022, 0.03 * k, 0.034 * k], [sd * -0.038, -0.505, -0.034, 0.03 * k, 0.032 * k], [sd * -0.036, -0.54, -0.04, 0.026 * k, 0.026 * k], [sd * -0.034, -0.552, -0.041, 0.012 * k, 0.012 * k]], dk, Boxes.SKIN, 2.2, 6)]
+		Skel.open(Boxes.loft([[0, -0.425, 0.0, 0.054 * k, 0.062 * k], [sd * 0.006, -0.478, 0.008, 0.074 * k, 0.092 * k], [sd * 0.008, -0.52, 0.014, 0.076 * k, 0.1 * k], [sd * 0.008, -0.542, 0.018, 0.06 * k, 0.084 * k]], skin, Boxes.SKIN, 2.8, 8), 2),
+		Boxes.loft([[sd * -0.004, -0.548, -0.026, 0.05 * k, 0.03 * k], [sd * -0.004, -0.55, -0.012, 0.074 * k, 0.044 * k], [sd * -0.004, -0.548, 0.04, 0.074 * k, 0.042 * k], [sd * -0.004, -0.544, 0.062, 0.05 * k, 0.03 * k]], dk, Boxes.SKIN, 3.0, 6),
+		Skel.open(Boxes.loft([[sd * -0.022, -0.474, -0.022, 0.03 * k, 0.034 * k], [sd * -0.038, -0.505, -0.034, 0.03 * k, 0.032 * k], [sd * -0.035, -0.55, -0.041, 0.018 * k, 0.018 * k]], dk, Boxes.SKIN, 2.2, 5), 2)]
 
 
 ## Trousers tucked into tall boots or hanging over them; boots with shaft, heel, toe, sole and spur.
-static func leg_parts(pants: Color, boot: Color, fat := 1.0, spur := true) -> Array:
+static func leg_parts(pants: Color, boot: Color, fat := 1.0, spur := true, sides := 8) -> Array:
 	var over := randf() < 0.4
 	var k := fat
 	var sole := Boxes.dark(boot, 0.5)
 	var rings := [[0, 0.05, 0, 0.13 * k, 0.15 * k], [0, 0.0, 0, 0.17 * k, 0.186 * k], [0, -0.1, -0.002, 0.168 * k, 0.182 * k], [0, -0.24, -0.004, 0.142 * k, 0.156 * k],
-		[0, -0.33, -0.006, 0.13 * k, 0.146 * k], [0, -0.4, 0.0, 0.126 * k, 0.138 * k], [0, -0.47, 0.004, 0.134 * k, 0.142 * k]]
+		[0, -0.33, -0.006, 0.13 * k, 0.146 * k], [0, -0.41, 0.0, 0.126 * k, 0.138 * k], [0, -0.47, 0.004, 0.134 * k, 0.142 * k]]
 	if over:
-		rings.append_array([[0, -0.57, 0.004, 0.134 * k, 0.148 * k], [0, -0.665, 0.002, 0.15 * k, 0.17 * k], [0, -0.685, 0.0, 0.146 * k, 0.166 * k]])
+		rings.append_array([[0, -0.57, 0.004, 0.134 * k, 0.148 * k], [0, -0.68, 0.002, 0.15 * k, 0.17 * k]])
 	else:
 		rings.append_array([[0, -0.52, 0.004, 0.15 * k, 0.158 * k], [0, -0.555, 0.004, 0.118 * k, 0.126 * k]])
-	var out := [Boxes.loft(rings, pants, Boxes.CLOTH, 2.3, 10)]
+	var out := [Skel.open(Boxes.loft(rings, pants, Boxes.CLOTH, 2.3, sides), 1)]
 	if over:
-		out.append(Boxes.loft([[0, -0.65, 0.004, 0.11, 0.126], [0, -0.7, 0.004, 0.108, 0.13], [0, -0.76, 0.0, 0.102, 0.14]], boot, Boxes.LEATHER, 2.3, 8))
+		out.append(Skel.open(Boxes.loft([[0, -0.65, 0.004, 0.11, 0.126], [0, -0.76, 0.0, 0.102, 0.14]], boot, Boxes.LEATHER, 2.3, 8)))
 	else:
-		out.append(Boxes.loft([[0, -0.505, 0.004, 0.142 * k, 0.15 * k], [0, -0.525, 0.004, 0.148 * k, 0.156 * k], [0, -0.6, 0.008, 0.128 * k, 0.138 * k], [0, -0.7, 0.006, 0.11, 0.13], [0, -0.76, 0.0, 0.102, 0.14]], boot, Boxes.LEATHER, 2.3, 10))
-	out.append(Boxes.loft([[0, -0.775, 0.072, 0.06, 0.07], [0, -0.772, 0.05, 0.092, 0.1], [0, -0.772, -0.01, 0.1, 0.1], [0, -0.788, -0.06, 0.106, 0.074], [0, -0.799, -0.11, 0.092, 0.05], [0, -0.804, -0.14, 0.05, 0.032]], boot, Boxes.LEATHER, 2.6, 8))
-	out.append(Boxes.loft([[0, -0.826, 0.03, 0.084, 0.012], [0, -0.829, -0.05, 0.11, 0.018], [0, -0.829, -0.11, 0.1, 0.018], [0, -0.826, -0.147, 0.054, 0.014]], sole, Boxes.LEATHER, 3.0, 8))
-	out.append(Boxes.loft([[0, -0.805, 0.043, 0.09, 0.07], [0, -0.839, 0.04, 0.08, 0.058]], sole, Boxes.LEATHER, 3.0, 8))
+		out.append(Skel.open(Boxes.loft([[0, -0.505, 0.004, 0.146 * k, 0.154 * k], [0, -0.6, 0.008, 0.128 * k, 0.138 * k], [0, -0.76, 0.0, 0.102, 0.14]], boot, Boxes.LEATHER, 2.3, 8)))
+	out.append(Boxes.loft([[0, -0.775, 0.072, 0.06, 0.07], [0, -0.772, 0.05, 0.092, 0.1], [0, -0.772, -0.01, 0.1, 0.1], [0, -0.788, -0.06, 0.106, 0.074], [0, -0.799, -0.112, 0.09, 0.05], [0, -0.804, -0.141, 0.05, 0.032]], boot, Boxes.LEATHER, 2.6, 7))
+	out.append(Boxes.loft([[0, -0.826, 0.03, 0.084, 0.012], [0, -0.829, -0.075, 0.112, 0.018], [0, -0.826, -0.147, 0.058, 0.014]], sole, Boxes.LEATHER, 3.0, 6))
+	out.append(Skel.open(Boxes.loft([[0, -0.805, 0.043, 0.09, 0.07], [0, -0.839, 0.04, 0.08, 0.058]], sole, Boxes.LEATHER, 3.0, 6), 2))
 	if spur:
-		out.append(Boxes.loft([[0, -0.752, 0.07, 0.03, 0.014], [0, -0.75, 0.104, 0.014, 0.012]], ESTEEL, Boxes.METAL, 2.0, 5))
-		out.append(Boxes.loft([[-0.005, -0.75, 0.112, 0.04, 0.04], [0.005, -0.75, 0.112, 0.04, 0.04]], EBRASS, Boxes.BRASS, 2.0, 7))
+		out.append(Skel.open(Boxes.loft([[0, -0.752, 0.07, 0.03, 0.014], [0, -0.75, 0.108, 0.014, 0.012]], ESTEEL, Boxes.METAL, 40.0, 4)))
+		out.append(Boxes.loft([[-0.005, -0.75, 0.112, 0.04, 0.04], [0.005, -0.75, 0.112, 0.04, 0.04]], EBRASS, Boxes.BRASS, 2.0, 6))
 	return out
 
 
+## A round bar down the arm at (x, z), its near end open (it sits in something).
+static func _bar(x: float, z: float, y0: float, y1: float, r0: float, r1: float, col: Color, mat := Boxes.METAL, sides := 8) -> Array:
+	return Skel.open(Boxes.loft([[x, y0, z, r0 * 2.0, r0 * 2.0], [x, y1, z, r1 * 2.0, r1 * 2.0]], col, mat, 2.0, sides), 2)
+
+
 ## The gun in the right hand: it lies along the arm, its top towards -Z.
-static func gun_parts(kind: String) -> Array:
+static func gun_parts(kind: String, long := 0.0) -> Array:
 	var W := Boxes.GUNWOOD
 	var M := Boxes.METAL
 	if kind == "revolver":
 		return [
-			Boxes.loft([[0, -0.548, -0.012, 0.03, 0.042], [0, -0.53, 0.03, 0.032, 0.042], [0, -0.52, 0.07, 0.038, 0.05], [0, -0.514, 0.088, 0.034, 0.042]], EWOOD, W, 2.6, 8),
-			Boxes.loft([[0, -0.53, -0.032, 0.026, 0.034], [0, -0.55, -0.028, 0.034, 0.066], [0, -0.63, -0.03, 0.034, 0.062], [0, -0.638, -0.032, 0.026, 0.044]], ESTEEL, M, 3.4, 8),
-			Boxes.rod(Vector3(0, -0.567, -0.032), Vector3(0, -0.618, -0.032), 0.03, 0.03, Color(0.27, 0.27, 0.3), M, 10),
-			Boxes.rod(Vector3(0, -0.63, -0.036), Vector3(0, -0.788, -0.036), 0.0155, 0.014, ESTEEL, M, 8),
-			Boxes.rod(Vector3(0, -0.635, -0.014), Vector3(0, -0.72, -0.014), 0.007, 0.007, ESTEEL, M, 5),
-			Boxes.loft([[0, -0.6, 0.006, 0.014, 0.007], [0, -0.595, 0.03, 0.014, 0.007], [0, -0.565, 0.034, 0.014, 0.007], [0, -0.552, 0.014, 0.014, 0.007]], EBRASS, Boxes.BRASS, 3.0, 5),
-			Boxes.loft([[0, -0.54, -0.045, 0.012, 0.018], [0, -0.525, -0.068, 0.014, 0.012]], ESTEEL, M, 3.0, 5),
-			[0, -0.775, -0.054, 0.005, 0.014, 0.012, ESTEEL, M]]
+			Boxes.loft([[0, -0.548, -0.012, 0.03, 0.042], [0, -0.53, 0.03, 0.032, 0.042], [0, -0.516, 0.084, 0.038, 0.05]], EWOOD, W, 2.6, 7),
+			Boxes.loft([[0, -0.53, -0.032, 0.026, 0.034], [0, -0.55, -0.028, 0.034, 0.066], [0, -0.63, -0.03, 0.034, 0.062], [0, -0.638, -0.032, 0.026, 0.044]], ESTEEL, M, 3.4, 6),
+			Boxes.loft([[0, -0.567, -0.032, 0.06, 0.06], [0, -0.618, -0.032, 0.058, 0.058]], Color(0.27, 0.27, 0.3), M, 2.0, 9),
+			_bar(0, -0.036, -0.63, -0.788, 0.0155, 0.014, ESTEEL),
+			_bar(0, -0.014, -0.635, -0.72, 0.007, 0.007, ESTEEL, M, 5),
+			Skel.open(Boxes.loft([[0, -0.6, 0.004, 0.014, 0.007], [0, -0.595, 0.03, 0.014, 0.007], [0, -0.565, 0.034, 0.014, 0.007], [0, -0.552, 0.012, 0.014, 0.007]], EBRASS, Boxes.BRASS, 40.0, 4)),
+			Boxes.loft([[0, -0.54, -0.045, 0.012, 0.018], [0, -0.525, -0.068, 0.014, 0.012]], ESTEEL, M, 40.0, 4),
+			Boxes.loft([[0, -0.768, -0.048, 0.005, 0.02], [0, -0.782, -0.048, 0.005, 0.02]], ESTEEL, M, 40.0, 4)]
 	var two := kind == "shotgun"
 	var out := [
-		Boxes.loft([[0, -0.238, 0.082, 0.036, 0.112], [0, -0.25, 0.082, 0.042, 0.12], [0, -0.33, 0.066, 0.04, 0.094], [0, -0.42, 0.04, 0.034, 0.062], [0, -0.49, 0.018, 0.034, 0.05], [0, -0.52, 0.006, 0.036, 0.054]], EWOOD, W, 2.5, 10),
-		Boxes.loft([[0, -0.228, 0.083, 0.036, 0.108], [0, -0.24, 0.083, 0.043, 0.122]], EBRASS if not two else ESTEEL, M, 2.6, 8),
-		Boxes.loft([[0, -0.49, -0.012, 0.034, 0.052], [0, -0.505, -0.01, 0.046, 0.068], [0, -0.615, -0.012, 0.046, 0.066], [0, -0.632, -0.014, 0.038, 0.052]], Color(0.3, 0.29, 0.29) if two else EBRASS, M if two else Boxes.BRASS, 3.6, 10),
+		Boxes.loft([[0, -0.24, 0.082, 0.042, 0.118], [0, -0.33, 0.066, 0.04, 0.094], [0, -0.42, 0.04, 0.034, 0.062], [0, -0.49, 0.018, 0.034, 0.05], [0, -0.52, 0.006, 0.036, 0.054]], EWOOD, W, 2.5, 8),
+		Boxes.loft([[0, -0.228, 0.083, 0.036, 0.108], [0, -0.242, 0.083, 0.044, 0.122]], EBRASS if not two else ESTEEL, M, 2.6, 8),
+		Boxes.loft([[0, -0.49, -0.012, 0.034, 0.052], [0, -0.505, -0.01, 0.046, 0.068], [0, -0.632, -0.013, 0.044, 0.064]], Color(0.3, 0.29, 0.29) if two else EBRASS, M if two else Boxes.BRASS, 3.6, 8),
 		# the lever (or guard) under the grip
-		Boxes.loft([[0, -0.6, 0.022, 0.014, 0.008], [0, -0.59, 0.05, 0.014, 0.008], [0, -0.55, 0.056, 0.014, 0.008], [0, -0.53, 0.04, 0.014, 0.008]], ESTEEL, M, 3.0, 5),
+		Skel.open(Boxes.loft([[0, -0.6, 0.018, 0.014, 0.008], [0, -0.59, 0.05, 0.014, 0.008], [0, -0.55, 0.056, 0.014, 0.008], [0, -0.53, 0.036, 0.014, 0.008]], ESTEEL, M, 40.0, 4)),
 	]
 	if two:
 		for x in [-0.017, 0.017]:
-			out.append(Boxes.rod(Vector3(x, -0.62, -0.024), Vector3(x, -1.03, -0.024), 0.0185, 0.0165, ESTEEL, M, 8))
-			out.append(Boxes.loft([[x, -0.51, -0.04, 0.012, 0.018], [x, -0.495, -0.062, 0.013, 0.012]], ESTEEL, M, 3.0, 5))
+			out.append(_bar(x, -0.024, -0.62, -1.03, 0.0185, 0.0165, ESTEEL))
+			out.append(Boxes.loft([[x, -0.51, -0.04, 0.012, 0.018], [x, -0.495, -0.062, 0.013, 0.012]], ESTEEL, M, 40.0, 4))
 		out.append(Boxes.loft([[0, -0.63, 0.006, 0.05, 0.036], [0, -0.66, 0.01, 0.062, 0.042], [0, -0.77, 0.004, 0.056, 0.036], [0, -0.8, -0.004, 0.034, 0.02]], EWOOD, W, 2.6, 8))
-		out.append(Boxes.rod(Vector3(0, -1.012, -0.042), Vector3(0, -1.018, -0.05), 0.005, 0.003, EBRASS, Boxes.BRASS, 5))
+		out.append(Boxes.loft([[0, -1.01, -0.042, 0.007, 0.014], [0, -1.02, -0.042, 0.007, 0.014]], EBRASS, Boxes.BRASS, 40.0, 4))
 	else:
-		out.append(Boxes.rod(Vector3(0, -0.62, -0.03), Vector3(0, -1.14, -0.03), 0.0155, 0.013, ESTEEL, M, 8))
-		out.append(Boxes.rod(Vector3(0, -0.62, -0.002), Vector3(0, -1.07, -0.002), 0.0115, 0.0115, ESTEEL, M, 6))
-		out.append(Boxes.loft([[0, -0.63, -0.008, 0.042, 0.052], [0, -0.7, -0.006, 0.047, 0.054], [0, -0.81, -0.008, 0.04, 0.048], [0, -0.826, -0.008, 0.032, 0.04]], EWOOD, W, 2.6, 8))
-		out.append(Boxes.loft([[0, -0.82, -0.014, 0.04, 0.054], [0, -0.838, -0.014, 0.04, 0.054]], ESTEEL, M, 2.4, 8))
-		out.append(Boxes.loft([[0, -0.505, -0.044, 0.012, 0.018], [0, -0.488, -0.062, 0.013, 0.012]], ESTEEL, M, 3.0, 5))
-		out.append([0, -1.115, -0.05, 0.005, 0.02, 0.014, ESTEEL, M])
+		out.append(_bar(0, -0.03, -0.62, -1.14 - long, 0.0155, 0.013, ESTEEL))
+		out.append(_bar(0, -0.002, -0.62, -1.07, 0.0115, 0.0115, ESTEEL, M, 6))
+		out.append(Boxes.loft([[0, -0.63, -0.008, 0.042, 0.052], [0, -0.7, -0.006, 0.047, 0.054], [0, -0.826, -0.008, 0.038, 0.046]], EWOOD, W, 2.6, 8))
+		out.append(Boxes.loft([[0, -0.82, -0.014, 0.041, 0.055], [0, -0.838, -0.014, 0.041, 0.055]], ESTEEL, M, 2.4, 8))
+		out.append(Boxes.loft([[0, -0.505, -0.044, 0.012, 0.018], [0, -0.488, -0.062, 0.013, 0.012]], ESTEEL, M, 40.0, 4))
+		out.append(Boxes.loft([[0, -1.105 - long, -0.048, 0.005, 0.016], [0, -1.125 - long, -0.048, 0.005, 0.016]], ESTEEL, M, 40.0, 4))
 	return out
 
 func _make_glint() -> Node3D:

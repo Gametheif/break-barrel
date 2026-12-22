@@ -221,31 +221,29 @@ func _build_meshes() -> Dictionary:
 	var pants := Color(0.2, 0.18, 0.17)
 	var red := Color(0.62, 0.08, 0.06)
 	var glove := Boxes.dark(LEATHER, 0.7)
-	var body := torso_parts(TRIM, Color(0.55, 0.5, 0.42), pants, skin, LEATHER, EBRASS, false)
-	var d := coat_parts(coat, 0.36)
+	var body := torso_parts(TRIM, Color(0.55, 0.5, 0.42), pants, skin, LEATHER, EBRASS, false, 8)
+	var d := coat_parts(coat, 0.36, false, 10)
 	body.append_array(d.body)
 	# the cape: over the tops of the arms, open in front
 	const CAPE := [[1.392, 0.17, 0.165, 0.008], [1.375, 0.3, 0.22, 0.006], [1.345, 0.53, 0.275, 0.004], [1.28, 0.64, 0.31, 0.004], [1.18, 0.66, 0.34, 0.008]]
-	body.append(Skel.robe(CAPE, [[1.39, 0.05, 0.0], [1.372, 0.06, 0.0], [1.335, 0.075, 0.0], [1.27, 0.09, 0.0], [1.19, 0.115, 0.0]], 14, Boxes.dark(coat, 0.8), 0.012, true, 0, Boxes.CLOTH, 0.006))
+	body.append(Skel.robe(CAPE, [[1.386, 0.05, 0.0], [1.345, 0.07, 0.0], [1.28, 0.09, 0.0], [1.19, 0.115, 0.0]], 10, Boxes.dark(coat, 0.8), 0.012, true, 0, Boxes.CLOTH, 0.006))
 	# a bandolier from the right shoulder to the left hip, with rifle rounds
-	body.append(Skel.strap(COAT, 1.13, 0.05, 0.012, LEATHER, 0.13, 0.0, 20))
-	for n in 7:
-		var a := -0.72 + n * 0.17
-		var p := Skel.spot(COAT, 1.13 + 0.13 * sin(a), a, 0.021)
-		body.append(Boxes.loft([[p.x, p.y - 0.028, p.z, 0.018, 0.018], [p.x, p.y + 0.014, p.z, 0.017, 0.017], [p.x, p.y + 0.034, p.z, 0.006, 0.006]], EBRASS, Boxes.BRASS, 2.0, 6))
+	body.append(Skel.strap(COAT, 1.13, 0.05, 0.022, LEATHER, 0.13, 0.0, 16, Boxes.LEATHER, 0.0))
+	for n in 5:
+		var a := -0.72 + n * 0.19
+		var p := Skel.spot(COAT, 1.13 + 0.13 * sin(a), a, 0.03)
+		body.append(Skel.open(Boxes.loft([[p.x, p.y - 0.03, p.z, 0.02, 0.02], [p.x, p.y + 0.014, p.z, 0.019, 0.019], [p.x, p.y + 0.036, p.z, 0.005, 0.005]], EBRASS, Boxes.BRASS, 2.0, 5), 1))
 	var arms := []
 	for sd in [-1.0, 1.0]:
 		arms.append(arm_parts(sd, coat, glove, 1.06) + hand_parts(sd, glove, 1.03))
 	var blk := Color(0.13, 0.13, 0.14)
-	var gun := gun_parts("rifle")
+	var gun := gun_parts("rifle", 0.23)
 	gun.append_array([
-		Boxes.rod(Vector3(0, -1.09, -0.03), Vector3(0, -1.37, -0.03), 0.0145, 0.012, ESTEEL, Boxes.METAL, 8),
 		# the scope: a long tube on two rings, with wider ends
-		Boxes.loft([[0, -0.41, -0.078, 0.046, 0.046], [0, -0.47, -0.078, 0.048, 0.048], [0, -0.49, -0.078, 0.034, 0.034], [0, -0.75, -0.078, 0.034, 0.034], [0, -0.785, -0.078, 0.052, 0.052], [0, -0.83, -0.078, 0.054, 0.054]], blk, Boxes.METAL, 2.0, 10),
-		Boxes.rod(Vector3(0, -0.6, -0.078), Vector3(0.0, -0.6, -0.106), 0.012, 0.011, blk, Boxes.METAL, 6)])
+		Boxes.loft([[0, -0.41, -0.078, 0.046, 0.046], [0, -0.47, -0.078, 0.048, 0.048], [0, -0.49, -0.078, 0.034, 0.034], [0, -0.75, -0.078, 0.034, 0.034], [0, -0.785, -0.078, 0.053, 0.053], [0, -0.83, -0.078, 0.054, 0.054]], blk, Boxes.METAL, 2.0, 7)])
 	for y in [-0.53, -0.71]:
-		gun.append(Boxes.loft([[0, y - 0.009, -0.078, 0.044, 0.044], [0, y + 0.009, -0.078, 0.044, 0.044]], EBRASS, Boxes.BRASS, 2.0, 8))
-		gun.append(Boxes.loft([[0, y, -0.03, 0.014, 0.024], [0, y, -0.066, 0.014, 0.018]], ESTEEL, Boxes.METAL, 3.0, 5))
-	d.merge({"body": body, "head": head_parts(skin, hair, "mask", red), "hat": hat_parts(Color(0.1, 0.092, 0.085), "gambler", red, 1.13), "leg": leg_parts(pants, Boxes.jit(LEATHER, 0.1)),
+		gun.append(Boxes.loft([[0, y - 0.009, -0.078, 0.044, 0.044], [0, y + 0.009, -0.078, 0.044, 0.044]], EBRASS, Boxes.BRASS, 2.0, 7))
+		gun.append(Skel.open(Boxes.loft([[0, y, -0.03, 0.014, 0.024], [0, y, -0.066, 0.014, 0.018]], ESTEEL, Boxes.METAL, 40.0, 4)))
+	d.merge({"body": body, "head": head_parts(skin, hair, "mask", red), "hat": hat_parts(Color(0.1, 0.092, 0.085), "gambler", red, 1.13), "leg": leg_parts(pants, Boxes.jit(LEATHER, 0.1), 1.0, false),
 		"arm_l": arms[0], "arm_r": arms[1] + gun}, true)
 	return d
