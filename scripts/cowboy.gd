@@ -71,6 +71,9 @@ var leg_r: Node3D
 var arm_l: Node3D
 var arm_r: Node3D
 var stagger_cd := 0.0            # until the next hit can make it stumble again
+var shoved := Vector3.ZERO       # by this frame's bullets
+var lame := PackedFloat32Array([0.0, 0.0])   # 0 .. 1, left and right leg: shot there, it limps from then on
+var arm_hurt := 0.0              # seconds its shot gun arm still spoils its aim
 var last_at := Vector3.INF     # where the last bullet went in (INF: a blast), for the ragdoll
 var bones := {}           # bone name (Skel.BONES) -> Node3D; the limbs above are some of them
 var body: BodyAnim        # moves them (looks only)
@@ -665,6 +668,8 @@ func hurt(dmg: float, dir: Vector3, knock: float, head := false, at := Vector3.I
 	bleed(center() if at == Vector3.INF else at, dir, dmg)
 	last_at = at
 	hp -= dmg
+	if at != Vector3.INF:
+		_wounded(dmg, at)
 	under_fire = 2.5
 	_know(G.player.global_position)
 	if act != null and act.name == "attack_open":
@@ -676,6 +681,10 @@ func hurt(dmg: float, dir: Vector3, knock: float, head := false, at := Vector3.I
 	if knock > 0.0:
 		if rag:
 			rag.push(dir * knock)
+		elif at != Vector3.INF:   # bullets: a shove it can stumble with, however many pellets there are
+			var was := shoved
+			shoved = (shoved + Vector3(dir.x, 0, dir.z) * knock * 0.4).limit_length(2.6)
+			velocity += shoved - was
 		else:
 			velocity += Vector3(dir.x, 0, dir.z) * knock
 			velocity.y += knock * 0.3
@@ -683,10 +692,42 @@ func hurt(dmg: float, dir: Vector3, knock: float, head := false, at := Vector3.I
 	if hp > 0.0:
 		_say_hurt()
 	if hp <= 0.0:
-		die(dir * (knock * 1.5 + 2.0) + Vector3.UP * 1.5)
+		var imp := dir * (knock * 1.5 + 2.0) + Vector3.UP * 1.5
+		if at != Vector3.INF:   # shot: thrown back only from close by, otherwise it dies on its feet, stumbling
+			var thrown := knock >= 2.0 and global_position.distance_to(G.player.global_position) < 4.0 and randf() < 0.75
+			imp = dir * 7.0 + Vector3.UP * 1.5 if thrown else Vector3(dir.x, 0, dir.z) * (2.0 + knock * 0.35)
+		die(imp)
 		G.hud.hitmark(true)
 	else:
 		G.hud.hitmark(false)
+
+
+## The bone (roughly) at a world point, while it stands.
+func bone_at(at: Vector3) -> String:
+	var p := vis.global_transform.affine_inverse() * at
+	if p.y > 1.38:
+		return "head"
+	if p.y < 0.86:
+		return "leg_l" if p.x < 0.0 else "leg_r"
+	if absf(p.x) > 0.2:
+		return "arm_l" if p.x < 0.0 else "arm_r"
+	return "chest"
+
+
+## What a wound does to it afterwards: a shot leg limps for good, a shot gun arm aims badly for a while.
+func _wounded(dmg: float, at: Vector3) -> void:
+	if gun_mi == null:   # (the dead feel nothing)
+		return
+	var b := rag.wound if rag else bone_at(at)
+	if b.begins_with("leg") or b.begins_with("shin"):
+		var i := 0 if b.ends_with("_l") else 1
+		lame[i] = minf(1.0, lame[i] + dmg / 25.0)
+	elif b == "arm_r" or b == "fore_r":
+		arm_hurt = 5.0
+
+
+func _speed() -> float:
+	return float(T.speed) * (1.0 - 0.45 * maxf(lame[0], lame[1]))
 
 
 func parry_hit(imp: Vector3) -> void:
@@ -889,13 +930,23 @@ func ragdoll(imp: Vector3) -> void:
 ## A bullet that hurts but doesn't kill: for a second or so its body is all physics (ragdoll.gd). It stumbles, holds the
 ## place, and carries on if it kept its feet. False: it stays as it is (too many bodies using their muscles already).
 func stagger(dir: Vector3) -> bool:
-	if dead or rag or Ragdoll.active.size() >= Gfx.muscled:
+	if dead or rag or not Ragdoll.make_room():
 		return false
 	_make_rag(Vector3(dir.x, 0, dir.z).normalized() * 1.5)
 	rag.hold = randf_range(0.7, 1.3)
 	rag.kneel = false
-	stagger_cd = randf_range(2.6, 3.6)
+	rag.jerk(dir)
+	stagger_cd = randf_range(2.2, 3.2)
 	return true
+
+
+## A whole blast of shot that didn't kill: off its feet, legs swept away or thrown on its back, and slow to get up.
+func _floored(dir: Vector3) -> void:
+	var low := bone_at(last_at).begins_with("leg")
+	var d := Vector3(dir.x, 0, dir.z).normalized()
+	ragdoll(d * 1.5)
+	if rag:   # (the sniper is braced)
+		rag.knock_down(d, low)
 
 
 func _make_rag(imp: Vector3) -> void:
@@ -935,7 +986,7 @@ func stand_up(pos: Vector3) -> void:
 
 
 const PARRY_DMG := 320.0          # a bullet sent back kills anyone but the sniper
-const STAGGER_DMG := 11.0         # a hit this hard (one frame's pellets together) makes it stumble and hold the wound
+const STAGGER_DMG := 8.5          # a hit this hard (one frame's pellets together) makes it stumble and hold the wound
 const UP_FRONT := 0.9             # getting up off its front, off its back (s)
 const UP_BACK := 1.0
 
@@ -1109,7 +1160,8 @@ func _physics_process(delta: float) -> void:
 	var move := Vector3.ZERO
 	var face := Vector3(to.x, 0, to.z)
 	var turn := 7.0
-	var sp: float = T.speed
+	var sp := _speed()
+	arm_hurt -= delta
 	if burn_t > 0.0:   # on fire: run wildly about, turning every so often
 		aim_t = 0.0
 		if wander_t <= 0.0:
@@ -1432,7 +1484,7 @@ func _run(delta: float, to: Vector3, dist: float) -> Vector3:
 					return Vector3.ZERO
 				_claim(next_cover)
 				var via: Vector3 = cover.via
-				act_max = (_flat(via - global_position) + _flat(cover.pos - via)) / float(T.speed) * 1.8 + 1.5
+				act_max = (_flat(via - global_position) + _flat(cover.pos - via)) / _speed() * 1.8 + 1.5
 				phase = 1 if _flat(via - cover.pos) > 0.1 else 2
 			crouch_want = 0.0
 			if phase == 1:   # round the corner first
@@ -1911,7 +1963,7 @@ func shoot() -> void:
 		G.player.parried(self, mz)
 		return
 	var hspeed := Vector2(G.player.velocity.x, G.player.velocity.z).length()
-	var chance: float = (T.acc - dist * 0.012 - (0.2 if hspeed > 3.0 else 0.0) - (0.0 if G.player.is_on_floor() else 0.15))
+	var chance: float = (T.acc - dist * 0.012 - (0.2 if hspeed > 3.0 else 0.0) - (0.0 if G.player.is_on_floor() else 0.15) - (0.25 if arm_hurt > 0.0 else 0.0))
 	if randf() < chance:
 		_shot_trail(mz, tgt - d * 0.6)
 		G.player.hurt(T.dmg, global_position)
@@ -1929,12 +1981,17 @@ func shoot() -> void:
 # ---------------------------------------------------------------- visuals
 
 func _process(delta: float) -> void:
+	shoved = Vector3.ZERO
 	if dead or rag:
+		blast = 0.0   # (shot while down: that isn't saved up for when it stands)
 		return
 	flash -= delta
 	recoil *= exp(-delta * 7.0)
 	if blast >= 40.0 and hp > 0.0:   # one big shotgun blast knocks them flat
-		ragdoll(Vector3(blast_dir.x, 0, blast_dir.z).normalized() * 7.0 + Vector3.UP * 3.5)
+		if last_at != Vector3.INF:
+			_floored(blast_dir)
+		else:
+			ragdoll(Vector3(blast_dir.x, 0, blast_dir.z).normalized() * 7.0 + Vector3.UP * 3.5)
 		blast = 0.0
 		return
 	stagger_cd -= delta
