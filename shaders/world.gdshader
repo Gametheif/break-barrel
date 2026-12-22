@@ -22,6 +22,19 @@ float noise(vec2 p) {
 	f = f * f * (3.0 - 2.0 * f);
 	return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), f.x), mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), f.x), f.y);
 }
+// The same without sin(): its rounding differs from one square of the pattern to the next, which showed as faint
+// straight steps up close. (Rock, sand, stone and plants.)
+float hash2(vec2 p) {
+	vec3 q = fract(vec3(p.xyx) * 0.1031);
+	q += dot(q, q.yzx + 33.33);
+	return fract((q.x + q.y) * q.z);
+}
+float even(vec2 p) {
+	vec2 i = floor(p);
+	vec2 f = fract(p);
+	f = f * f * (3.0 - 2.0 * f);
+	return mix(mix(hash2(i), hash2(i + vec2(1.0, 0.0)), f.x), mix(hash2(i + vec2(0.0, 1.0)), hash2(i + vec2(1.0, 1.0)), f.x), f.y);
+}
 float band(float f, float w) { return smoothstep(0.0, w, f) * smoothstep(1.0, 1.0 - w, f); }
 vec3 lin(vec3 c) { return pow(c, vec3(2.2)); }
 // how far a pattern of `freq` lines per unit has faded to its average at this pixel size (0 sharp, 1 gone)
@@ -75,11 +88,11 @@ void fragment() {
 		base *= 0.86 + 0.1 * noise(p.xz * 2.0 + p.y * 2.0) + 0.08 * mix(noise(vec2(hc, p.y) * 9.0), 0.5, fz(px, 9.0));
 	} else if (mat < 3.5) {          // sand ripples
 		// wind ripples in patches, large pale and reddish patches, fine grain
-		float patch = noise(p.xz * 0.23);
-		float r = sin(p.x * 11.0 + p.z * 4.0 + noise(p.xz * 0.9) * 7.0) * 0.5 + 0.5;
+		float patch = even(p.xz * 0.23);
+		float r = sin(p.x * 11.0 + p.z * 4.0 + even(p.xz * 0.9) * 7.0) * 0.5 + 0.5;
 		r = mix(0.5, mix(r, 0.5, fz(px, 2.2)), smoothstep(0.35, 0.75, patch));
-		base *= mix(vec3(0.9, 0.84, 0.8), vec3(1.03, 1.02, 0.98), smoothstep(0.15, 0.85, noise(p.xz * 0.4 + 17.0)));
-		base *= 0.9 + 0.09 * r + 0.08 * mix(noise(p.xz * 21.0), 0.5, fz(px, 21.0));
+		base *= mix(vec3(0.9, 0.84, 0.8), vec3(1.03, 1.02, 0.98), smoothstep(0.15, 0.85, even(p.xz * 0.4 + 17.0)));
+		base *= 0.9 + 0.09 * r + 0.08 * mix(even(p.xz * 21.0), 0.5, fz(px, 21.0));
 	} else if (mat < 4.5) {          // crate planks + frame
 		vec2 f = fract(uv);
 		float e = min(min(f.x, 1.0 - f.x), min(f.y, 1.0 - f.y));
@@ -102,7 +115,7 @@ void fragment() {
 		base *= mix(0.74 + 0.26 * hash(vec2(c, 3.1)), 0.87, far) * mix(0.86 + 0.14 * noise(vec2(hc * 20.0, p.y * 2.5)), 0.93, fz(px, 20.0));
 		if (side) base *= mix(mix(0.4, 1.0, aaband(fx, 0.09, px * 5.0)), 0.9, far);
 	} else if (mat < 7.5) {          // cactus: waxy skin (the ribs are in the mesh, rocks.gd)
-		base *= 0.88 + 0.16 * noise(vec2(hc * 5.0, p.y * 3.0));
+		base *= 0.88 + 0.16 * even(vec2(hc * 5.0, p.y * 3.0));
 		rough = 0.7;
 	} else if (mat < 8.5) {          // roof shingles
 		float row = floor(p.x * 3.0);
@@ -115,9 +128,9 @@ void fragment() {
 		rough = 0.4;
 		metal = 0.35;
 	} else if (mat > 21.5) {         // 22 plant: soft streaks upward
-		base *= 0.82 + 0.3 * mix(noise(vec2(hc * 14.0, p.y * 3.0)), 0.5, fz(px, 14.0));
+		base *= 0.82 + 0.3 * mix(even(vec2(hc * 14.0, p.y * 3.0)), 0.5, fz(px, 14.0));
 	} else if (mat > 20.5) {         // 21 loose stone: mottled, darker underneath
-		base *= 0.74 + 0.2 * noise(p.xz * 2.3 + p.y * 1.7) + 0.16 * mix(noise(vec2(hc * 9.0, p.y * 9.0)), 0.5, fz(px, 9.0));
+		base *= 0.74 + 0.2 * even(p.xz * 2.3 + p.y * 1.7) + 0.16 * mix(even(vec2(hc * 9.0, p.y * 9.0)), 0.5, fz(px, 9.0));
 		base *= 0.88 + 0.12 * clamp(n.y + 0.4, 0.0, 1.0);
 	} else if (mat > 19.5) {         // 20 plaster: soft stains
 		base *= 0.88 + 0.12 * noise(vec2(hc, p.y) * 1.7) + 0.06 * mix(noise(vec2(hc, p.y) * 11.0), 0.5, fz(px, 11.0));
@@ -153,15 +166,15 @@ void fragment() {
 		metal = 0.4;
 	} else {                         // canyon rock strata
 		float al = p.x * 0.83 + p.z * 1.13;                       // along the face, whichever way it looks
-		float wy = p.y + noise(p.xz * 0.3) * 1.3;                 // the layers dip and rise a little
-		float strata = mix(noise(vec2(wy * 2.7, 4.0)), 0.5, fz(px, 2.7));
-		float fine = mix(noise(vec2(al * 0.5, wy * 11.0)), 0.5, fz(px, 11.0));
+		float wy = p.y + even(p.xz * 0.3) * 1.3;                 // the layers dip and rise a little
+		float strata = mix(even(vec2(wy * 2.7, 4.0)), 0.5, fz(px, 2.7));
+		float fine = mix(even(vec2(al * 0.5, wy * 11.0)), 0.5, fz(px, 11.0));
 		float up = clamp(abs(n.y) * 1.6 - 0.4, 0.0, 1.0);         // (tops show no layers)
 		base *= mix(mix(vec3(0.8, 0.66, 0.62), vec3(1.1, 1.1, 1.08), strata), vec3(0.98), up);
 		base *= 0.84 + 0.2 * mix(fine, 0.6, up);
 		float cc = floor(al * 0.7);                               // here and there a long thin crack down the face
-		float cx = 0.2 + 0.6 * hash(vec2(cc, 5.0)) + 0.1 * (noise(vec2(p.y * 1.7, cc)) - 0.5);
-		float cw = 0.03 * smoothstep(0.45, 0.8, noise(vec2(p.y * 0.55, cc + 31.0)));
+		float cx = 0.2 + 0.6 * hash2(vec2(cc, 5.0)) + 0.1 * (even(vec2(p.y * 1.7, cc)) - 0.5);
+		float cw = 0.03 * smoothstep(0.45, 0.8, even(vec2(p.y * 0.55, cc + 31.0)));
 		base *= 1.0 - 0.45 * (1.0 - smoothstep(cw * 0.4, cw + px * 0.7, abs(fract(al * 0.7) - cx))) * step(0.001, cw) * (1.0 - up) * (1.0 - fz(px, 14.0));
 	}	if (details && !plainwall && side && mat > 0.5 && mat < 2.5) {   // doors, windows, cornice
 		vec2 cell = floor(vloc.xz - n.xz * 0.5);
