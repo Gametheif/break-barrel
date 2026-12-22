@@ -29,7 +29,7 @@ var mats: Array[ShaderMaterial] = []
 var mid := Vector3.ZERO
 var size := 1.0
 var hide := {}
-var secs := 0.7
+var secs := 0.35              # (the owner found 0.7 far too slow; the sounds "vacuum" and "flay" are timed to it)
 var t := 0.0
 var age := 0.0
 var spat := false
@@ -49,7 +49,7 @@ static func strip(c: Cowboy, muzzle: Callable, into: Callable) -> Flay:
 	f.size = c.s
 	f.mid = c.center()
 	f.hide = {"mesh": _coat(c), "skin": c.meshes.skin, "s": c.s}
-	f.secs = 0.62 + 0.012 * f.mid.distance_to(muzzle.call())
+	f.secs = 0.31 + 0.006 * f.mid.distance_to(muzzle.call())
 	G.main.add_child(f)
 	f._layers(HideCloth.PULL_FRAMES, randi() % HideCloth.PULL_TAKES * HideCloth.PULL_FRAMES)
 	f._bones()
