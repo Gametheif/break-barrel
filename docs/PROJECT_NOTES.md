@@ -91,6 +91,10 @@ eight set pieces. Looks only: collision, map generation and gameplay stayed the 
 - The kick used to show the leg upside down; that is turned round. Not yet judged by the owner, like the rest of the new look.
 - Speed, walking / big fight, on the owner's laptop (before -> after): High 26 / 21 -> 21 / 19 fps, Low 115 / 52 -> 83 / 44, Ultra low 140 / 88 -> 138 / 88.
 - Tests the same day: the owner wants them fast, and only what a change needs: `tests/check.ps1`.
+## Stairs (2026-12-22)
+The owner: every flight must be walkable from the floor without a jump, and some buildings should have stairs outside to the
+roof. Inside, the flight no longer fills the room from wall to wall (so only rooms 5 m long or more have one, about 41 degrees at
+the steepest); outside flights stand at 2-3 houses in most canyons, where there is room. Not yet judged by the owner.
 ## Where the sounds stand
 | Sound | State on 2026-12-18 |
 |---|---|

@@ -135,7 +135,7 @@ func _canyon_shape(t) -> void:
 ## way_to_stairs on a made-up 5x3 room, stairs along the north wall going up eastwards, door south.
 func _way_logic(t) -> void:
 	var b := {"rect": Rect2i(0, 0, 5, 3), "stairs": 0, "door": [Vector2i(2, 2), 1],
-		"ramp": [Vector3(0.2, 0, 0.675), Vector3(4.8, 3, 0.675)]}
+		"ramp": [Vector3(1.05, 0, 0.675), Vector3(4.45, 3, 0.675)]}
 	var foot := Houses.stairs_foot(b)
 	var open := Houses.way_to_stairs(b, {})
 	var wall := Houses.way_to_stairs(b, {Vector2i(1, 1): true, Vector2i(1, 2): true})   # cuts the west end off
