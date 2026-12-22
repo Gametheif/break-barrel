@@ -112,6 +112,29 @@ void fragment() {
 		base *= 0.86 + 0.14 * mix(noise(vec2(p.z * 30.0, p.y * 3.0 + p.x * 3.0)), 0.5, fz(px, 30.0));
 		rough = 0.4;
 		metal = 0.35;
+	} else if (mat > 21.5) {         // 22 plant: soft streaks upward
+		base *= 0.82 + 0.3 * mix(noise(vec2(hc * 14.0, p.y * 3.0)), 0.5, fz(px, 14.0));
+	} else if (mat > 20.5) {         // 21 loose stone: mottled, darker underneath
+		base *= 0.74 + 0.2 * noise(p.xz * 2.3 + p.y * 1.7) + 0.16 * mix(noise(vec2(hc * 9.0, p.y * 9.0)), 0.5, fz(px, 9.0));
+		base *= 0.88 + 0.12 * clamp(n.y + 0.4, 0.0, 1.0);
+	} else if (mat > 19.5) {         // 20 plaster: soft stains
+		base *= 0.88 + 0.12 * noise(vec2(hc, p.y) * 1.7) + 0.06 * mix(noise(vec2(hc, p.y) * 11.0), 0.5, fz(px, 11.0));
+	} else if (mat > 18.5) {         // 19 weathered timber
+		float g19 = noise(vec2((side ? hc : p.x) * 26.0, p.y * 1.6 + p.z * 0.4));
+		base *= 0.72 + 0.34 * mix(g19, 0.5, fz(px, 26.0)) + 0.08 * noise(vec2(hc * 3.0, p.y * 2.0));
+	} else if (mat > 17.5) {         // 18 polished brass
+		base *= 0.9 + 0.12 * mix(noise(vec2(p.z * 24.0, p.y * 6.0)), 0.5, fz(px, 24.0));
+		rough = 0.28;
+		metal = 0.55;
+	} else if (mat > 16.5) {         // 17 skin
+		base *= 0.95 + 0.07 * mix(noise(vec2(hc, p.y) * 16.0), 0.5, fz(px, 16.0));
+		rough = 0.7;
+	} else if (mat > 15.5) {         // 16 leather: creased and a little shiny
+		base *= 0.8 + 0.26 * mix(noise(vec2(hc * 22.0, p.y * 22.0)), 0.5, fz(px, 22.0));
+		rough = 0.55;
+	} else if (mat > 14.5) {         // 15 woven cloth with soft folds
+		base *= 0.88 + 0.14 * noise(vec2(hc * 5.0, p.y * 4.0)) + 0.06 * mix(noise(vec2(hc, p.y) * 60.0), 0.5, fz(px, 60.0));
+		rough = 0.95;
 	} else if (mat > 13.5) {         // checkering cut into the grip: small diamonds
 		float q = abs(n.x) > abs(n.y) ? p.y : p.x;
 		float fc = fz(px, 17.0);

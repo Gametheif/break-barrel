@@ -23,10 +23,33 @@ func add_xf(xf: Transform3D, col: Color, mat := 0) -> void:
 		big.add_xf(xf, col, mat)
 		big_used = true
 		return
-	var k := Vector2i(floori(xf.origin.x / TILE), floori(xf.origin.z / TILE))
+	_tile(xf.origin).add_xf(xf, col, mat)
+
+
+func _tile(at: Vector3) -> Boxes:
+	var k := Vector2i(floori(at.x / TILE), floori(at.z / TILE))
 	if not tiles.has(k):
 		tiles[k] = Boxes.new()
-	(tiles[k] as Boxes).add_xf(xf, col, mat)
+	var b: Boxes = tiles[k]
+	b.sharp = sharp
+	return b
+
+
+## Round shapes go whole into the tile their middle is in (keep them smaller than half a tile).
+func add_loft(e: Array, xf := Transform3D.IDENTITY) -> void:
+	var rings: Array = e[3]
+	var r: Array = rings[rings.size() / 2]
+	xf.origin.y += lift
+	_tile(xf * Vector3(e[0] + r[0], e[1] + r[1], e[2] + r[2])).add_loft(e, xf)
+
+
+func add_blob(c: Vector3, size: Vector3, col: Color, mat := STONE, sd := 0, rough := 0.18, flat := true) -> void:
+	c.y += lift
+	if maxf(size.x, size.z) > TILE:
+		big.add_blob(c, size, col, mat, sd, rough, flat)
+		big_used = true
+	else:
+		_tile(c).add_blob(c, size, col, mat, sd, rough, flat)
 
 
 ## One MeshInstance3D per tile (and one for the big boxes) under `parent`, all with `mat`; glow > 0
