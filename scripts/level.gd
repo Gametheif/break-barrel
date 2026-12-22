@@ -517,7 +517,7 @@ func _cactus(bx: ChunkBoxes, x: float, z: float, y := 0.0) -> float:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = hash(Vector3i(floori(x), floori(z), map_seed))
 	var hgt := rng.randf_range(2.0, 2.6)
-	Rocks.cactus(bx, Vector3(x, y, z), hgt, CACTUS, rng)
+	Rocks.cactus(bx, Vector3(x, y, z), hgt, rng)
 	return hgt
 
 

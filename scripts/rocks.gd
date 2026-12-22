@@ -111,6 +111,12 @@ class Soup:
 		C.append(cb)
 		C.append(cc)
 
+	## Another heap of triangles, moved by xf.
+	func stamp(o: Soup, xf: Transform3D) -> void:
+		P.append_array(xf * o.P)
+		N.append_array(Transform3D(xf.basis.orthonormalized(), Vector3.ZERO) * o.N)
+		C.append_array(o.C)
+
 	func put(b: Boxes, mat: int) -> void:
 		b.add_raw(P, N, C, mat)
 
@@ -129,11 +135,11 @@ static func build(level: Level, boxes: ChunkBoxes) -> Rocks:
 	r.n2.seed = level.map_seed * 17 + 9
 	r.n2.frequency = 0.075
 	r.n2.fractal_octaves = 1
-	var t := Time.get_ticks_usec()
-	for f in [r._depths, r._columns, r._tops, r._draw, r._feet]:
-		f.call()
-		print('  PROF ', f.get_method(), ' ', (Time.get_ticks_usec() - t) / 1000)
-		t = Time.get_ticks_usec()
+	r._depths()
+	r._columns()
+	r._tops()
+	r._draw()
+	r._feet()
 	return r
 
 
@@ -450,6 +456,7 @@ var sandy := {}              # map cells of open sand
 
 ## Rubble, sand blown against the wall, dry bushes; and pebbles all over the open ground.
 func _feet() -> void:
+	_make_kit()
 	var rng := RandomNumberGenerator.new()
 	rng.seed = lv.map_seed * 7919 + 101
 	var sand := {}      # tile -> Soup
@@ -478,16 +485,16 @@ func _feet() -> void:
 				var r := rng.randf_range(0.14, 0.34)
 				var p := foot + side * rng.randf_range(-0.45, 0.45) + out * (0.15 - r * 0.8)
 				p.y = lv.ground_at(p.x, p.z) + r * rng.randf_range(0.3, 0.9)
-				stone(ls, p, Vector3(r, r * rng.randf_range(0.6, 0.95), r * rng.randf_range(0.8, 1.0)), Boxes.dark(LAYERS[rng.randi_range(0, 3)], rng.randf_range(0.85, 1.05)), rng)
+				ls.stamp(kit.stone[rng.randi() % 10], Transform3D(Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3(r, r * rng.randf_range(0.65, 0.95), r)), p))
 		if by_rock and rng.randf() < 0.07:
 			var p := lv.on_ground(Vector3(c.x + rng.randf_range(0.3, 0.7), 0, c.y + rng.randf_range(0.3, 0.7)))
-			bush(plant[tk], p, rng.randf_range(0.35, 0.62), rng)
+			(plant[tk] as Soup).stamp(kit.bush[rng.randi() % 5], Transform3D(Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3.ONE * rng.randf_range(0.35, 0.62)), p))
 		if rng.randf() < 0.2:
 			var mid := Vector2(c.x + rng.randf(), c.y + rng.randf())
 			for n in rng.randi_range(1, 4):
 				var x := clampf(mid.x + rng.randf_range(-0.4, 0.4), c.x + 0.05, c.x + 0.95)
 				var z := clampf(mid.y + rng.randf_range(-0.4, 0.4), c.y + 0.05, c.y + 0.95)
-				pebble(ls, Vector3(x, lv.ground_at(x, z), z), rng.randf_range(0.02, 0.065), rng)
+				ls.stamp(kit.pebble[rng.randi() % 12], Transform3D(Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3.ONE * rng.randf_range(0.02, 0.065)), Vector3(x, lv.ground_at(x, z), z)))
 	for e: Array in [[sand, Boxes.SAND], [loose, Boxes.STONE], [plant, Boxes.PLANT]]:
 		for k: Vector2i in e[0]:
 			(e[0][k] as Soup).put(bx._tile(Vector3((k.x + 0.5) * ChunkBoxes.TILE, 0, (k.y + 0.5) * ChunkBoxes.TILE)), e[1])
@@ -535,6 +542,34 @@ func _drift_row(g: Vector2i, key: int) -> Array:
 
 # ------------------------------------------------------------------------------------- single things
 
+static var kit := {}         # ready-made stones, pebbles, bushes (1 m in radius) and cactuses, stamped down all over the map
+
+
+static func _make_kit() -> void:
+	if not kit.is_empty():
+		return
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 77
+	kit = {"stone": [], "pebble": [], "bush": [], "cactus": []}
+	for n in 12:
+		var s := Soup.new()
+		pebble(s, Vector3.ZERO, 1.0, rng)
+		kit.pebble.append(s)
+	for n in 10:
+		var s := Soup.new()
+		stone(s, Vector3.ZERO, Vector3(1, 1, rng.randf_range(0.8, 1.0)), Boxes.dark(LAYERS[n % 4], rng.randf_range(0.85, 1.05)), rng)
+		kit.stone.append(s)
+	for n in 5:
+		var s := Soup.new()
+		bush(s, Vector3.ZERO, 1.0, rng)
+		kit.bush.append(s)
+	for n in 7:
+		var s := Soup.new()
+		var petals := Soup.new()
+		_cactus(s, petals, Vector3.ZERO, CACTUS_H, Level.CACTUS, rng)
+		kit.cactus.append([s, petals])
+
+
 static var _ico: Array = []
 
 
@@ -572,7 +607,7 @@ static func pebble(s: Soup, c: Vector3, r: float, rng: RandomNumberGenerator) ->
 	var hh := r * rng.randf_range(0.6, 1.1)
 	for k in 5:
 		var d := Vector3(cos(a0 + k * TAU / 5.0), 0, sin(a0 + k * TAU / 5.0)) * rng.randf_range(0.75, 1.2)
-		lo.append(c + d * r - Vector3(0, 0.012, 0))
+		lo.append(c + d * r - Vector3(0, 0.3 * r, 0))
 		hi.append(c + d * r * 0.62 + Vector3(0, hh, 0))
 	for k in 5:
 		var m := (k + 1) % 5
@@ -609,13 +644,13 @@ static func bush(s: Soup, c: Vector3, r: float, rng: RandomNumberGenerator) -> v
 		var out := Vector3(cos(a), 0, sin(a))
 		var col := Boxes.dark(Color(0.58, 0.43, 0.29), rng.randf_range(0.7, 1.1))
 		var up := rng.randf_range(0.5, 1.0)
-		var p0 := c - Vector3(0, 0.03, 0)
+		var p0 := c - Vector3(0, 0.08, 0)
 		var p1 := c + out * r * 0.3 + Vector3.UP * r * 0.42 * up
 		var p2 := c + out * r * rng.randf_range(0.6, 0.85) + Vector3.UP * r * rng.randf_range(0.7, 1.0) * up
-		twig(s, [p0, p1, p2], 0.011, 0.004, col)
+		twig(s, [p0, p1, p2], 0.024, 0.008, col)
 		for q in 2:
 			var tip := p1 + (out.rotated(Vector3.UP, rng.randf_range(-1.1, 1.1)) * 0.45 + Vector3.UP * rng.randf_range(0.15, 0.6)) * r * 0.8
-			twig(s, [p1.lerp(p2, 0.35 * q), tip], 0.006, 0.003, col)
+			twig(s, [p1.lerp(p2, 0.35 * q), tip], 0.013, 0.006, col)
 
 
 ## A tumbleweed's ball of curved twigs, 0.3 m round.
@@ -694,10 +729,21 @@ static func flower(s: Soup, c: Vector3, up: Vector3, r: float, col: Color) -> vo
 			s.smooth(t[0], t[2], t[1], heart, col, col, up, up, up)
 
 
-## A saguaro hgt metres high at c, turned by rng, with small cactuses at its foot.
-static func cactus(b: ChunkBoxes, c: Vector3, hgt: float, col: Color, rng: RandomNumberGenerator) -> void:
-	var s := Soup.new()
-	var petals := Soup.new()
+const CACTUS_H := 2.3
+
+
+## Puts a saguaro hgt metres high at c, with small cactuses at its foot.
+static func cactus(b: ChunkBoxes, c: Vector3, hgt: float, rng: RandomNumberGenerator) -> void:
+	_make_kit()
+	var one: Array = kit.cactus[rng.randi() % kit.cactus.size()]
+	var xf := Transform3D(Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3(1, hgt / CACTUS_H, 1)), c)
+	for n in 2:
+		var s := Soup.new()
+		s.stamp(one[n], xf)
+		s.put(b._tile(c), Boxes.CACTUS if n == 0 else Boxes.PLAIN)
+
+
+static func _cactus(s: Soup, petals: Soup, c: Vector3, hgt: float, col: Color, rng: RandomNumberGenerator) -> void:
 	var green := Boxes.dark(col, rng.randf_range(0.9, 1.1))
 	var pink: Color = [Color(1.0, 0.45, 0.55), Color(1.0, 0.86, 0.66), Color(0.98, 0.6, 0.32)][rng.randi_range(0, 2)]
 	var lean := Vector3(rng.randf_range(-0.05, 0.05), 0, rng.randf_range(-0.05, 0.05))
@@ -740,9 +786,6 @@ static func cactus(b: ChunkBoxes, c: Vector3, hgt: float, col: Color, rng: Rando
 			flower(petals, p + Vector3.UP * rb * 1.95, Vector3.UP, 0.05, Color(0.98, 0.72, 0.25))
 		else:
 			_pear(s, petals, c + o * 0.38 + Vector3.UP * 0.02, col.lerp(Color(0.42, 0.56, 0.36), 0.5), rng)
-	var t := b._tile(c)
-	s.put(t, Boxes.CACTUS)
-	petals.put(t, Boxes.PLAIN)
 
 
 ## Prickly pear: flat pads growing out of one another.

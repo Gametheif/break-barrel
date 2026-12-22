@@ -102,10 +102,11 @@ static func _tuft() -> ArrayMesh:
 		var a := TAU * k / 11.0 + rng.randf_range(-0.3, 0.3)
 		var out := Vector3(cos(a), 0, sin(a))
 		var side := Vector3(-out.z, 0, out.x) * rng.randf_range(0.009, 0.014)
-		var hh := rng.randf_range(0.24, 0.46)
-		var lean := rng.randf_range(0.06, 0.24)
+		var tall := k % 4 == 0    # a few stand up straight, the rest hang over
+		var hh := rng.randf_range(0.42, 0.56) if tall else rng.randf_range(0.2, 0.36)
+		var lean := rng.randf_range(0.04, 0.12) if tall else rng.randf_range(0.16, 0.3)
 		var p0 := out * rng.randf_range(0.0, 0.05)
-		var p1 := p0 + out * lean * 0.35 + Vector3.UP * hh * 0.6
+		var p1 := p0 + out * lean * (0.35 if tall else 0.42) + Vector3.UP * hh * (0.6 if tall else 0.78)
 		var p2 := p0 + out * lean + Vector3.UP * hh
 		var shade := rng.randf()
 		for v: Array in [[p0 - side, 0.0], [p0 + side, 0.0], [p1 + side * 0.8, 0.6], [p0 - side, 0.0], [p1 + side * 0.8, 0.6], [p1 - side * 0.8, 0.6],
