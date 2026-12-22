@@ -58,6 +58,19 @@ void fragment() {
 	// any branching, so they are valid for every material.
 	float px = max(length(fwidth(p)), 1e-5);
 	float fuv = max(length(fwidth(uv)), 1e-5);
+	// Timber: gr runs across the grain in x and along it in y. A box's grain follows the longer side of the face; round
+	// and swept parts say which way in uv.y (2, 3, 4 = along x, y, z; see Boxes.grain); other round shapes: upright.
+	vec2 ax = side ? vec2(hc, p.y) : (n.y > 0.0 ? p.xz : p.zx);
+	vec2 fu = fwidth(uv);
+	vec2 size = fwidth(ax) / max(fu, vec2(1e-6));
+	bool said = uv.y > 1.5;
+	bool even = max(fu.x, fu.y) < 1e-6;
+	vec2 gr = ax;
+	if (said) {
+		if (uv.y > 3.5) gr = vec2(abs(n.y) > abs(n.x) ? p.x : p.y, p.z);
+		else if (uv.y > 2.5) gr = vec2(hc, p.y);
+		else gr = vec2(abs(n.y) > abs(n.z) ? p.z : p.y, p.x);
+	} else if (!even && size.x > size.y) gr = ax.yx;
 	if (mat < 0.5) {
 		// plain
 	} else if (mat < 1.5) {          // horizontal wood siding
@@ -94,20 +107,26 @@ void fragment() {
 		base *= 0.76 + 0.3 * mix(g, 0.5, fz(px, 9.0));
 		rough = 0.5;
 	} else if (mat < 6.5) {          // vertical planks (fences, barrels, tower, trim)
-		float c = floor(hc * 5.0);
-		float fx = fract(hc * 5.0);
-		float far = fz(px, 5.0);
-		base *= mix(0.74 + 0.26 * hash(vec2(c, 3.1)), 0.87, far) * mix(0.86 + 0.14 * noise(vec2(hc * 20.0, p.y * 2.5)), 0.93, fz(px, 20.0));
-		if (side) base *= mix(mix(0.4, 1.0, aaband(fx, 0.09, px * 5.0)), 0.9, far);
+		if (said || (!even && min(size.x, size.y) < 0.3)) {   // a single board: only its grain
+			base *= 0.8 + 0.26 * mix(noise(vec2(gr.x * 24.0, gr.y * 1.7)), 0.5, fz(px, 24.0));
+		} else {
+			float c = floor(ax.x * 5.0);
+			float fx = fract(ax.x * 5.0);
+			float far = fz(px, 5.0);
+			base *= mix(0.74 + 0.26 * hash(vec2(c, 3.1)), 0.87, far) * mix(0.84 + 0.2 * noise(vec2(ax.x * 22.0, ax.y * 1.8 + c * 5.0)), 0.94, fz(px, 22.0));
+			base *= mix(mix(side ? 0.42 : 0.6, 1.0, aaband(fx, 0.07, px * 5.0)), 0.92, far);
+		}
 	} else if (mat < 7.5) {          // cactus ribs
 		float rib = abs(fract(hc * 9.0) - 0.5) * 2.0;
 		if (side) base *= 0.76 + 0.32 * mix(rib, 0.5, fz(px, 9.0));
 	} else if (mat < 8.5) {          // roof shingles
-		float row = floor(p.x * 3.0);
-		float fzr = fract(p.x * 3.0);
-		float far = fz(px, 3.0);
-		base *= mix(0.75 + 0.25 * hash(vec2(row, floor(p.z * 2.0 + row * 0.5))), 0.875, far)
-			* mix(mix(0.55, 1.0, smoothstep(0.0, max(0.2, px * 3.0), fzr)), 0.9, far);
+		// rows, each lapping over the next: on a flat roof every third of a metre, on a slope (said) row 2 + n + place in it
+		float row = floor(said ? uv.y : p.x * 3.0);
+		float fzr = said ? fract(uv.y) : 1.0 - fract(p.x * 3.0);
+		float along = (said ? hc * 5.5 : p.z * 4.5) + row * 0.37;
+		float far = fz(px, 5.5);
+		base *= mix(0.7 + 0.42 * hash(vec2(row, floor(along))), 0.91, far) * mix(1.06 - 0.42 * smoothstep(0.55, 1.0, fzr), 0.95, fz(px, 3.0))
+			* mix(mix(0.5, 1.0, aaband(fract(along), 0.07, px * 5.5)), 0.93, far);
 	} else if (mat < 9.5) {          // brushed metal
 		base *= 0.86 + 0.14 * mix(noise(vec2(p.z * 30.0, p.y * 3.0 + p.x * 3.0)), 0.5, fz(px, 30.0));
 		rough = 0.4;
@@ -118,10 +137,29 @@ void fragment() {
 		base *= 0.74 + 0.2 * noise(p.xz * 2.3 + p.y * 1.7) + 0.16 * mix(noise(vec2(hc * 9.0, p.y * 9.0)), 0.5, fz(px, 9.0));
 		base *= 0.88 + 0.12 * clamp(n.y + 0.4, 0.0, 1.0);
 	} else if (mat > 19.5) {         // 20 plaster: soft stains
-		base *= 0.88 + 0.12 * noise(vec2(hc, p.y) * 1.7) + 0.06 * mix(noise(vec2(hc, p.y) * 11.0), 0.5, fz(px, 11.0));
+		base = lin(max(COLOR.rgb, vec3(0.0)));   // MSAA stretches shaded faces' colours past their edge, below 0: NaN in lin()
+		float bare = 1.0;   // how much of the brickwork shows: all of it (said), or where the plaster has flaked off
+		vec2 w = side ? vec2(hc, p.y) : p.xz;
+		if (!said) {
+			base *= 0.86 + 0.14 * noise(w * 1.7) + 0.07 * mix(noise(w * 11.0), 0.5, fz(px, 11.0));
+			// (not where the wall bends round a corner: there the spots would smear into streaks)
+			float spot = (noise(w * 0.8 + step(abs(n.x), abs(n.z)) * 9.0) + 0.09 * noise(w * 7.0)) * step(0.985, max(abs(n.x), abs(n.z)) + 0.02 * step(0.05, abs(n.y)));
+			bare = side ? smoothstep(0.845, 0.865, spot) : 0.0;
+			base *= 1.0 - 0.3 * smoothstep(0.82, 0.85, spot) * (1.0 - bare) * (side ? 1.0 : 0.0);
+		}
+		if (bare > 0.0) {
+			float row = floor(w.y * 10.0);
+			vec2 b = vec2(w.x * 4.4 + mod(row, 2.0) * 0.5, w.y * 10.0);
+			float far = fz(px, 10.0);
+			vec3 clay = base * (said ? vec3(1.0) : vec3(0.72, 0.56, 0.47)) * mix(0.78 + 0.4 * hash(vec2(floor(b.x), row)), 0.98, far);
+			float joint = aaband(fract(b.x), 0.06, px * 4.4) * aaband(fract(b.y), 0.13, px * 10.0);
+			base = mix(base, mix(base * (said ? 1.25 : 0.62), clay, mix(joint, 0.85, far)), bare);
+		}
 	} else if (mat > 18.5) {         // 19 weathered timber
-		float g19 = noise(vec2((side ? hc : p.x) * 26.0, p.y * 1.6 + p.z * 0.4));
-		base *= 0.72 + 0.34 * mix(g19, 0.5, fz(px, 26.0)) + 0.08 * noise(vec2(hc * 3.0, p.y * 2.0));
+		base = lin(max(COLOR.rgb, vec3(0.0)));   // MSAA stretches shaded faces' colours past their edge, below 0: NaN in lin()
+		float g19 = noise(vec2(gr.x * 26.0, gr.y * 1.6));
+		base *= 0.74 + 0.32 * mix(g19, 0.5, fz(px, 26.0)) + 0.08 * noise(vec2(gr.x * 5.0, gr.y * 1.1));
+		base *= 1.0 - 0.32 * smoothstep(0.78, 0.9, noise(vec2(gr.x * 13.0, gr.y * 0.9) + 5.0)) * (1.0 - fz(px, 13.0));   // cracks
 	} else if (mat > 17.5) {         // 18 polished brass
 		base *= 0.9 + 0.12 * mix(noise(vec2(p.z * 24.0, p.y * 6.0)), 0.5, fz(px, 24.0));
 		rough = 0.28;
