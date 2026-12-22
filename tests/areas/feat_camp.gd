@@ -90,7 +90,10 @@ func shots(t, m, p, path: String) -> void:
 			["fire", f + Vector3(1.7, -0.4, -0.7), f + Vector3(0, 0.55, 0)],
 			["wagon", Vector3(hx - 1.6, 0.0, -hz + 1.9), Vector3(-hx + 1.2, 1.2, 0.4)],
 			["tail", Vector3(-hx + 2.3, 0.0, hz - 0.9), Vector3(-hx + 1.2, 1.2, 0.8)],
-			["bed", Vector3(hx - 1.6, -0.1, hz - 3.2), Vector3(hx - 1.55, 0.6, hz - 1.3)],
+			["bed", f + Vector3(0.9, 0.2, 0.2), Vector3(hx - 0.8, 0.0, f.z + 1.0)],
+			["front", Vector3(-hx + 2.6, 0.1, -2.6), Vector3(-hx + 1.2, 1.2, -0.6)],
+			["stores", Vector3(-hx + 2.6, 0.0, hz - 1.9), Vector3(-hx + 0.8, 0.5, hz - 0.5)],
+			["rifles", Vector3(hx - 3.0, -0.2, hz - 2.3), Vector3(hx - 2.55, 0.6, hz - 0.55)],
 			["tents", Vector3(0.6, 0.1, -0.9), Vector3(hx - 1.8, 0.7, hz - 1.4)]]:
 		TT.look(p, o * (v[1] as Vector3) + base, o * (v[2] as Vector3) + base, o * Vector3(minf(v[1].x, hx - 0.5), v[1].y, v[1].z) + base)
 		await t._snap(path, "camp_" + v[0], func(): pass, 12)

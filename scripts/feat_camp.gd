@@ -396,18 +396,19 @@ static func _bedroll(bx: Boxes, o: Transform3D, rng: RandomNumberGenerator) -> v
 	b.add(Vector3(0, 0.018, 0), Vector3(0.84, 0.036, 1.84), Color(0.4, 0.33, 0.25), Boxes.CLOTH, Vector3(0, 0.004, 0))
 	var rows := []
 	var tones := []
-	const M := 13
-	for i in M + 1:
-		var v := float(i) / M
+	# (a row twice where a stripe begins or ends, so its edge is sharp)
+	var at := [0.0, 0.05, 0.09, 0.09, 0.15, 0.15, 0.18, 0.18, 0.21, 0.21, 0.32, 0.44, 0.56, 0.68, 0.8, 0.8, 0.86, 0.86, 0.95, 1.0]
+	for i in at.size():
+		var v: float = at[i]
 		var row := []
 		var tone := []
-		var stripe := i in [1, 2, 11, 12]
+		var stripe := i in [3, 4, 7, 8, 15, 16]
 		for k in 8:
 			var u := k / 7.0
 			var edge := minf(1.0, minf(sin(PI * u) * 2.6, sin(PI * v) * 5.0))
 			var fold := 0.016 * sin(v * 13.0 + u * 5.0) + 0.012 * sin(u * 11.0 - v * 6.0)
-			row.append(Vector3((u - 0.5) * 0.76 + 0.01 * sin(v * 9.0), 0.044 + edge * (0.05 + fold + g.randf_range(-0.005, 0.005)), -0.88 + v * 1.5))
-			tone.append(Boxes.dark(Color(0.76, 0.68, 0.53) if stripe else col, g.randf_range(0.94, 1.06) * (1.0 + fold * 6.0)))
+			row.append(Vector3((u - 0.5) * 0.76 + 0.01 * sin(v * 9.0), 0.044 + edge * (0.05 + fold ), -0.88 + v * 1.5 + (0.002 if i > 0 and at[i - 1] == v else 0.0)))
+			tone.append(Boxes.dark(Color(0.76, 0.68, 0.53) if stripe else col, 1.0 + fold * 4.0))
 		rows.append(row)
 		tones.append(tone)
 	_cloth(b, rows, col, tones)
