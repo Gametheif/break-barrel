@@ -535,8 +535,8 @@ static func _crown(bx: Boxes, fr: Dictionary, uL: float) -> void:
 	bx.sharp = false
 	# corner stones up the four corners, granite under them; plain stone where the side walls flank the portico
 	for sg: float in [-1.0, 1.0]:
-		_box(bx, fr, sg * (uL - WB / 2.0 + 0.01), 0.205, E + 0.2, WB + 0.09, 0.41, 0.52, Boxes.dark(GRANITE, 0.96), Boxes.STONE)
-		_box(bx, fr, sg * (uL - 0.2), 0.205, float(fr.D) - E - 0.2, 0.52, 0.41, 0.52, Boxes.dark(GRANITE, 0.96), Boxes.STONE)
+		_box(bx, fr, sg * (uL - WB / 2.0 + 0.015), 0.205, E + 0.2, WB + 0.12, 0.41, 0.52, Boxes.dark(GRANITE, 0.96), Boxes.STONE)
+		_box(bx, fr, sg * (uL - 0.18), 0.205, float(fr.D) - E - 0.18, 0.52, 0.41, 0.52, Boxes.dark(GRANITE, 0.96), Boxes.STONE)
 		_face(bx, {"c": _p(fr, sg * (uL - WB), 0, 0), "t": -(fr.n as Vector3), "n": -(fr.t as Vector3) * sg}, E, PF, 0.03, 3.86, 0.01, Boxes.dark(STONE, 0.95), Boxes.STONE)
 		for row in 8:
 			var dl := 0.56 if row % 2 else 0.36
@@ -639,7 +639,7 @@ static func _window(lv: Level, bx: Boxes, f: Dictionary) -> void:
 	var sg := Boxes.STONE
 	for sd: float in [-1.0, 1.0]:
 		Houses._fb(bx, f, sd * 0.5, 1.83, 0.0, 0.17, 1.66, 0.16, STONE, sg)
-		Houses._fb(bx, f, sd * 0.44, 1.83, -th / 2.0, 0.05, 1.66, th - 0.02, STONE_DK, sg)
+		Houses._fb(bx, f, sd * 0.433, 1.83, -th / 2.0, 0.05, 1.62, th - 0.02, STONE_DK, sg)
 		Houses._fb(bx, f, sd * 0.5, 0.86, 0.06, 0.12, 0.14, 0.14, STONE_DK, sg)
 	Houses._fb(bx, f, 0, 0.96, 0.02, 1.24, 0.09, 0.28, STONE, sg)
 	Houses._fb(bx, f, 0, 2.72, -0.05, 1.2, 0.16, 0.28, STONE, sg)
@@ -728,7 +728,7 @@ static func _doorway(bx: Boxes, fr: Dictionary) -> void:
 		_panel(bx, f, x - 0.055, x + 0.055, 0.5, 2.5, 0.1, 0.014, 0.02, Boxes.dark(STONE, 1.04), sm)
 		bx.add_loft(Boxes.loft([[x, 2.62, 0.09, 0.14, 0.05], [x, 2.68, 0.13, 0.15, 0.1], [x, 2.78, 0.13, 0.16, 0.13], [x, 2.87, 0.16, 0.17, 0.2],
 			[x, 2.9, 0.16, 0.17, 0.2]], STONE_DK, sm, 6.0, 8), Houses._fx(f))
-	Houses._fb(bx, f, 0, 2.75, -0.06, 2.24, 0.17, 0.3, STONE, sm)
+	Houses._fb(bx, f, 0, 2.75, -0.05, 2.24, 0.17, 0.32, STONE, sm)
 	_moulding(bx, f, -1.2, 1.2, 2.88, PackedVector2Array([Vector2(0.0, 0.0), Vector2(0.2, 0.0), Vector2(0.21, 0.03), Vector2(0.27, 0.045), Vector2(0.28, 0.08), Vector2(0.0, 0.1)]), STONE)
 
 
@@ -780,7 +780,7 @@ static func _counter(bx: Boxes, fr: Dictionary, lo: float, hi: float, dC: float,
 			_rod(bx, fr, Vector3(u, (y[0] + y[1]) / 2.0, dC + 0.515), Vector3(u, (y[0] + y[1]) / 2.0, dC + 0.55), 0.012, 0.02, BRASS, Boxes.BRASS, 7, 2)
 	for k in n + 1:
 		var u := clampf(lo + k * w, lo + 0.035, hi - 0.035)
-		_box(bx, fr, u, 0.56, dC - 0.012, 0.055, 0.88, 0.04, MAHOGANY, m)
+		_box(bx, fr, u, 0.553, dC - 0.002, 0.055, 0.85, 0.04, MAHOGANY, m)
 	# the grille
 	var wins := [lo + (hi - lo) / 3.0, lo + (hi - lo) * 2.0 / 3.0]
 	var bd := dC + 0.25
@@ -846,8 +846,8 @@ static func _scales(bx: Boxes, fr: Dictionary, u: float, y: float, d: float) -> 
 static func _vault(lv: Level, bx: Boxes, fr: Dictionary, u: float, d: float, gs: float) -> void:
 	var y := 1.22
 	_span(null, bx, fr, u - 1.12, u + 1.12, 0.1, 2.34, d - 0.08, d + 0.01, DARK_STEEL, Boxes.METAL)
-	for q: Array in [[0.0, 2.29, 2.24, 0.1], [0.0, 0.15, 2.24, 0.1], [-1.07, 1.22, 0.1, 2.05], [1.07, 1.22, 0.1, 2.05]]:
-		_box(bx, fr, u + float(q[0]), q[1], d - 0.06, q[2], q[3], 0.1, Boxes.dark(STEEL, 0.75), Boxes.METAL)
+	for q: Array in [[0.0, 2.305, 2.29, 0.1, 0.1], [0.0, 0.135, 2.29, 0.1, 0.1], [-1.08, 1.22, 0.1, 2.05, 0.086], [1.08, 1.22, 0.1, 2.05, 0.086]]:
+		_box(bx, fr, u + float(q[0]), q[1], d - 0.06, q[2], q[3], q[4], Boxes.dark(STEEL, 0.75), Boxes.METAL)
 	for k in 7:      # rivets
 		var v := -0.96 + k * 0.32
 		for sg: float in [-1.0, 1.0]:
