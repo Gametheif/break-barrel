@@ -170,7 +170,7 @@ void fragment() {
 		float strata = mix(even(vec2(wy * 2.7, 4.0)), 0.5, fz(px, 2.7));
 		float fine = mix(even(vec2(al * 0.5, wy * 11.0)), 0.5, fz(px, 11.0));
 		float up = clamp(abs(n.y) * 1.6 - 0.4, 0.0, 1.0);         // (tops show no layers)
-		base *= mix(mix(vec3(0.8, 0.66, 0.62), vec3(1.1, 1.1, 1.08), strata), vec3(0.98), up);
+		base *= mix(mix(vec3(0.8, 0.66, 0.62), vec3(1.04, 1.03, 1.02), strata), vec3(0.98), up);
 		base *= 0.84 + 0.2 * mix(fine, 0.6, up);
 		float cc = floor(al * 0.7);                               // here and there a long thin crack down the face
 		float cx = 0.2 + 0.6 * hash2(vec2(cc, 5.0)) + 0.1 * (even(vec2(p.y * 1.7, cc)) - 0.5);
