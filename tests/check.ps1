@@ -14,7 +14,7 @@ $base  = 'g|main|gfx|boxes'
 $body  = 'cowboy|body_anim|skel|ragdoll|rag_part|goap|character_voice|scream_limiter|enemy_\w+'
 $hand  = 'player|guns|break_action|projectile|shockwave|match'
 $land  = 'level|level_gen|features|terrain|rocks|grass|world_chunks|houses|glass|breakable|barrel|jug|tumbleweed'
-$fluid = 'fx|liquid|fire|dust'
+$fluid = 'fx|marks|liquid|fire|dust'
 $feat  = "$base|level|level_gen|features|terrain|player|feat_train|$body"
 $T = '--headless --fixed-fps 60 --path . -- --autotest'
 # name, arguments, scripts it depends on, other files it depends on, longest it may take (s)
@@ -24,6 +24,7 @@ $groups = @(     # (the slowest first)
     @('hands',    "$T --area=guns,coach_gun,ui,graphics",       "$base|$hand|$fluid|hud|mod_menu|health_bar|grass|sfx", '', 90),
     @('enemies',  "$T --area=enemies,body_anim",                "$base|$body|player|level|terrain|breakable|barrel", '^audio/vo/', 120),
     @('ragdoll',  "$T --area=ragdoll",                          "$base|$body|level|terrain", '', 120),
+    @('effects',  "$T --area=effects",                          "$base|$fluid|$hand|level|breakable|barrel", '^shaders/marks', 60),
     @('town',     "$T --area=world,town",                       "$base|$land", '', 120),
     @('land',     "$T --area=land,terrain",                     "$base|$land|feat_\w+|cowboy|player", '', 120),
     # (each set piece in a canyon that has it: on the classic map their building checks are left out)
@@ -57,7 +58,7 @@ function Get-Stamp($grp) {
     $mine = foreach ($k in ($files.Keys | Sort-Object)) {
         $on = switch -Regex ($k) {
             '^scripts/'     { $k -match "^scripts/($($grp[2]))\.gd$" -or $k -notmatch $known; break }
-            '^shaders/'     { $grp[0] -in 'core', 'hands', 'town'; break }     # (looks are checked in pictures; here: that they load)
+            '^shaders/'     { $grp[0] -in 'core', 'hands', 'town', 'effects'; break }     # (looks are checked in pictures; here: that they load)
             '^tests/areas/' { $k -match "^tests/areas/($areas)\.gd$" -or ($k -match 'feat_' -and $areas -match 'feat_'); break }
             '^tests/autotest\.gd|^project\.godot|^main\.tscn' { $true; break }
             default         { $grp[3] -ne '' -and $k -match $grp[3] }

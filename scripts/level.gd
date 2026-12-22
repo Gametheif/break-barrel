@@ -121,6 +121,7 @@ var boxes: Array = []   # every box of the level mesh (Transform3D), for the ove
 var houses := []        # the enterable houses (see Houses.plan): rect, door [cell, side], stairs side
 var buildings := []     # every building (Houses.plan): rect, cells, hollow (enterable) or not
 var terrain: Terrain    # the hilly ground of a procedural canyon (null: flat, y = 0)
+var wall_looks := {}     # building cell -> [wall material, colour] (what a bullet knocks off it: Fx.surface)
 var ground_body: StaticBody3D   # its collision, on its own so a ray can leave it out
 
 
@@ -286,6 +287,7 @@ func build() -> void:
 	bx.keep = true
 	bx.add(Vector3(mw / 2.0, -0.5 if terrain == null else -0.7, mh / 2.0), Vector3(420, 1, 420), SAND, Boxes.SAND)
 	var looks := _building_looks()
+	wall_looks = looks
 	var comps := Houses.plan(self)
 	buildings = comps
 	for j in mh:

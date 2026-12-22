@@ -9,13 +9,14 @@ extends Node3D
 ## outlaws standing in it, hurts the player, and cooks off barrels. Burnt-out cells leave a scorch.
 
 const CELL := 0.5
-const MAX_WET := 500            # wet stains kept; the oldest go first
+
 const MAX_LIGHTS := 6
+const WET_COL := Color(0.2, 0.13, 0.05, 0.6)
 
 static var inst = null          # untyped: a scene reload frees it
 
-var cells := {}                 # Vector3i -> Dictionary {pos, fuel, state 0 wet / 1 burning / 2 burnt, t, fx, light, decals}
-var wet: Array = []             # all wet stain decals, oldest first
+var cells := {}                 # Vector3i -> Dictionary {pos, fuel, state 0 wet / 1 burning / 2 burnt, t, fx, light, decals: ids in Marks}
+
 var lights := 0
 var tick := 0.0
 # sound: one soft whoomp when a fire starts (not one per spot it spreads to), then a looping roar
@@ -23,9 +24,7 @@ var tick := 0.0
 var roar: AudioStreamPlayer3D
 var roar_vol := 0.0
 var last_whoomp := -10.0
-var wet_tex: Array[ImageTexture] = []
-var orm_wet: ImageTexture
-var orm_dry: ImageTexture
+
 var flame_mat: StandardMaterial3D
 var flame_ramp: Gradient
 
@@ -45,15 +44,13 @@ static func key(p: Vector3) -> Vector3i:
 func _ready() -> void:
 	top_level = true
 	Fx._init_mats()
-	for k in 4:
-		wet_tex.append(_blot(k))
-	orm_wet = _orm(0.05)
-	orm_dry = _orm(0.95)
+
 	flame_mat = StandardMaterial3D.new()
 	flame_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	flame_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	flame_mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
 	flame_mat.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
+	flame_mat.billboard_keep_scale = true
 	flame_mat.vertex_color_use_as_albedo = true
 	flame_mat.albedo_texture = Fx.radial
 	flame_ramp = Gradient.new()
@@ -70,8 +67,8 @@ func soak(p: Vector3, n: Vector3, size: float, along: Vector3, fuel: float) -> v
 	if int(c.state) == 2:
 		c.state = 0   # fresh oil on a burnt spot can burn again
 	if (c.decals as Array).size() < 10:
-		var dc := _wet_decal(p, n, size, along)
-		(c.decals as Array).append(dc)
+		var x := along if (along - n * along.dot(n)).length() > 0.05 else n.cross(Vector3(randf_range(-1, 1), randf_range(-1, 1), randf_range(-1, 1)))
+		(c.decals as Array).append(Marks.of("wet").add(p, n, x, Vector3(size * 1.4, 0.25, size), Marks.WET + randi() % 4, WET_COL, 0.2))
 	if int(c.state) == 1:
 		c.t = minf(float(c.t), 0.5)
 
@@ -160,9 +157,8 @@ func _light(c: Dictionary) -> void:
 		l.global_position = (c.pos as Vector3) + Vector3.UP * 0.5
 		c.light = l
 		lights += 1
-	for dc in c.decals:
-		if is_instance_valid(dc):
-			(dc as Decal).modulate = Color(0.35, 0.2, 0.08, 0.85)
+	for id: int in c.decals:
+		Marks.of("wet").paint(id, Color(0.3, 0.17, 0.07, 0.7), 0.4)
 
 
 func _out(c: Dictionary) -> void:
@@ -177,11 +173,8 @@ func _out(c: Dictionary) -> void:
 		(c.light as Node).queue_free()
 		lights -= 1
 	c.light = null
-	for dc in c.decals:   # the oil is gone: a dry black scorch is left
-		if is_instance_valid(dc):
-			var d: Decal = dc
-			d.modulate = Color(0.05, 0.045, 0.04, 0.8)
-			d.size *= 1.15
+	for id: int in c.decals:   # the oil is gone: a dry black scorch is left
+		Marks.of("wet").paint(id, Color(0.09, 0.08, 0.075, 0.75), 1.0)
 
 
 func _physics_process(dt: float) -> void:
@@ -300,32 +293,6 @@ static func _roar_stream() -> AudioStreamWAV:
 	return s
 
 
-func _wet_decal(p: Vector3, n: Vector3, size: float, along: Vector3) -> Decal:
-	var y := n.normalized()
-	var x := along - y * along.dot(y)
-	if x.length() < 0.05:
-		x = y.cross(Vector3.UP if absf(y.y) < 0.9 else Vector3.RIGHT).rotated(y, randf() * TAU)
-	x = x.normalized()
-	var dc := Decal.new()
-	dc.texture_albedo = wet_tex.pick_random()
-	# a wet look: the surface darkens towards oil-brown. (No gloss: in Godot 4.8 a decal with an ORM
-	# texture draws nothing at all.)
-	dc.albedo_mix = 0.6
-	dc.modulate = Color(0.2, 0.13, 0.05, 0.85)
-	dc.size = Vector3(size * 1.4, 0.4, size)
-	dc.upper_fade = 0.3
-	dc.lower_fade = 0.3
-	dc.cull_mask = 1
-	add_child(dc)
-	dc.global_transform = Transform3D(Basis(x, y, x.cross(y)), p)
-	wet.append(dc)
-	while wet.size() > mini(MAX_WET, Gfx.wet):
-		var old = wet.pop_front()
-		if is_instance_valid(old):
-			old.queue_free()
-	return dc
-
-
 ## Removes all oil and fire (tests).
 func clear() -> void:
 	for k in cells:
@@ -333,16 +300,14 @@ func clear() -> void:
 		for n in [c.fx, c.light]:
 			if n != null and is_instance_valid(n):
 				(n as Node).queue_free()
-	for dc in wet:
-		if is_instance_valid(dc):
-			dc.queue_free()
+		for id: int in c.decals:
+			Marks.of("wet").remove(id)
 	cells.clear()
-	wet.clear()
 	lights = 0
 
 
-## A soft white blot with a few lobes and droplets (tinted by the decal's modulate).
-func _blot(k: int) -> ImageTexture:
+## A soft white blot with a few lobes and droplets (tinted by the mark's colour).
+static func blot_image(k: int) -> Image:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 900 + k
 	var img := Image.create_empty(96, 96, false, Image.FORMAT_RGBA8)
@@ -362,12 +327,4 @@ func _blot(k: int) -> ImageTexture:
 			for b in blobs:
 				f = maxf(f, 1.0 - Vector2(x - b.x, y - b.y).length() / b.z)
 			img.set_pixel(x, y, Color(1, 1, 1, clampf(f * 4.0, 0.0, 1.0)))
-	return ImageTexture.create_from_image(img)
-
-
-## ORM (occlusion, roughness, metallic) for the stains. Must be the same size as the stain texture:
-## a decal whose ORM texture is a different size draws nothing at all.
-func _orm(rough: float) -> ImageTexture:
-	var img := Image.create_empty(96, 96, false, Image.FORMAT_RGBA8)
-	img.fill(Color(1.0, rough, 0.0, 1.0))
-	return ImageTexture.create_from_image(img)
+	return img

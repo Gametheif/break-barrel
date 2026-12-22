@@ -168,6 +168,8 @@ func _impact(hit: Dictionary, delta: float) -> void:
 	var square := absf(d.dot(n))   # 1 = straight into the surface, 0 = grazing
 	global_position = hit.position + n * 0.02
 	_impact_fx(hit.position, n, sp, square)
+	if sp > 9.0:
+		Fx.bullet_mark(hit, 0.075 + 0.045 * size)
 	if square > 0.75 and randf() < 0.35:   # buried itself in the wall
 		_rest()
 		return

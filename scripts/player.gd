@@ -377,7 +377,7 @@ func fire() -> void:
 			if c.has_method("hit"):
 				c.hit(dmg, d, end, g.knock)
 			if not (c is Cowboy or c is RagPart):
-				Fx.impact(end, h.normal)
+				Fx.bullet_hit(h, d)
 				if h.normal.y > 0.5:
 					G.dust.push(end, 0.25, 0.6, 0.6)
 			else:

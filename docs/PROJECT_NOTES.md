@@ -108,6 +108,11 @@ change code). Get them with `git fetch origin sound-sources` and
 `git worktree add ../break-barrel-sounds origin/sound-sources`; that folder is the `SRC_DIR` of every bake tool.
 Keep the credits in `sounds/CREDITS.txt`: five recordings need a visible credit if the game is ever released.
 
+## Effects (December 2026)
+The owner asked for swelling smoke, stains that show in Low, better bullet hits, holes from everyone's shots, and better blood
+running down walls. Built as `Marks` and `Fx.bullet_hit` (see CLAUDE.md). Not yet judged by the owner.
+Suggested next, not asked for yet: better explosions, thick powder smoke from the guns, flames with real tongues.
+
 ## Working from several computers
 Pull before you start, push when the tests pass. Never force-push. If `main` moved meanwhile, merge it and test again.
 The first PC has a coordinator session with the agents above; a cloud agent should put its work on a branch and open a pull

@@ -8,8 +8,9 @@ extends Node3D
 ##    so a jet stays a stream and breaks up into drops as it spreads.
 ##  - Hitting a surface: a fast drop splashes (smaller drops thrown along the surface) and leaves a
 ##    stain stretched the way it was moving. On the ground the rest joins a puddle that spreads out
-##    to fit the blood it holds. On a wall a big enough drop sticks and runs down, leaving a trail
-##    and losing blood as it goes, until it is too small to move (or runs off an edge and falls).
+##    to fit the blood it holds. On a wall a big enough drop sticks and runs down in fits and starts, drawing one
+##    thin trickle behind it (Marks.RUN) and losing blood as it goes, until it is too small to move (or runs off
+##    an edge and falls).
 ## Drawn as one MultiMesh of glossy drops stretched along their motion.
 ##
 ## Two liquids: kind 0 is blood, kind 1 lamp oil (the Kindling Coach). Oil does not pool or stain red:
@@ -34,14 +35,20 @@ var A := PackedFloat32Array()   # age
 var T := PackedFloat32Array()   # distance run since the last trail mark (in flight: bounces so far)
 var S := PackedInt32Array()     # 0 flying, 1 running down a surface
 var K := PackedInt32Array()     # 0 blood, 1 lamp oil
+var M := PackedInt64Array()     # running blood: the trickle it is drawing now (Marks id)
+var B := PackedVector3Array()   # where that stretch of it began
+var D := PackedVector3Array()   # and which way it goes
+var Q := PackedFloat32Array()   # a random number of its own
 const COLORS := [Color(0.5, 0.015, 0.012), Color(0.5, 0.36, 0.1)]
-var puddles: Array = []         # [decal or null, pos, volume, radius]: a wet spot shows once enough lands
+const RUN_COL := Color(0.6, 0.025, 0.02)
+const RUN_DEEP := 0.4           # (rock and logs are not flat: what you see lies up to 20 cm off what you hit)
+const RUN_VIS := 1.5            # running drops are drawn less enlarged than flying ones
+var puddles: Array = []         # [mark or null, pos, volume, radius]: a wet spot shows once enough lands
 const POOL_MIN := 9e-7          # m^3 (about one 6 mm drop) before a wet spot shows as a pool
 var stains: Array = []          # recent stain positions, so one spot is not stained twice
 var emitters: Array = []        # pulsing streams
 var mm: MultiMesh
-var tex_puddle: ImageTexture
-var tex_orm: ImageTexture
+
 
 
 static func sim() -> Liquid:
@@ -82,10 +89,11 @@ static func stream(where: Callable, aim: Callable, speed: float, dur: float, rat
 func clear() -> void:
 	# (packed arrays are copied when put in an Array, so each is cleared by name)
 	P.clear(); V.clear(); N.clear(); R.clear(); A.clear(); T.clear(); S.clear(); K.clear()
+	M.clear(); B.clear(); D.clear(); Q.clear()
 	emitters.clear()
 	for pd in puddles:
-		if pd[0] != null and is_instance_valid(pd[0]):
-			(pd[0] as Node).queue_free()
+		if pd[0] != null:
+			Marks.of("pool").remove(pd[0])
 	puddles.clear()
 
 
@@ -100,12 +108,18 @@ func add(p: Vector3, v: Vector3, r: float, kind := 0) -> void:
 	T.append(0.0)
 	S.append(0)
 	K.append(kind)
+	M.append(0)
+	B.append(p)
+	D.append(Vector3.DOWN)
+	Q.append(randf())
 
 
 func _kill(i: int) -> void:
 	var last := P.size() - 1
 	P[i] = P[last]; V[i] = V[last]; N[i] = N[last]; R[i] = R[last]; A[i] = A[last]; T[i] = T[last]; S[i] = S[last]; K[i] = K[last]
+	M[i] = M[last]; B[i] = B[last]; D[i] = D[last]; Q[i] = Q[last]
 	P.resize(last); V.resize(last); N.resize(last); R.resize(last); A.resize(last); T.resize(last); S.resize(last); K.resize(last)
+	M.resize(last); B.resize(last); D.resize(last); Q.resize(last)
 
 
 func _ready() -> void:
@@ -132,8 +146,7 @@ func _ready() -> void:
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	mi.extra_cull_margin = 1000.0   # the drops are everywhere; never cull the whole set
 	add_child(mi)
-	tex_puddle = _puddle_texture()
-	tex_orm = _orm_texture()
+
 
 
 func _physics_process(dt: float) -> void:
@@ -143,7 +156,7 @@ func _physics_process(dt: float) -> void:
 	while i < P.size():
 		A[i] += dt
 		var alive := _step_fly(i, dt) if S[i] == 0 else _step_run(i, dt)
-		if not alive or A[i] > 6.0:
+		if not alive or A[i] > (6.0 if S[i] == 0 else 16.0):
 			_kill(i)
 		else:
 			i += 1
@@ -166,9 +179,9 @@ func _process(_dt: float) -> void:
 			b = Basis(bx * r * 0.9, ax * (r + minf(sp * 0.018, 0.22)), ax.cross(bx) * r * 0.9)
 		else:   # a bead flattened on the wall, longer down the run
 			var nn := N[i]
-			var dn := GRAV - nn * GRAV.dot(nn)
-			dn = dn.normalized() if dn.length() > 0.01 else nn.cross(Vector3.RIGHT).normalized()
-			b = Basis(nn.cross(dn) * r, dn * r * 1.7, nn * r * 0.35)
+			var dn := D[i]
+			r = R[i] * 2.0 * RUN_VIS * 0.9 if K[i] == 1 else 0.0001   # (blood: the bead is drawn with its trickle, by the shader)
+			b = Basis(nn.cross(dn) * r, dn * r * 1.5, nn * r * 0.4)
 		mm.set_instance_transform(i, Transform3D(b, P[i]))
 		mm.set_instance_color(i, COLORS[K[i]])
 
@@ -329,22 +342,46 @@ func _start_run(i: int, p: Vector3, n: Vector3, r: float) -> bool:
 	R[i] = r
 	V[i] = Vector3.ZERO
 	T[i] = 0.0
+	A[i] = 0.0
+	M[i] = 0
+	_next_stretch(i)
 	return true
 
 
-## A bead on a wall runs down it, meandering, leaving a thin trail and losing blood as it goes.
+## A trickle is drawn as straight stretches, each a little off the last: down, with a slight lean.
+func _next_stretch(i: int) -> void:
+	var n := N[i]
+	var down := (GRAV - n * GRAV.dot(n)).normalized()
+	B[i] = P[i]
+	D[i] = (down + n.cross(down) * randf_range(-0.16, 0.16)).normalized()
+	T[i] = 0.0
+	if K[i] == 0:
+		if M[i] > 0:
+			Marks.of("blood").set_bead(M[i], 0.0)
+		M[i] = Marks.of("blood").add(P[i], n, D[i], Vector3(0.01, RUN_DEEP, 0.01), Marks.RUN, Fx.blood_red(RUN_COL), 0.25, randf(), 1.0)
+		_draw_stretch(i)
+
+
+func _draw_stretch(i: int) -> void:
+	var w := R[i] * 2.0 * RUN_VIS
+	var a := B[i] - D[i] * w * 0.5
+	var b := P[i] + D[i] * w * 0.5
+	Marks.of("blood").move(M[i], (a + b) * 0.5, N[i], D[i], Vector3(a.distance_to(b), RUN_DEEP, w))
+
+
+## A bead on a wall runs down it: it creeps, lets go, and slows again, leaving a thin trickle and losing blood as it goes.
 func _step_run(i: int, dt: float) -> bool:
 	var n := N[i]
-	var down := GRAV - n * GRAV.dot(n)
-	if down.length() < 0.5:
+	if (GRAV - n * GRAV.dot(n)).length() < 0.5:
 		return false
-	down = down.normalized()
 	var r := R[i]
-	var sp := clampf((r - 0.0045) * 80.0, 0.0, 0.45)
-	if sp < 0.01:
-		return false   # stuck: the trail ends here
-	var side := n.cross(down)
-	var dir := (down + side * sin(A[i] * 6.0 + float(i)) * 0.25).normalized()
+	var sp := clampf((r - 0.0042) * 85.0, 0.0, 0.5)
+	if sp < 0.012:
+		return false   # stuck: the trickle ends here, in a drop
+	var t := A[i] * (1.4 + Q[i]) + Q[i] * 20.0
+	var go := sin(t) * 0.6 + sin(t * 2.7) * 0.4
+	sp *= 0.12 + 1.1 * maxf(go, 0.0)
+	var dir := D[i]
 	var p := P[i]
 	var step := dir * sp * dt
 	# reaching a floor or ledge below: join the puddle there
@@ -361,18 +398,22 @@ func _step_run(i: int, dt: float) -> bool:
 		S[i] = 0
 		V[i] = dir * sp
 		P[i] = p
+		A[i] = 0.0
 		return true
 	P[i] = p
 	T[i] += sp * dt
-	if T[i] > 0.03:
-		T[i] = 0.0
-		if K[i] == 1:
-			Fire.sim().soak(p - n * 0.003, n, r * 12.0, down, r * r * r * 0.15)
-		else:
-			Fx.splat(p - n * 0.003, n, r * 9.0, down)
-		R[i] = r * 0.965
+	if K[i] == 1:
+		if T[i] > 0.03:
+			T[i] = 0.0
+			Fire.sim().soak(p - n * 0.003, n, r * 12.0, dir, r * r * r * 0.15)
+			R[i] = r * 0.965
+		return true
+	R[i] = r * exp(-sp * dt * 1.1)
+	if T[i] > 0.09 + 0.16 * Q[i]:
+		_next_stretch(i)
+	else:
+		_draw_stretch(i)
 	return true
-
 
 func _stain(p: Vector3, n: Vector3, r: float, s: float, vt: Vector3) -> void:
 	if r < 0.0018:
@@ -399,22 +440,17 @@ func _pool(p: Vector3, vol: float) -> void:
 	if best == null:
 		if puddles.size() >= 200:
 			var old: Array = puddles.pop_front()
-			if old[0] != null and is_instance_valid(old[0]):
-				(old[0] as Node).queue_free()
+			if old[0] != null:
+				Marks.of("pool").remove(old[0])
 		best = [null, p, 0.0, 0.01]
 		puddles.append(best)
 	best[2] = float(best[2]) + vol_m3
 	if best[0] == null and float(best[2]) >= POOL_MIN:   # enough blood here: it shows as a pool
-		var dc := Decal.new()
-		dc.texture_albedo = tex_puddle
-		dc.cull_mask = 1
-		dc.upper_fade = 0.3
-		dc.lower_fade = 0.3
-		dc.size = Vector3(0.02, 0.2, 0.02)
-		add_child(dc)
-		dc.global_transform = Transform3D(Basis(Vector3.UP, randf() * TAU), best[1])
-		best[0] = dc
+		best[0] = Marks.of("pool").add(best[1], Vector3.UP, Vector3(randf_range(-1, 1), 0, randf_range(-1, 1)), Vector3(0.02, POOL_DEEP, 0.02), Marks.POOL, Fx.blood_red(Color(1.25, 1.0, 1.0)), 0.14)
+		best.append(Vector3(randf_range(-1, 1), 0, randf_range(-1, 1)))   # which way round it lies
 
+
+const POOL_DEEP := 0.16
 
 ## Puddles spread out (quickly, then slower) to the area their blood covers.
 func _grow_puddles(dt: float) -> void:
@@ -426,12 +462,11 @@ func _grow_puddles(dt: float) -> void:
 		if cur < target:
 			cur = minf(target, cur + (target - cur) * dt * 2.5 + 0.02 * dt)
 			pd[3] = cur
-			if is_instance_valid(pd[0]):
-				(pd[0] as Decal).size = Vector3(cur * 2.0, 0.2, cur * 2.0)
+			Marks.of("pool").move(pd[0], pd[1], Vector3.UP, pd[4], Vector3(cur * 2.0, POOL_DEEP, cur * 2.0))
 
 
 ## A pool: round blot with a few lobes, darker in the middle where it is deeper.
-func _puddle_texture() -> ImageTexture:
+static func puddle_image() -> Image:
 	var img := Image.create_empty(128, 128, false, Image.FORMAT_RGBA8)
 	var lobes: Array[Vector3] = []
 	var rng := RandomNumberGenerator.new()
@@ -450,12 +485,4 @@ func _puddle_texture() -> ImageTexture:
 			var a := clampf(f * 5.0, 0.0, 1.0) * 0.96
 			var dark := 0.32 + 0.12 * clampf(1.0 - f * 2.0, 0.0, 1.0)
 			img.set_pixel(x, y, Color(dark, 0.012, 0.01, a))
-	return ImageTexture.create_from_image(img)
-
-
-## Wet and glossy: low roughness everywhere (ORM = occlusion, roughness, metallic). Same size as the
-## pool texture: a decal whose ORM texture is a different size draws nothing.
-func _orm_texture() -> ImageTexture:
-	var img := Image.create_empty(128, 128, false, Image.FORMAT_RGBA8)
-	img.fill(Color(1.0, 0.08, 0.0, 1.0))
-	return ImageTexture.create_from_image(img)
+	return img
