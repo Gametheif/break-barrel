@@ -135,15 +135,16 @@ static func _tack(p: Vector3, n: Vector3, d: float, col := GOLD, mat := BRASSM, 
 	return turned(p, n, [[-0.001, d * 0.5], [d * 0.12, d * 0.46], [d * 0.26, d * 0.28], [d * 0.32, 0.0]], col, mat, sides)
 
 
-## A curl of engraving on a side plate, winding inwards.
-static func _scroll(x: float, y: float, z: float, r: float, start: float, way: float, col: Color) -> Array:
-	var rings := []
-	var sx := signf(x)
-	for k in 11:
-		var a := start + way * k * 0.78
-		var q := r * (1.0 - k * 0.075)
-		rings.append([x + sx * 0.0004, y + sin(a) * q, z + cos(a) * q, 0.0022, 0.0021 - absf(k - 4.0) * 0.00012])
-	return Boxes.loft(rings, col, BRASSM, 2.0, 5)
+## A star or sunburst let into a side plate at x: every second ray is short (short = 1 makes them all alike).
+static func _star(x: float, y: float, z: float, r: float, rays: int, short: float, col: Color) -> Array:
+	var l := []
+	var c := Vector3(x, y, z)
+	for k in rays:
+		var a := TAU * k / rays
+		var q := r * (short if k % 2 == 1 else 1.0)
+		l.append(Boxes.loft([[x, y, z, 0.0016, r * 0.36], [x, y + cos(a) * q * 0.4, z + sin(a) * q * 0.4, 0.0016, r * 0.3], [x, y + cos(a) * q, z + sin(a) * q, 0.0012, 0.0005]], col, BRASSM, 3.0, 6))
+	l.append(_tack(c, Vector3(signf(x), 0, 0), r * 0.5, col))
+	return group(l, Transform3D.IDENTITY)
 
 
 ## A curved trigger; z = where it leaves the frame, h = its length.
@@ -165,13 +166,13 @@ static func _quad() -> Dictionary:
 	var cut := Color(0.36, 0.22, 0.12)
 	var body := Color(0.31, 0.32, 0.37)      # a blued action: the darkest of the five, pale plates let into it
 	var frame := [
-		Boxes.loft([[0, 0.002, -0.1, 0.075, 0.093], [0, 0.002, -0.095, 0.078, 0.096], [0, 0.0015, -0.05, 0.078, 0.095], [0, -0.0015, -0.018, 0.071, 0.087], [0, -0.0055, 0.012, 0.058, 0.072],
+		Boxes.loft([[0, 0.001, -0.1, 0.074, 0.092], [0, 0.001, -0.095, 0.077, 0.095], [0, 0.0005, -0.05, 0.077, 0.094], [0, -0.0015, -0.018, 0.071, 0.087], [0, -0.0055, 0.012, 0.058, 0.072],
 			[0, -0.01, 0.04, 0.048, 0.057], [0, -0.0125, 0.056, 0.0445, 0.051]], body, MT, 5.0, 24),
 		Boxes.loft([[0, -0.036, -0.095, 0.072, 0.026], [0, -0.036, -0.162, 0.07, 0.026]], body, MT, 6.0, 16),      # action bar
 		Boxes.loft([[-0.036, -0.036, -0.168, 0.029, 0.029], [0.036, -0.036, -0.168, 0.029, 0.029]], body, MT, 2.0, 16),   # hinge knuckle
 		_screw(1, 0.0365, -0.036, -0.168, 0.013), _screw(-1, 0.0365, -0.036, -0.168, 0.013),
 		# raised top strap running back into the wrist, the lever's boss, the safety slide
-		Boxes.loft([[0, 0.0475, -0.099, 0.034, 0.01], [0, 0.0475, -0.06, 0.032, 0.01], [0, 0.0415, -0.015, 0.024, 0.009], [0, 0.029, 0.018, 0.017, 0.008], [0, 0.015, 0.048, 0.013, 0.006],
+		Boxes.loft([[0, 0.0465, -0.099, 0.034, 0.01], [0, 0.0465, -0.06, 0.032, 0.01], [0, 0.0415, -0.015, 0.024, 0.009], [0, 0.029, 0.018, 0.017, 0.008], [0, 0.015, 0.048, 0.013, 0.006],
 			[0, 0.0045, 0.088, 0.009, 0.005]], STEEL, HARD, 3.5, 14),
 		turned(Vector3(0, 0.05, -0.085), Vector3.UP, [[-0.002, 0.0125], [0.0025, 0.0125], [0.0035, 0.011], [0.0035, 0.0]], BLUE, MT, 16),
 		Boxes.loft([[0, 0.034, 0.013, 0.009, 0.007], [0, 0.0305, 0.021, 0.011, 0.0085], [0, 0.0265, 0.029, 0.009, 0.007]], GOLD, BRASSM, 3.0, 10),
@@ -180,8 +181,8 @@ static func _quad() -> Dictionary:
 			[0, -0.0755, 0.012, 0.0125, 0.0042], [0, -0.067, 0.03, 0.011, 0.0042], [0, -0.054, 0.04, 0.01, 0.0042], [0, -0.043, 0.054, 0.01, 0.004]], BLUE, MT, 3.5, 10),
 		_trigger(0.004, -0.043, -0.018, 0.027), _trigger(-0.004, -0.041, 0.009, 0.027),
 		# the stock: a slim wrist, a comb that rises again, a deep butt
-		Boxes.loft([[0, -0.0125, 0.05, 0.0435, 0.05], [0, -0.0155, 0.075, 0.039, 0.045], [0, -0.0195, 0.1, 0.0385, 0.045], [0, -0.025, 0.125, 0.042, 0.055],
-			[0, -0.0315, 0.15, 0.047, 0.07], [0, -0.0385, 0.19, 0.0495, 0.081], [0, -0.0475, 0.268, 0.052, 0.098]], wood, W, 2.6, 22),
+		Boxes.loft([[0, -0.013, 0.05, 0.0435, 0.049], [0, -0.0165, 0.075, 0.038, 0.043], [0, -0.0205, 0.1, 0.037, 0.043], [0, -0.0265, 0.125, 0.04, 0.052],
+			[0, -0.033, 0.15, 0.0445, 0.067], [0, -0.0395, 0.19, 0.048, 0.079], [0, -0.0475, 0.268, 0.052, 0.098]], wood, W, 2.6, 22),
 		Boxes.loft([[0, -0.024, 0.062, 0.036, 0.04], [0, -0.05, 0.078, 0.034, 0.041], [0, -0.0705, 0.0885, 0.036, 0.043], [0, -0.0765, 0.0915, 0.037, 0.044]], wood, W, 2.4, 18),    # pistol grip
 		Boxes.loft([[0, -0.0755, 0.091, 0.038, 0.045], [0, -0.0805, 0.0935, 0.037, 0.044], [0, -0.0825, 0.0945, 0.028, 0.034]], BLUE, MT, 2.4, 16),
 		Boxes.loft([[0, -0.0305, 0.066, 0.0368, 0.0418], [0, -0.05, 0.078, 0.0352, 0.0424], [0, -0.067, 0.0868, 0.0368, 0.0436]], cut, Boxes.CHECKER, 2.4, 18),
@@ -220,8 +221,7 @@ static func _quad() -> Dictionary:
 		frame.append(_screw(sx, 0.0422, 0.017, -0.066, 0.0075, 0.9))
 		frame.append(_screw(sx, 0.0422, -0.017, -0.066, 0.0075, 0.2))
 		frame.append(_screw(sx, 0.036, -0.004, 0.002, 0.0075, 1.3))
-		frame.append(_scroll(sx * 0.0421, 0.002, -0.045, 0.012, 0.5, 1.0, GOLD))
-		frame.append(_scroll(sx * 0.0405, 0.003, -0.022, 0.0085, 2.6, -1.0, GOLD))
+		frame.append(_star(sx * 0.0416, 0.002, -0.04, 0.0135, 5, 1.0, GOLD))
 	return {
 		"lever": {"pivot": Vector3(0, 0.054, -0.085), "axis": Vector3.UP, "angle": 0.65, "boxes": [
 			turned(Vector3(0, 0.054, -0.085), Vector3.UP, [[-0.001, 0.0095], [0.004, 0.0095], [0.0055, 0.0075], [0.0055, 0.0]], BLUE, MT, 14),
@@ -280,8 +280,6 @@ static func _tremor() -> Dictionary:
 			[sx * 0.0275, -0.01, 0.018, 0.006, 0.026], [sx * 0.0235, -0.013, 0.036, 0.005, 0.009]], STEEL, HARD, 3.0, 14))
 		frame.append(_screw(sx, 0.0385, -0.018, -0.062, 0.0085, 0.7))
 		frame.append(_screw(sx, 0.031, -0.01, 0.012, 0.0075, 0.1))
-		if sx > 0.0:
-			frame.append(_scroll(0.0386, -0.002, -0.036, 0.0125, 0.4, 1.0, BLUE))
 	var barrels := [
 		turned(Vector3(0, 0.015, 0), Vector3.FORWARD, [[0.1, 0.017], [0.1, 0.0305], [0.102, 0.0315], [0.3, 0.0288], [0.304, 0.0268]], BLUE, MT, 8, true),
 		# the turned ring where eight sides become round
@@ -326,7 +324,7 @@ static func _tremor() -> Dictionary:
 ## steel plates let into a round brass action, a snap lever curling in front of the guard, and a red stock set with
 ## brass tacks.
 static func _cinder() -> Dictionary:
-	var brass := Color(0.74, 0.58, 0.33)     # old brass, not gold
+	var brass := Color(0.68, 0.53, 0.31)     # old brass, not gold
 	var warm := Color(0.6, 0.42, 0.25)
 	var burnt := Color(0.37, 0.27, 0.21)
 	var wood := Color(0.47, 0.26, 0.14)
@@ -383,9 +381,7 @@ static func _cinder() -> Dictionary:
 	for sx: float in [1.0, -1.0]:
 		frame.append(Boxes.loft([[sx * 0.0335, 0.014, -0.086, 0.005, 0.03], [sx * 0.0345, 0.014, -0.078, 0.005, 0.05], [sx * 0.0345, 0.013, -0.045, 0.005, 0.056], [sx * 0.032, 0.009, -0.014, 0.005, 0.046],
 			[sx * 0.028, 0.002, 0.01, 0.005, 0.026], [sx * 0.0252, -0.003, 0.024, 0.0045, 0.008]], STEEL, HARD, 3.4, 14))
-		frame.append(_scroll(sx * 0.0369, 0.017, -0.052, 0.0145, 0.3, 1.0, burnt))
-		frame.append(_scroll(sx * 0.0356, 0.009, -0.024, 0.0095, 2.9, -1.0, burnt))
-		frame.append(_scroll(sx * 0.0369, 0.0, -0.071, 0.006, 0.9, 1.0, burnt))
+		frame.append(_star(sx * 0.037, 0.013, -0.047, 0.0165, 12, 0.6, warm))
 		frame.append(_screw(sx, 0.0369, 0.031, -0.075, 0.0065, 0.8))
 		frame.append(_screw(sx, 0.0305, 0.002, 0.003, 0.0065, 0.3))
 		# brass tacks: a row along the wrist that ends in a diamond on the butt

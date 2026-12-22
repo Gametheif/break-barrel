@@ -126,8 +126,8 @@ void fragment() {
 		base *= 0.72 + 0.34 * mix(g19, 0.5, fz(px, 26.0)) + 0.08 * noise(vec2(hc * 3.0, p.y * 2.0));
 	} else if (mat > 17.5) {         // 18 polished brass
 		base *= 0.9 + 0.12 * mix(noise(vec2(p.z * 24.0, p.y * 6.0)), 0.5, fz(px, 24.0));
-		rough = 0.28;
-		metal = 0.55;
+		rough = 0.36;
+		metal = 0.45;
 	} else if (mat > 16.5) {         // 17 skin
 		base *= 0.95 + 0.07 * mix(noise(vec2(hc, p.y) * 16.0), 0.5, fz(px, 16.0));
 		rough = 0.7;
