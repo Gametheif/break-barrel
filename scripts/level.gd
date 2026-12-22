@@ -119,7 +119,6 @@ var body: StaticBody3D
 var hollow := {}        # Vector2i -> true: cells of enterable houses (solid to the generator, built hollow)
 var boxes: Array = []   # every box of the level mesh (Transform3D), for the overlapping-face check
 var houses := []        # the enterable houses (see Houses.plan): rect, door [cell, side], stairs side
-var rock_noise: FastNoiseLite   # canyon rock heights
 var buildings := []     # every building (Houses.plan): rect, cells, hollow (enterable) or not
 var terrain: Terrain    # the hilly ground of a procedural canyon (null: flat, y = 0)
 var ground_body: StaticBody3D   # its collision, on its own so a ray can leave it out
@@ -285,7 +284,7 @@ func build() -> void:
 	_shape(WorldBoundaryShape3D.new(), Vector3(0, 0.0 if terrain == null else -1.0, 0))   # (under hills: only a safety net)
 	var bx := ChunkBoxes.new()   # (in tiles, so what is out of view or behind rock is not drawn)
 	bx.keep = true
-	bx.add(Vector3(mw / 2.0, -0.5 if terrain == null else -0.7, mh / 2.0), Vector3(240, 1, 240), SAND, Boxes.SAND)
+	bx.add(Vector3(mw / 2.0, -0.5 if terrain == null else -0.7, mh / 2.0), Vector3(420, 1, 420), SAND, Boxes.SAND)
 	var looks := _building_looks()
 	var comps := Houses.plan(self)
 	buildings = comps
@@ -296,31 +295,25 @@ func build() -> void:
 				continue
 			heights[Vector2i(i, j)] = h
 			var gy := cell_y(Vector2i(i, j))
-			if is_border(i, j):
-				if not _near_open(i, j, 2):
-					continue   # behind canyon rock: never seen
-				bx.add(Vector3(i + 0.5, (h + gy) / 2.0, j + 0.5), Vector3(1, h + gy, 1), Boxes.jit(ROCK, 0.03), Boxes.ROCK)
-				var out := Vector3(-1 if i == 0 else (1 if i == mw - 1 else 0), 0, -1 if j == 0 else (1 if j == mh - 1 else 0))
-				# heights on a 5 cm grid plus a per-cell 0-4 cm that always differs between neighbours,
-				# so two pillars side by side never have their tops in one plane
-				var hh := snappedf(randf_range(6.5, 11.0) + gy, 0.05) + float((i * 7 + j * 13) % 5) * 0.01
-				bx.add(Vector3(i + 0.5, hh / 2.0, j + 0.5) + out * randf_range(1.12, 1.28), Vector3(randf_range(1.5, 1.7), hh, randf_range(1.5, 1.7)), Boxes.jit(ROCK, 0.06), Boxes.ROCK)
-			elif ch(i, j) == "^":
-				_rock(bx, i, j)
-			elif not hollow.has(Vector2i(i, j)):
+			if is_rock(i, j):
+				continue   # (drawn all at once, below)
+			if not hollow.has(Vector2i(i, j)):
 				var lk: Array = looks[Vector2i(i, j)]
 				# (+10: the wall material without the old painted-on doors and windows; Houses adds real ones)
 				bx.add(Vector3(i + 0.5, gy + h / 2.0, j + 0.5), Vector3(1, h, 1), lk[1], lk[0] + 10)
 				bx.add(Vector3(i + 0.5, gy + h + 0.03, j + 0.5), Vector3(1.0, 0.06, 1.0), ROOF, Boxes.SHINGLES)
+	Rocks.build(self, bx).hide()
 	_merge_collision()
 	var glow := ChunkBoxes.new()   # lamp-lit windows and lanterns: drawn self-lit
 	glow.keep = true
 	Houses.build(self, bx, glow, looks, comps)
-	for k in 14:   # distant mesas on the horizon
-		var a := randf() * TAU
-		var r := randf_range(70, 110)
-		var hh := randf_range(8, 22)
-		bx.add(Vector3(mw / 2.0 + cos(a) * r, hh / 2.0, mh / 2.0 + sin(a) * r), Vector3(randf_range(12, 30), hh, randf_range(12, 30)), Boxes.jit(ROCK, 0.08), Boxes.ROCK, Vector3(0, randf() * TAU, 0))
+	var far := RandomNumberGenerator.new()
+	far.seed = map_seed * 53 + 7
+	for k in 13:   # distant buttes on the horizon
+		var a := (k + far.randf_range(-0.35, 0.35)) * TAU / 13.0
+		var r := Vector2(far.randf_range(7, 17), far.randf_range(7, 14))
+		var d := far.randf_range(88, 135) + r.x
+		Rocks.butte(bx, Vector3(mw / 2.0 + cos(a) * d, 0, mh / 2.0 + sin(a) * d), r, far.randf_range(17, 36), far)
 	var tower_done := false
 	for j in mh:
 		for i in mw:
@@ -468,7 +461,8 @@ func _merge_collision() -> void:
 			var bs := BoxShape3D.new()
 			bs.size = Vector3(k - i + 1, h + hi, 1)
 			_shape(bs, Vector3((i + k + 1) / 2.0, (h + hi) / 2.0, j + 0.5))
-			occluder(Vector3((i + k + 1) / 2.0, (h + lo) / 2.0, j + 0.5), Vector3(k - i + 1, h + lo, 1))
+			if h < 6.0:   # (rock has its own: Rocks.hide)
+				occluder(Vector3((i + k + 1) / 2.0, (h + lo) / 2.0, j + 0.5), Vector3(k - i + 1, h + lo, 1))
 			i = k + 1
 
 
@@ -507,81 +501,23 @@ func _building_looks() -> Dictionary:
 	return looks
 
 
-## Is there ground that isn't rock within r cells (Chebyshev) of (i, j)?
-func _near_open(i: int, j: int, r: int) -> bool:
-	for dj in range(-r, r + 1):
-		for di in range(-r, r + 1):
-			var x := i + di
-			var z := j + dj
-			if x >= 0 and z >= 0 and x < mw and z < mh and not is_rock(x, z):
-				return true
-	return false
+## Where sand and pebbles lie: open ground, not in a set piece, a doorway or water.
+func sand_cells() -> Array[Vector2i]:
+	var rects := feature_rects(features)
+	var out: Array[Vector2i] = []
+	for j in range(1, mh - 1):
+		for i in range(1, mw - 1):
+			if String(rows[j])[i] in ".Wgrb" and not rects.any(func(r: Rect2i) -> bool: return r.has_point(Vector2i(i, j))):
+				out.append(Vector2i(i, j))
+	return out
 
 
-## A cell of canyon rock: a cell-sized column (deeper cells rise higher, so the wall steps back
-## up), and where it faces open ground, a turned, leaning boulder at its foot and a tall slab, so the
-## wall reads as broken rock, not a grid of blocks. Rock that can't be seen (2+ cells behind the
-## face) has collision only.
-func _rock(bx: Boxes, i: int, j: int) -> void:
-	if not _near_open(i, j, 2):
-		return
-	var edge := _near_open(i, j, 1)
-	if rock_noise == null:
-		rock_noise = FastNoiseLite.new()
-		rock_noise.seed = map_seed
-		rock_noise.frequency = 0.09
-	# heights from smooth noise, stepped into 0.6 m ledges like layered mesa rock (deeper cells a ledge
-	# higher), plus a per-cell 0-4 cm that always differs between neighbours, so two columns side by
-	# side never have their tops in one plane
-	var n := rock_noise.get_noise_2d(i, j) * 0.5 + 0.5
-	var gy := cell_y(Vector2i(i, j))
-	var hh := snappedf(gy + 6.1 + n * 4.0 + (0.0 if edge else 1.2) + randf_range(-0.25, 0.25), 0.6) + float((i * 7 + j * 13) % 5) * 0.01
-	bx.add(Vector3(i + 0.5, hh / 2.0, j + 0.5), Vector3(1, hh, 1), Boxes.jit(ROCK, 0.05), Boxes.ROCK)
-	var away := Vector3.ZERO   # from the open ground into the rock
-	for d: Vector2i in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
-		if not is_rock(i + d.x, j + d.y):
-			away -= Vector3(d.x, 0, d.y)
-	if away == Vector3.ZERO:
-		if edge:
-			_outcrop_foot(bx, i, j, gy)
-		return
-	else:
-		away = away.normalized()
-	# (turned boxes: never flush with the column, and the z-fighting check skips them)
-	var c := Vector3(i + 0.5, 0, j + 0.5) + away * 0.3
-	c.y = ground_at(c.x, c.z) - (0.0 if terrain == null else 0.15)
-	var low := Vector3(randf_range(0.6, 0.9), randf_range(0.6, 1.8), randf_range(0.6, 0.9))
-	bx.add(c + Vector3(0, low.y / 2.0 - 0.1, 0), low, Boxes.jit(ROCK.darkened(0.08), 0.06), Boxes.ROCK,
-			Vector3(randf_range(-0.15, 0.15), randf() * TAU, randf_range(-0.15, 0.15)))
-	if randf() < 0.7:
-		var tall := Vector3(randf_range(0.55, 0.8), (hh - gy) * randf_range(0.5, 0.95), randf_range(0.55, 0.8))
-		bx.add(c + Vector3(0, tall.y / 2.0, 0), tall, Boxes.jit(ROCK.lightened(0.04), 0.07), Boxes.ROCK,
-				Vector3(randf_range(-0.03, 0.03), randf() * TAU, randf_range(-0.03, 0.03)))
-
-
-## A lone column of rock out in the open: slabs leaning on every side of it and boulders at its foot, so it
-## reads as a broken-off spur, not a pillar.
-func _outcrop_foot(bx: Boxes, i: int, j: int, gy: float) -> void:
-	for d: Vector2i in Houses.DIRS:
-		if is_rock(i + d.x, j + d.y):
-			continue
-		var out := Vector3(d.x, 0, d.y)
-		var side := Vector3(-d.y, 0, d.x)
-		var c := on_ground(Vector3(i + 0.5, 0, j + 0.5) + out * 0.42 + side * randf_range(-0.2, 0.2))
-		var s := Vector3(randf_range(0.6, 0.85), randf_range(1.6, 5.2), randf_range(0.6, 0.85))
-		bx.add(c + Vector3(0, s.y / 2.0 - 0.3, 0), s, Boxes.jit(ROCK, 0.08), Boxes.ROCK, Vector3(randf_range(-0.07, 0.07), randf() * TAU, randf_range(-0.07, 0.07)))
-		var b := randf_range(0.35, 0.65)
-		var p := on_ground(Vector3(i + 0.5, 0, j + 0.5) + out * 0.7 + side * randf_range(-0.6, 0.6))
-		bx.add(p + Vector3(0, b * 0.25, 0), Vector3(b, b * 0.8, b * 0.9), Boxes.jit(ROCK.darkened(0.1), 0.08), Boxes.ROCK, Vector3(randf_range(-0.4, 0.4), randf() * TAU, randf_range(-0.4, 0.4)))
-
-
-func _cactus(bx: Boxes, x: float, z: float, y := 0.0) -> float:
-	var hgt := randf_range(2.0, 2.6)
-	var base := Transform3D(Basis(Vector3.UP, randf() * TAU), Vector3(x, y, z))
-	for e in [[0, hgt / 2, 0, 0.34, hgt, 0.34], [0, hgt + 0.04, 0, 0.24, 0.08, 0.24], [-0.3, 0.95, 0, 0.3, 0.2, 0.2],
-			[-0.42, 1.32, 0, 0.2, 0.62, 0.2], [0.28, 1.3, 0, 0.26, 0.18, 0.18], [0.38, 1.6, 0, 0.18, 0.5, 0.18]]:
-		bx.add_xf(base * Transform3D(Basis.from_scale(Vector3(e[3], e[4], e[5])), Vector3(e[0], e[1], e[2])), CACTUS, Boxes.CACTUS)
-	bx.add_xf(base * Transform3D(Basis.from_scale(Vector3(0.1, 0.07, 0.1)), Vector3(0, hgt + 0.1, 0)), Color(1.0, 0.45, 0.55))
+## Puts up the cactus at (x, y, z); returns its height.
+func _cactus(bx: ChunkBoxes, x: float, z: float, y := 0.0) -> float:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = hash(Vector3i(floori(x), floori(z), map_seed))
+	var hgt := rng.randf_range(2.0, 2.6)
+	Rocks.cactus(bx, Vector3(x, y, z), hgt, CACTUS, rng)
 	return hgt
 
 
