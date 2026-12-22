@@ -23,7 +23,9 @@ static var mat: ShaderMaterial
 var kind := ""
 var ids := PackedInt64Array()    # which mark sits in each place (0 = none)
 var at := PackedVector3Array()
+var roots := PackedInt64Array()  # the stain a trickle runs out of (-1: not a trickle)
 var next := 0
+var kids := {}                   # a stain's id -> the trickles that run out of it: they go when it goes
 static var last_id := 0
 
 
@@ -52,6 +54,7 @@ func _ready() -> void:
 	var n: int = MAX[kind]
 	ids.resize(n)
 	at.resize(n)
+	roots.resize(n)
 	if mat == null:
 		mat = ShaderMaterial.new()
 		mat.shader = load("res://shaders/marks.gdshader")
@@ -71,14 +74,23 @@ func _ready() -> void:
 
 
 ## size: length along x, how far in front of and behind the surface it still paints, width.
-func add(pos: Vector3, nrm: Vector3, along: Vector3, size: Vector3, tile: int, col := Color.WHITE, rough := 0.9, seed_ := 0.0, bead := 0.0) -> int:
+func add(pos: Vector3, nrm: Vector3, along: Vector3, size: Vector3, tile: int, col := Color.WHITE, rough := 0.9, seed_ := 0.0, bead := 0.0, root := 0) -> int:
 	var most := room()
 	if next >= most:
 		next = 0
 	var i := next
+	if root > 0 and ids[i] == root:   # the oldest mark is the very stain this trickle hangs from: both go
+		remove(root)
+		return 0
 	next += 1
+	_drop_kids(ids[i])
 	last_id += 1
 	ids[i] = last_id
+	roots[i] = root if tile == RUN else -1
+	if root > 0:
+		if not kids.has(root):
+			kids[root] = []
+		(kids[root] as Array).append(last_id)
 	_put(i, pos, nrm, along, size)
 	multimesh.set_instance_color(i, col)
 	multimesh.set_instance_custom_data(i, Color(tile, rough, seed_, bead))
@@ -124,7 +136,20 @@ func set_bead(id: int, k: float) -> void:
 		multimesh.set_instance_custom_data(i, c)
 
 
+func has(id: int) -> bool:
+	return _place(id) >= 0
+
+
+func _drop_kids(id: int) -> void:
+	if kids.has(id):
+		var gone: Array = kids[id]
+		kids.erase(id)
+		for k: int in gone:
+			remove(k)
+
+
 func remove(id: int) -> void:
+	_drop_kids(id)
 	var i := _place(id)
 	if i >= 0:
 		ids[i] = 0

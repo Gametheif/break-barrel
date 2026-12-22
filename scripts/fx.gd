@@ -578,12 +578,13 @@ static func splat_ray(pos: Vector3, dir: Vector3, reach: float, size: float) -> 
 
 
 ## A red stain on the surface at pos (normal nrm), stretched along the spray direction.
-static func splat(pos: Vector3, nrm: Vector3, size: float, along := Vector3.ZERO) -> void:
+## Returns the mark's id. The main blot (left of the middle in its picture) lands right on pos.
+static func splat(pos: Vector3, nrm: Vector3, size: float, along := Vector3.ZERO) -> int:
 	var y := nrm.normalized()
 	var x := along - y * along.dot(y)
 	if x.length() < 0.05:
 		x = y.cross(Vector3.UP if absf(y.y) < 0.9 else Vector3.RIGHT).rotated(y, randf() * TAU)
-	Marks.of("blood").add(pos, y, x, Vector3(size * 1.5, 0.5, size), Marks.SPLAT + randi() % 5, blood_red(Color(1.3, 1.0, 1.0, randf_range(0.9, 1.0))), 0.55)
+	return Marks.of("blood").add(pos + x.normalized() * size * 0.164, y, x, Vector3(size * 1.5, 0.5, size), Marks.SPLAT + randi() % 5, blood_red(Color(1.3, 1.0, 1.0, randf_range(0.9, 1.0))), 0.55)
 
 ## Blood's colour for this graphics mode: High is lit brighter, and it turned tomato red there.
 static func blood_red(c: Color) -> Color:

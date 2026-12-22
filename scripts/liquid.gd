@@ -39,13 +39,16 @@ var M := PackedInt64Array()     # running blood: the trickle it is drawing now (
 var B := PackedVector3Array()   # where that stretch of it began
 var D := PackedVector3Array()   # and which way it goes
 var Q := PackedFloat32Array()   # a random number of its own
+var H := PackedInt64Array()     # the stain its trickle runs out of (Marks id)
+var L := PackedFloat32Array()   # how far it has run in all
 const COLORS := [Color(0.5, 0.015, 0.012), Color(0.5, 0.36, 0.1)]
 const RUN_COL := Color(0.6, 0.025, 0.02)
 const RUN_DEEP := 0.4           # (rock and logs are not flat: what you see lies up to 20 cm off what you hit)
-const RUN_VIS := 1.5            # running drops are drawn less enlarged than flying ones
+const RUN_VIS := 1.1            # running drops are drawn less enlarged than flying ones
+const RUN_MAX := 0.015          # and never wider than this, m
 var puddles: Array = []         # [mark or null, pos, volume, radius]: a wet spot shows once enough lands
 const POOL_MIN := 9e-7          # m^3 (about one 6 mm drop) before a wet spot shows as a pool
-var stains: Array = []          # recent stain positions, so one spot is not stained twice
+var stains: Array = []          # recent stains [where, size, mark id], so one spot is not stained twice
 var emitters: Array = []        # pulsing streams
 var mm: MultiMesh
 
@@ -89,7 +92,7 @@ static func stream(where: Callable, aim: Callable, speed: float, dur: float, rat
 func clear() -> void:
 	# (packed arrays are copied when put in an Array, so each is cleared by name)
 	P.clear(); V.clear(); N.clear(); R.clear(); A.clear(); T.clear(); S.clear(); K.clear()
-	M.clear(); B.clear(); D.clear(); Q.clear()
+	M.clear(); B.clear(); D.clear(); Q.clear(); H.clear(); L.clear()
 	emitters.clear()
 	for pd in puddles:
 		if pd[0] != null:
@@ -112,14 +115,16 @@ func add(p: Vector3, v: Vector3, r: float, kind := 0) -> void:
 	B.append(p)
 	D.append(Vector3.DOWN)
 	Q.append(randf())
+	H.append(0)
+	L.append(0.0)
 
 
 func _kill(i: int) -> void:
 	var last := P.size() - 1
 	P[i] = P[last]; V[i] = V[last]; N[i] = N[last]; R[i] = R[last]; A[i] = A[last]; T[i] = T[last]; S[i] = S[last]; K[i] = K[last]
-	M[i] = M[last]; B[i] = B[last]; D[i] = D[last]; Q[i] = Q[last]
+	M[i] = M[last]; B[i] = B[last]; D[i] = D[last]; Q[i] = Q[last]; H[i] = H[last]; L[i] = L[last]
 	P.resize(last); V.resize(last); N.resize(last); R.resize(last); A.resize(last); T.resize(last); S.resize(last); K.resize(last)
-	M.resize(last); B.resize(last); D.resize(last); Q.resize(last)
+	M.resize(last); B.resize(last); D.resize(last); Q.resize(last); H.resize(last); L.resize(last)
 
 
 func _ready() -> void:
@@ -180,7 +185,7 @@ func _process(_dt: float) -> void:
 		else:   # a bead flattened on the wall, longer down the run
 			var nn := N[i]
 			var dn := D[i]
-			r = R[i] * 2.0 * RUN_VIS * 0.9 if K[i] == 1 else 0.0001   # (blood: the bead is drawn with its trickle, by the shader)
+			r = R[i] * 2.7 if K[i] == 1 else 0.0001   # (blood: the bead is drawn with its trickle, by the shader)
 			b = Basis(nn.cross(dn) * r, dn * r * 1.5, nn * r * 0.4)
 		mm.set_instance_transform(i, Transform3D(b, P[i]))
 		mm.set_instance_color(i, COLORS[K[i]])
@@ -319,7 +324,7 @@ func _impact(i: int, at: Vector3, n: Vector3) -> bool:
 			var out := (t1 * cos(a) + t2 * sin(a))
 			add(p + n * 0.01, vt * 0.45 + out * s * randf_range(0.2, 0.45) + n * s * randf_range(0.1, 0.3), rc * randf_range(0.8, 1.2), K[i])
 		r = pow(maxf(left, 0.0), 1.0 / 3.0)
-	_stain(p, n, r, s, vt)
+	var blot := _stain(p, n, r, s, vt)
 	if r < 0.0025:
 		return false
 	if n.y > 0.7:   # floor: the blood gathers into a puddle
@@ -332,6 +337,8 @@ func _impact(i: int, at: Vector3, n: Vector3) -> bool:
 		return r > 0.004
 	if r < 0.0055:   # too small to run: just the stain
 		return false
+	# a trickle always runs out of a stain: its own, unless this spot is well inside another
+	H[i] = blot if blot > 0 else Fx.splat(p, n, _stain_size(r, s), vt)
 	return _start_run(i, p, n, r)
 
 
@@ -344,6 +351,7 @@ func _start_run(i: int, p: Vector3, n: Vector3, r: float) -> bool:
 	T[i] = 0.0
 	A[i] = 0.0
 	M[i] = 0
+	L[i] = 0.0
 	_next_stretch(i)
 	return true
 
@@ -358,12 +366,13 @@ func _next_stretch(i: int) -> void:
 	if K[i] == 0:
 		if M[i] > 0:
 			Marks.of("blood").set_bead(M[i], 0.0)
-		M[i] = Marks.of("blood").add(P[i], n, D[i], Vector3(0.01, RUN_DEEP, 0.01), Marks.RUN, Fx.blood_red(RUN_COL), 0.25, randf(), 1.0)
+		M[i] = Marks.of("blood").add(P[i], n, D[i], Vector3(0.01, RUN_DEEP, 0.01), Marks.RUN, Fx.blood_red(RUN_COL), 0.25, randf(), 1.0, H[i])
 		_draw_stretch(i)
 
 
 func _draw_stretch(i: int) -> void:
-	var w := R[i] * 2.0 * RUN_VIS
+	# (it gathers: hardly wider than its trail as it leaves the stain, a drop a hand's width further down)
+	var w := minf(R[i] * 2.0 * RUN_VIS, RUN_MAX) * lerpf(0.5, 1.0, smoothstep(0.0, 0.08, L[i]))
 	var a := B[i] - D[i] * w * 0.5
 	var b := P[i] + D[i] * w * 0.5
 	Marks.of("blood").move(M[i], (a + b) * 0.5, N[i], D[i], Vector3(a.distance_to(b), RUN_DEEP, w))
@@ -402,12 +411,15 @@ func _step_run(i: int, dt: float) -> bool:
 		return true
 	P[i] = p
 	T[i] += sp * dt
+	L[i] += sp * dt
 	if K[i] == 1:
 		if T[i] > 0.03:
 			T[i] = 0.0
 			Fire.sim().soak(p - n * 0.003, n, r * 12.0, dir, r * r * r * 0.15)
 			R[i] = r * 0.965
 		return true
+	if not Marks.of("blood").has(H[i]):
+		return false   # its stain was cleared away, and the trickle with it
 	R[i] = r * exp(-sp * dt * 1.1)
 	if T[i] > 0.09 + 0.16 * Q[i]:
 		_next_stretch(i)
@@ -415,17 +427,28 @@ func _step_run(i: int, dt: float) -> bool:
 		_draw_stretch(i)
 	return true
 
-func _stain(p: Vector3, n: Vector3, r: float, s: float, vt: Vector3) -> void:
+func _stain_size(r: float, s: float) -> float:
+	return clampf(r * 24.0 * (1.0 + s * 0.12), 0.08, 0.6)
+
+
+## Returns the stain this spot lies well inside of (a new one, or one already there), or 0.
+func _stain(p: Vector3, n: Vector3, r: float, s: float, vt: Vector3) -> int:
 	if r < 0.0018:
-		return
-	var size := clampf(r * 24.0 * (1.0 + s * 0.12), 0.08, 0.6)
-	for q in stains:
-		if (q as Vector3).distance_to(p) < size * 0.3:
-			return
-	stains.append(p)
+		return 0
+	var size := _stain_size(r, s)
+	var near := false
+	for q: Array in stains:
+		var d := (q[0] as Vector3).distance_to(p)
+		if d < float(q[1]) * 0.07 and Marks.of("blood").has(q[2]):
+			return q[2]
+		near = near or d < size * 0.3
+	if near:
+		return 0
+	var id := Fx.splat(p, n, size, vt)
+	stains.append([p, size, id])
 	if stains.size() > 600:
 		stains.pop_front()
-	Fx.splat(p, n, size, vt)
+	return id
 
 
 func _pool(p: Vector3, vol: float) -> void:

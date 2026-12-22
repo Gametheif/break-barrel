@@ -52,6 +52,32 @@ func tests(t, m, p) -> void:
 	var marks := Fx.splats.size()
 	t.check("effects_trickle", len > 0.12 and marks >= 2 and marks < 12, "ran %.2f m in %d marks" % [len, marks])
 	lq.clear()
+	# every trickle comes out of a stain that is there, also when old stains make room for new ones
+	Marks.of("blood").free()
+	for k in 6:
+		Fx.blood(a[0] + a[1] * 0.7 + Vector3.UP * 0.3, -a[1], 14, 5.0, 25.0, 0.5)
+	await t.frames(150)
+	var bl := Marks.of("blood")
+	var runs := _loose(bl)
+	var first := bl.ids.find(bl.kids.keys().min()) if bl.kids.size() > 0 else 0
+	for k in Gfx.stains - bl.next + first + 1:   # (the first stain with a trickle goes, the rest stay)
+		Fx.splat(Vector3(5, 0, 5), Vector3.UP, 0.2)
+	await t.frames(60)
+	var after := _loose(bl)
+	t.check("effects_trickles_joined", runs[0] > 5 and runs[1] == 0 and after[0] > 0 and after[0] < runs[0] and after[1] == 0, "runs %d loose %d, later %d loose %d" % (runs + after))
+	lq.clear()
+
+
+## [trickles on show, those whose stain is gone]
+func _loose(bl: Marks) -> Array:
+	var n := 0
+	var bad := 0
+	for id: int in bl.shown():
+		var root := bl.roots[bl.ids.find(id)]
+		if root >= 0:
+			n += 1
+			bad += 0 if bl.has(root) else 1
+	return [n, bad]
 
 
 ## One spot on a wall of each kind, and the way it faces: {kind: [point, normal]}.
