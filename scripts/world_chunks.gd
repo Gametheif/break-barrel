@@ -11,6 +11,7 @@ const MARGIN := 0.1          # cull margin: 10% of a tile's size, so nothing pop
 var tiles := {}              # Vector2i -> Boxes
 var big := Boxes.new()
 var big_used := false
+var far := Boxes.new()       # the buttes on the horizon: always drawn, but too far off to cast a shadow into the canyon
 
 
 func add_xf(xf: Transform3D, col: Color, mat := 0) -> void:
@@ -59,11 +60,15 @@ func make(parent: Node3D, mat: Material, glow := 0.0) -> Array[MeshInstance3D]:
 	var all: Array = tiles.values()
 	if big_used:
 		all.append(big)
+	if not far.P.is_empty():
+		all.append(far)
 	for bx: Boxes in all:
 		var mi := MeshInstance3D.new()
 		mi.mesh = bx.commit()
 		mi.material_override = mat
 		mi.extra_cull_margin = TILE * MARGIN
+		if bx == far:
+			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		parent.add_child(mi)
 		if glow > 0.0:
 			mi.set_instance_shader_parameter("glow", glow)

@@ -278,6 +278,19 @@ func _point(p: Vector3, n: Vector3, col: Color, uv: Vector2) -> void:
 	C.append(col)
 	U.append(uv)
 
+## Loose triangles (three points each, already wound) of one material: see rocks.gd.
+func add_raw(p: PackedVector3Array, n: PackedVector3Array, c: PackedColorArray, mat: int) -> void:
+	var base := P.size()
+	P.append_array(p)
+	N.append_array(n)
+	C.append_array(c)
+	var uv := PackedVector2Array()
+	uv.resize(p.size())
+	uv.fill(Vector2(mat * 10 + 0.5, 0.5))
+	U.append_array(uv)
+	I.append_array(PackedInt32Array(range(base, base + p.size())))
+
+
 func add_loft(e: Array, xf := Transform3D.IDENTITY) -> void:
 	var rings: Array = e[3]
 	var n: int = e[7]
@@ -346,13 +359,293 @@ static func dark(c: Color, k: float) -> Color:
 	return Color(c.r * k, c.g * k, c.b * k)
 
 
+# ------------------------------------------------------------------------------------- parts for buildings
+# These set UV.y to 2, 3 or 4 on timber: its grain runs along x, y or z (world.gdshader, materials 6 and 19).
+
+static func grain(d: Vector3) -> float:
+	var a := d.abs()
+	return 3.0 if a.y >= a.x and a.y >= a.z else (2.0 if a.x >= a.z else 4.0)
+
+
+## A plain round bar from a to b, without rod()'s rounded ends: cheap, for logs, posts and rails. caps: 1 closes the
+## end at a, 2 the one at b, 3 both; cap_col is the end grain.
+func add_bar(a: Vector3, b: Vector3, r0: float, r1: float, col: Color, mat := OLDWOOD, sides := 8, caps := 3, cap_col := Color(0, 0, 0, 0)) -> void:
+	a.y += lift
+	b.y += lift
+	var d := (b - a).normalized()
+	var x := d.cross(Vector3.UP if absf(d.y) < 0.9 else Vector3.RIGHT).normalized()
+	var y := d.cross(x)
+	var uv := Vector2(mat * 10 + 0.5, _grained(d, mat))
+	var slant := d * ((r0 - r1) / maxf(a.distance_to(b), 0.001))
+	var base := P.size()
+	for k in sides:
+		var w := TAU * (k + 0.5) / sides
+		var v := x * cos(w) + y * sin(w)
+		var nn := (v + slant).normalized()
+		P.append(a + v * r0)
+		P.append(b + v * r1)
+		N.append(nn)
+		N.append(nn)
+		C.append(col)
+		C.append(col)
+		U.append(uv)
+		U.append(uv)
+		var p := base + k * 2
+		var q := base + ((k + 1) % sides) * 2
+		I.append(p)
+		I.append(p + 1)
+		I.append(q)
+		I.append(q)
+		I.append(p + 1)
+		I.append(q + 1)
+	if cap_col.a == 0.0:
+		cap_col = col
+	for e in 2:
+		if caps & (e + 1):
+			_disc(base + e, sides, 2, d if e else -d, cap_col, uv, e == 0)
+
+
+## Closes a ring of points already added (every `step`th from `first`) with a flat face.
+func _disc(first: int, sides: int, step: int, n: Vector3, col: Color, uv: Vector2, flip: bool) -> void:
+	var c := P.size()
+	for k in sides:
+		P.append(P[first + k * step])
+		N.append(n)
+		C.append(col)
+		U.append(uv)
+	for k in range(1, sides - 1):
+		I.append(c)
+		I.append(c + (k if flip else k + 1))
+		I.append(c + (k + 1 if flip else k))
+
+
+static func _grained(d: Vector3, mat: int) -> float:
+	return grain(d) if mat == OLDWOOD or mat == PLANKS else 0.5
+
+
+static var _circles := {}   # sides -> its directions
+
+
+## A turned shape standing at c, like lathe() but much cheaper to make: profile [[height, radius], ...] from the bottom up.
+func add_turned(c: Vector3, profile: Array, col: Color, mat := OLDWOOD, sides := 10) -> void:
+	c.y += lift
+	if not _circles.has(sides):
+		var ring := PackedVector3Array()
+		for k in sides:
+			ring.append(Vector3(cos(TAU * (k + 0.5) / sides), 0, sin(TAU * (k + 0.5) / sides)))
+		_circles[sides] = ring
+	var dirs: PackedVector3Array = _circles[sides]
+	var uv := Vector2(mat * 10 + 0.5, _grained(Vector3.UP, mat))
+	var base := P.size()
+	var last := profile.size() - 1
+	for i in last + 1:
+		var y: float = profile[i][0]
+		var r: float = profile[i][1]
+		var up: float = float(profile[mini(i + 1, last)][0]) - float(profile[maxi(i - 1, 0)][0])
+		var wide: float = float(profile[mini(i + 1, last)][1]) - float(profile[maxi(i - 1, 0)][1])
+		var at := c + Vector3.UP * y
+		var nl := 1.0 / maxf(sqrt(up * up + wide * wide), 1e-6)
+		var ny := Vector3.UP * (-wide * nl)
+		for d in dirs:
+			P.append(at + d * r)
+			N.append(d * (up * nl) + ny)
+			C.append(col)
+			U.append(uv)
+	for i in last:
+		for k in sides:
+			var p := base + i * sides + k
+			var q := base + i * sides + (k + 1) % sides
+			I.append(p)
+			I.append(q)
+			I.append(p + sides)
+			I.append(q)
+			I.append(q + sides)
+			I.append(p + sides)
+	_disc(base, sides, 1, Vector3.DOWN, col, uv, false)
+	_disc(base + last * sides, sides, 1, Vector3.UP, col, uv, true)
+
+
+## A flat four-sided face a, b, c, d (in order round it) facing `out`.
+func add_quad(a: Vector3, b: Vector3, c: Vector3, d: Vector3, out: Vector3, col: Color, uv: Vector2) -> void:
+	var nn := (c - a).cross(d - b)
+	if nn.length_squared() < 1e-12:
+		return
+	nn = nn.normalized()
+	var up := Vector3(0, lift, 0)
+	var base := P.size()
+	var o := 0 if nn.dot(out) > 0.0 else 1
+	if o:
+		nn = -nn
+	P.append(a + up)
+	P.append(b + up)
+	P.append(c + up)
+	P.append(d + up)
+	for k in 4:
+		N.append(nn)
+		C.append(col)
+		U.append(uv)
+	I.append(base)
+	I.append(base + 2 - o)
+	I.append(base + 1 + o)
+	I.append(base)
+	I.append(base + 3 - o)
+	I.append(base + 2 + o)
+
+
+## An outline drawn along a path (mouldings, clapboards, half logs, rolls of plaster). frames: [place, A, B] each; the
+## outline's points (a, b) lie at place + A * a + B * b. Going along the outline, the outside is on its right
+## (a to the right, b up). smooth: rounded shading. vs: UV.y of the start and end of each side of the outline
+## (shingle rows: 2 + row, and up to 1 more at the row's top; bricks: 2); else timber's grain runs along the path.
+## tones: how light each point of the outline is (1 = col).
+func add_sweep(frames: Array, line: PackedVector2Array, col: Color, mat := OLDWOOD, smooth := false, caps := false, vs := PackedFloat32Array(), tones := PackedFloat32Array()) -> void:
+	var up := Vector3(0, lift, 0)
+	var n := line.size()
+	var count := frames.size()
+	var pts := PackedVector3Array()
+	for f: Array in frames:
+		var o: Vector3 = f[0] + up
+		var fa: Vector3 = f[1]
+		var fb: Vector3 = f[2]
+		for v in line:
+			pts.append(o + fa * v.x + fb * v.y)
+	var uv := Vector2(mat * 10 + 0.5, _grained((frames[count - 1][0] as Vector3) - (frames[0][0] as Vector3), mat))
+	var out := PackedVector2Array()   # which way each side of the outline faces
+	for j in n - 1:
+		var d := line[j + 1] - line[j]
+		out.append(Vector2(d.y, -d.x).normalized())
+	var cols := PackedColorArray()
+	for j in n:
+		cols.append(col if tones.is_empty() else Color(col.r * tones[j], col.g * tones[j], col.b * tones[j]))
+	# (which way round the triangles go is the same all along: worked out on the first side that has a size)
+	var turn := 0.0
+	for j in n - 1:
+		turn = (pts[j + 1] - pts[j]).cross(pts[j + n] - pts[j]).dot((frames[0][1] as Vector3) * out[j].x + (frames[0][2] as Vector3) * out[j].y)
+		if absf(turn) > 1e-9:
+			break
+	var w := 1 if turn > 0.0 else 0
+	if smooth:
+		var base := P.size()
+		var round_n := PackedVector2Array()
+		for j in n:
+			var o2 := out[mini(j, n - 2)] + out[maxi(j - 1, 0)]
+			if n > 3 and (j == 0 or j == n - 1) and line[0].is_equal_approx(line[n - 1]):   # a closed outline
+				o2 = out[0] + out[n - 2]
+			round_n.append(o2)
+		P.append_array(pts)
+		for i in count:
+			var fa: Vector3 = frames[i][1]
+			var fb: Vector3 = frames[i][2]
+			for j in n:
+				N.append((fa * round_n[j].x + fb * round_n[j].y).normalized())
+				U.append(uv)
+			C.append_array(cols)
+		for i in count - 1:
+			for j in n - 1:
+				var a := base + i * n + j
+				I.append(a)
+				I.append(a + (n if w else 1))
+				I.append(a + (1 if w else n))
+				I.append(a + 1)
+				I.append(a + n + 1 - w)
+				I.append(a + n + w)
+	else:
+		for i in count - 1:
+			for j in n - 1:
+				var a := i * n + j
+				var p := pts[a]
+				var q := pts[a + 1]
+				var nn := (q - p).cross(pts[a + n] - p)
+				if nn.length_squared() < 1e-14:
+					nn = (q - p).cross(pts[a + n + 1] - p)
+				nn = nn.normalized() * (1.0 if w else -1.0)
+				var base := P.size()
+				P.append(p)
+				P.append(q)
+				P.append(pts[a + n])
+				P.append(pts[a + n + 1])
+				for k in 4:
+					N.append(nn)
+					C.append(cols[j + k % 2])
+					U.append(uv if vs.is_empty() else Vector2(uv.x, vs[j * 2 + k % 2]))
+				I.append(base)
+				I.append(base + 1 + w)
+				I.append(base + 2 - w)
+				I.append(base + 1)
+				I.append(base + 3 - w)
+				I.append(base + 2 + w)
+	if caps:
+		var last := count - 1
+		for e in [[0, 1], [last, last - 1]]:
+			var d: Vector3 = ((frames[e[0]][0] as Vector3) - (frames[e[1]][0] as Vector3)).normalized()
+			var c := P.size()
+			var o: int = e[0] * n
+			for j in n:
+				P.append(pts[o + j])
+				N.append(d)
+				C.append(col)
+				U.append(uv)
+			for j in range(1, n - 1):
+				var cr := (pts[o + j] - pts[o]).cross(pts[o + j + 1] - pts[o]).dot(d)
+				if absf(cr) > 1e-9:
+					var q := 1 if cr > 0.0 else 0
+					I.append(c)
+					I.append(c + j + q)
+					I.append(c + j + 1 - q)
+
+## A board sawn to shape: the space between two lines of points `top` and `low` (the same number, left to right, x along U
+## and y along V from o), front face at o, `thick` deep the other way from N.
+func add_slab(top: PackedVector2Array, low: PackedVector2Array, o: Vector3, u: Vector3, v: Vector3, nn: Vector3, thick: float, col: Color, mat := OLDWOOD) -> void:
+	var uv := Vector2(mat * 10 + 0.5, 0.5 if mat != OLDWOOD else grain(u))
+	var back := -nn * thick
+	var last := top.size() - 1
+	for i in last:
+		var a := o + u * low[i].x + v * low[i].y
+		var b := o + u * low[i + 1].x + v * low[i + 1].y
+		var c := o + u * top[i + 1].x + v * top[i + 1].y
+		var d := o + u * top[i].x + v * top[i].y
+		add_quad(a, b, c, d, nn, col, uv)
+		add_quad(a + back, b + back, c + back, d + back, -nn, col, uv)
+		var up := top[i + 1] - top[i]
+		add_quad(d, c, c + back, d + back, u * -up.y + v * up.x, col, uv)
+		var dn := low[i + 1] - low[i]
+		add_quad(a, b, b + back, a + back, u * dn.y - v * dn.x, col, uv)
+	for e in [[0, -1.0], [last, 1.0]]:
+		var a := o + u * low[e[0]].x + v * low[e[0]].y
+		var d := o + u * top[e[0]].x + v * top[e[0]].y
+		add_quad(a, d, d + back, a + back, u * float(e[1]), col, uv)
+
+
+## A round tub of n flat staves standing at c: profile [[height, radius], ...] from the bottom up. Each stave has its own shade.
+func add_staves(c: Vector3, profile: Array, n: int, col: Color, mat := OLDWOOD, vary := 0.1, sd := 1) -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = sd
+	var uv := Vector2(mat * 10 + 0.5, 3.0)
+	for k in n:
+		var a0 := Vector3(cos(TAU * k / n), 0, sin(TAU * k / n))
+		var a1 := Vector3(cos(TAU * (k + 1) / n), 0, sin(TAU * (k + 1) / n))
+		var tone := dark(col, 1.0 + rng.randf_range(-vary, vary))
+		for i in profile.size() - 1:
+			var y0: Vector3 = c + Vector3.UP * float(profile[i][0])
+			var y1: Vector3 = c + Vector3.UP * float(profile[i + 1][0])
+			add_quad(y0 + a0 * profile[i][1], y0 + a1 * profile[i][1], y1 + a1 * profile[i + 1][1], y1 + a0 * profile[i + 1][1],
+				a0 + a1 + Vector3.UP * (float(profile[i][1]) - float(profile[i + 1][1])) / maxf(0.001, float(profile[i + 1][0]) - float(profile[i][0])), tone, uv)
+
+
+## A hoop round a tub: a flat iron band lying on radius r0 (its foot) .. r1 (its top edge), y0 to y1 above c.
+func add_hoop(c: Vector3, y0: float, r0: float, y1: float, r1: float, thick: float, n: int, col: Color, mat := METAL) -> void:
+	var frames := []
+	for k in n + 1:
+		frames.append([c, Vector3(cos(TAU * k / n), 0, sin(TAU * k / n)), Vector3.UP])
+	add_sweep(frames, PackedVector2Array([Vector2(r0 - 0.005, y0), Vector2(r0 + thick, y0), Vector2(r1 + thick, y1), Vector2(r1 - 0.005, y1)]), col, mat, false)
+
+
 # ---------------------------------------------------------------- hollow turned shapes (added for the player's guns)
 
 ## A turned shape with a real inside (gun barrels, bells, pans): the profile [[along, radius, colour?], ...] goes round the
 ## axis from c. Walk it so that the outside is passed going along the axis and the inside coming back. A colour on a point
 ## paints the stretch that starts there. facet: flat sides (sides = 8 is an octagon with a flat on top).
-## Not for box lists: add_turned() it.
-func add_turned(c: Vector3, axis: Vector3, prof: Array, col: Color, mat := 0, sides := 16, facet := false, xf := Transform3D.IDENTITY) -> void:
+## Not for box lists: add_bored() it.
+func add_bored(c: Vector3, axis: Vector3, prof: Array, col: Color, mat := 0, sides := 16, facet := false, xf := Transform3D.IDENTITY) -> void:
 	axis = axis.normalized()
 	var u := Vector3.RIGHT if absf(axis.x) < 0.9 else Vector3.BACK
 	u = (u - axis * u.dot(axis)).normalized()

@@ -18,11 +18,7 @@ func _ready() -> void:
 	pm.bounce = 0.5
 	physics_material_override = pm
 	if mesh == null:
-		var b := Boxes.new()
-		for k in 18:
-			var basis := Basis.from_euler(Vector3(randf() * TAU, randf() * TAU, randf() * TAU))
-			b.add_xf(Transform3D(basis * Basis.from_scale(Vector3(randf_range(0.45, 0.65), 0.025, 0.025)), Vector3.ZERO), Boxes.jit(Color(0.62, 0.47, 0.28), 0.15))
-		mesh = b.commit()
+		mesh = Rocks.tumbleweed()
 	var mi := MeshInstance3D.new()
 	mi.mesh = mesh
 	mi.material_override = G.mat

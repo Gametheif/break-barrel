@@ -92,7 +92,7 @@ static func _put(bx: Boxes, list: Array, xf: Transform3D) -> void:
 			if d.has("list"):
 				_put(bx, d.list, xf * (d.xf as Transform3D))
 			else:
-				bx.add_turned(Vector3(e[0], e[1], e[2]), d.axis, d.prof, d.col, d.mat, d.sides, d.facet, xf)
+				bx.add_bored(Vector3(e[0], e[1], e[2]), d.axis, d.prof, d.col, d.mat, d.sides, d.facet, xf)
 		else:
 			bx.add_list([e], xf)
 
