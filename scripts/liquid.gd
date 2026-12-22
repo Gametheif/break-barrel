@@ -70,7 +70,7 @@ static func spray(pos: Vector3, dir: Vector3, n: int, speed: float, spread := 35
 	var x := up.cross(d).normalized()
 	var y := d.cross(x)
 	var tn := tan(deg_to_rad(clampf(spread, 1.0, 89.0)))
-	for i in n:
+	for i in (ceili(n * Gfx.steady) if kind == 1 else n):   # (fewer drops of oil carry more fuel each: _oil)
 		var a := randf() * TAU
 		var m := tn * sqrt(randf())
 		var dd := (d + (x * cos(a) + y * sin(a)) * m).normalized()
@@ -100,8 +100,16 @@ func clear() -> void:
 	puddles.clear()
 
 
+const OIL_ROOM := 260
+
+
+## Lamp oil leaves a stain and fuel. The gun must burn as well in every graphics mode, however few drops it sprays.
+static func _oil(p: Vector3, n: Vector3, size: float, along: Vector3, fuel: float) -> void:
+	Fire.sim().soak(p, n, size / sqrt(Gfx.steady), along, fuel / Gfx.steady)
+
+
 func add(p: Vector3, v: Vector3, r: float, kind := 0) -> void:
-	if P.size() >= mini(MAX, Gfx.drops):
+	if P.size() >= mini(MAX, Gfx.drops + (OIL_ROOM if kind == 1 else 0)):   # (blood must never leave the oil gun dry)
 		return
 	P.append(p)
 	V.append(v)
@@ -211,7 +219,7 @@ func _emit(dt: float) -> void:
 		var dur: float = e[3]
 		var beat := sin(t * TAU * 1.7)
 		var pulse: float = (0.25 + 0.75 * beat * beat * float(beat > 0.0)) * (1.0 - 0.6 * t / dur)
-		e[6] += float(e[4]) * pulse * dt
+		e[6] += float(e[4]) * Gfx.steady * pulse * dt
 		var sp: float = e[2] * (0.4 + 0.6 * pulse)
 		while e[6] >= 1.0:
 			e[6] -= 1.0
@@ -300,7 +308,7 @@ func _impact(i: int, at: Vector3, n: Vector3) -> bool:
 	var r := R[i]
 	var p := at + n * 0.003
 	if K[i] == 1:   # oil soaks in where it hits (fuel), and bounces once on to a second spot
-		Fire.sim().soak(p, n, clampf(r * 30.0 * (1.0 + s * 0.05), 0.1, 0.7), vt, r * r * r * 4.19 * 0.5)
+		_oil(p, n, clampf(r * 30.0 * (1.0 + s * 0.05), 0.1, 0.7), vt, r * r * r * 4.19 * 0.5)
 		if T[i] < 1.0 and s > 1.0:
 			T[i] = 1.0
 			V[i] = vt * 0.6 + n * s * 0.35
@@ -397,7 +405,7 @@ func _step_run(i: int, dt: float) -> bool:
 	var below := G.ray(p, p + step + dir * 0.02, MASK)
 	if below and below.normal.y > 0.7:
 		if K[i] == 1:
-			Fire.sim().soak(below.position, below.normal, r * 30.0, dir, r * r * r * 4.19)
+			_oil(below.position, below.normal, r * 30.0, dir, r * r * r * 4.19)
 		else:
 			_pool(below.position, r * r * r)
 		return false
@@ -415,7 +423,7 @@ func _step_run(i: int, dt: float) -> bool:
 	if K[i] == 1:
 		if T[i] > 0.03:
 			T[i] = 0.0
-			Fire.sim().soak(p - n * 0.003, n, r * 12.0, dir, r * r * r * 0.15)
+			_oil(p - n * 0.003, n, r * 12.0, dir, r * r * r * 0.15)
 			R[i] = r * 0.965
 		return true
 	if not Marks.of("blood").has(H[i]):

@@ -126,7 +126,7 @@ func _light(c: Dictionary) -> void:
 		Sfx.play("ignite", 0.5)
 	last_whoomp = now   # spreading keeps it quiet: only a fresh fire whoomps
 	var p := CPUParticles3D.new()
-	p.amount = 12
+	p.amount = ceili(12 * Gfx.steady)
 	p.lifetime = 0.75
 	p.lifetime_randomness = 0.4
 	p.local_coords = false

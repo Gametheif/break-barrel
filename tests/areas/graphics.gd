@@ -4,7 +4,7 @@ extends RefCounted
 ## (leave the two --rendering options out for --gfx=0)
 
 func tests(t, m, p) -> void:
-	if "--fsr-pics" in OS.get_cmdline_user_args():
+	if "--fsr-pics" in OS.get_cmdline_user_args() or "--boom" in OS.get_cmdline_user_args():
 		return
 	if "--bench" in OS.get_cmdline_user_args():
 		await _bench(t, m, p)
@@ -27,6 +27,25 @@ func tests(t, m, p) -> void:
 	G.explode(p.global_position + Vector3(0, 0.5, -14))
 	await t.frames(30)
 	t.check("graphics_ultra_limits", Fx.splats.size() <= Gfx.stains and Liquid.sim().P.size() <= Gfx.drops, "stains %d drops %d" % [Fx.splats.size(), Liquid.sim().P.size()])
+	t.check("graphics_ultra_halved", is_equal_approx(Gfx.fx, 0.175) and Gfx.shards == 25 and Gfx.pieces == 7 and G.dust.n == 175 and Gfx.drops == 250)
+	# the lamp oil gun soaks as much ground, with as much fuel, from half the drops
+	var oil := []
+	for k in [Gfx.HIGH, Gfx.ULTRA]:
+		_mode(k)
+		var got := [0.0, 0.0]
+		for turn in 3:
+			Liquid.sim().clear()
+			Fire.sim().cells.clear()
+			p.reset(Vector3(11.5, 0, 66.5))
+			Liquid.spray(p.global_position + Vector3(0, 1.4, -0.6), Vector3(0, -0.1, -1).normalized(), 520, 32.0, 13.0, 1.1, 1)
+			await t.frames(90)
+			for c in Fire.sim().cells.values():
+				got[0] += float(c.fuel)
+				got[1] += 1.0
+		oil.append(got)
+	Liquid.sim().clear()
+	Fire.sim().cells.clear()
+	t.check("graphics_oil_same", absf(oil[1][0] / oil[0][0] - 1.0) < 0.25 and oil[1][1] / oil[0][1] > 0.65, "High fuel, cells %s, Ultra low %s" % [oil[0], oil[1]])
 	_mode(was)
 	# the renderer for the next start: only our own line of override.cfg comes and goes
 	var path := "user://override_test.cfg"
@@ -83,6 +102,17 @@ func _fsr_shots(t, m, p, path: String) -> void:
 
 
 func shots(t, m, p, path: String) -> void:
+	if "--boom" in OS.get_cmdline_user_args():      # an explosion, blood and broken glass
+		p.reset(Vector3(11.5, 0, 66.5))
+		ModMenu.god = true
+		await t.frames(30)
+		G.explode(p.global_position + Vector3(0.5, 0.5, -7))
+		Fx.blood(p.global_position + Vector3(-1.2, 1.3, -4), Vector3(0.6, 0.4, -0.2), 40, 5.0)
+		await t.frames(7)
+		await t._snap(path, "boom", func(): pass, 1)
+		await t.frames(25)
+		await t._snap(path, "boom_late", func(): pass, 1)
+		return
 	if "--fsr-pics" in OS.get_cmdline_user_args():
 		await _fsr_shots(t, m, p, path)
 		return

@@ -918,7 +918,7 @@ func _fall_check(at: Vector3) -> void:
 func _flame_fx(box: Vector3) -> CPUParticles3D:
 	var fs := Fire.sim()
 	var p := CPUParticles3D.new()
-	p.amount = 22
+	p.amount = ceili(22 * Gfx.steady)
 	p.lifetime = 0.6
 	p.lifetime_randomness = 0.4
 	p.local_coords = false

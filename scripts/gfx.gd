@@ -2,7 +2,7 @@ class_name Gfx
 ## Graphics modes (title and pause screen, F1 menu): how much the game asks of the computer.
 ##   HIGH   everything, Godot's Forward+ renderer
 ##   LOW    the light "Compatibility" (OpenGL) renderer: shadows, lamps and wood grain stay, the costly extras go
-##   ULTRA  for very old laptops: flat colours, no shadows or lamps, a third of the particles, 480 lines
+##   ULTRA  for very old laptops: flat colours, no shadows or lamps, a sixth of the particles, 480 lines
 ## Measured on a GeForce 930MX at 1280x720 (tests/areas/graphics.gd, --bench): see docs/PROJECT_NOTES.md.
 ##
 ## The choice is kept in user://graphics.cfg. A renderer can only be picked when the program starts, so going to or
@@ -28,6 +28,7 @@ static var resume_seed := 0      # after a restart: the canyon you were in
 
 # what other scripts ask for (set by _limits)
 static var fx := 1.0             # share of particles and blood drops
+static var steady := 1.0         # the same for flames, smoke, jets and lamp oil, which fall apart if thinned as far as the rest
 static var drops := 2500         # liquid drops in flight
 static var shards := 260         # glass shards at once
 static var pieces := 60          # new glass shards per frame
@@ -111,10 +112,11 @@ static func _save(resume: int) -> void:
 
 static func _limits() -> void:
 	var u := mode == ULTRA
-	fx = 0.35 if u else 1.0
-	drops = 500 if u else 2500
-	shards = 50 if u else 260
-	pieces = 14 if u else 60
+	fx = 0.175 if u else 1.0
+	steady = 0.5 if u else 1.0
+	drops = 250 if u else 2500
+	shards = 25 if u else 260
+	pieces = 7 if u else 60
 	stains = 120 if u else (400 if mode == LOW else 1000)
 	wet = 100 if u else 500
 	holes = 100 if u else (250 if mode == LOW else 400)
@@ -152,7 +154,13 @@ static func apply() -> void:
 		l.distance_fade_enabled = was[0] or mode != HIGH
 		l.distance_fade_begin = was[1] if mode == HIGH else 16.0
 		l.distance_fade_length = was[2] if mode == HIGH else 4.0
-	G.dust.set_count(Dust.N if mode == HIGH else (1400 if mode == LOW else 350))
+	G.dust.set_count(Dust.N if mode == HIGH else (1400 if mode == LOW else 175))
+	for p: CPUParticles3D in G.level.find_children("*", "CPUParticles3D", true, false):   # campfire, chimney and engine smoke
+		if not p.has_meta("full"):
+			p.set_meta("full", p.amount)
+		var n := ceili(int(p.get_meta("full")) * steady)
+		if p.amount != n:
+			p.amount = n
 	(G.level.get_node("Grass") as Grass).set_detail([1.0, 0.7, 0.35][mode], [Grass.FAR, 30.0, 18.0][mode], mode == HIGH)
 
 

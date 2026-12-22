@@ -410,7 +410,7 @@ static func explosion(pos: Vector3) -> void:
 static func swirl(pos: Vector3) -> void:
 	_init_mats()
 	var p := CPUParticles3D.new()
-	p.amount = 36
+	p.amount = ceili(36 * Gfx.steady)
 	p.lifetime = 0.7
 	p.local_coords = false
 	p.material_override = mix_mat
@@ -622,7 +622,7 @@ static func _disc(img: Image, cx: float, cy: float, r: float, rng: RandomNumberG
 
 ## Small wet chunks thrown from a burst head (rigid bodies that bounce and settle, then vanish).
 static func gibs(pos: Vector3, n: int, dir: Vector3) -> void:
-	for i in n:
+	for i in ceili(n * Gfx.steady):
 		var size := Vector3(randf_range(0.04, 0.09), randf_range(0.03, 0.07), randf_range(0.04, 0.09))
 		var b := RigidBody3D.new()
 		b.collision_layer = G.L_DEBRIS
