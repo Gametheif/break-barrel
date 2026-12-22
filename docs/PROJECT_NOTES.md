@@ -85,6 +85,7 @@ The owner asked to "completely redo all the games visuals because they all look 
 of blockiness but not that much". Everything was remodelled: enemies, town, landscape, five guns with hand, pan and boot, and the
 eight set pieces. Looks only: collision, map generation and gameplay stayed the same. Rules and tools: `docs/LOOK.md`.
 - The kick used to show the leg upside down; that is turned round. Not yet judged by the owner, like the rest of the new look.
+- Speed, walking / big fight, on the owner's laptop (before -> after): High 26 / 21 -> 21 / 19 fps, Low 115 / 52 -> 83 / 44, Ultra low 140 / 88 -> 138 / 88.
 - Tests the same day: the owner wants them fast, and only what a change needs: `tests/check.ps1`.
 ## Where the sounds stand
 | Sound | State on 2026-12-18 |
